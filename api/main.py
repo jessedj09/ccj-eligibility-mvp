@@ -560,7 +560,7 @@ class AnalysisRequest(BaseModel):
 
 
 LIVE_TTL = 300                                # 수집 공고는 3시간마다 바뀌므로 프로세스 안에서 5분 둔다
-_live = {"t": 0.0, "rows": [], "analyzed": [], "ok": False, "stopped": frozenset()}
+_live = {"t": 0.0, "rows": [], "analyzed": [], "ok": False, "stopped": frozenset(), "peers": []}
 _live_lock = threading.Lock()
 _requested: Dict[str, float] = {}             # 분석 요청 반복 막기(접속자 해시·공고 → 시각, 메모리에만)
 
@@ -586,8 +586,12 @@ def _live_rows():
     import analysis
     analyzed = store.analyzed_notices(version=analysis.analysis_version()) if ok else []   # 지금 판의 분석만(_draft_for와 같은 기준)
     stopped = store.preview_stopped() if ok else frozenset()      # 예비 판정 감시가 '어려움'을 멈춘 판정 틀
+    import live_notices as LN
+    # 업로드 분석을 '같은 날 같은 사업 공고가 하나뿐'으로 잇는 규칙(find.match_analyzed 3)의 비교 대상 — 마감된 공고까지 센다
+    # (접수 중만 세면 같은 날 다른 공고가 마감된 뒤 '하나뿐'이 거짓으로 참이 된다, 2026-11-30)
+    peers = LN.merge_duplicates(store.live_notices(open_only=False, limit=5000)) if analyzed else []
     with _live_lock:
-        _live.update(t=now, rows=rows, analyzed=analyzed, ok=ok and bool(rows), stopped=stopped)
+        _live.update(t=now, rows=rows, analyzed=analyzed, ok=ok and bool(rows), stopped=stopped, peers=peers)
         return rows, analyzed, _live["ok"]
 
 
@@ -606,8 +610,7 @@ def find_open_notices(req: FindRequest):
     master = _master(req.profile)
     rows, analyzed, ok = _live_rows()
     store = get_store()
-    import live_notices as LN
-    peers = LN.merge_duplicates(rows) if analyzed else []          # 같은 날 같은 사업 공고가 하나뿐인지 볼 비교 대상
+    peers = _live["peers"]          # 같은 날 같은 사업 공고가 하나뿐인지 볼 비교 대상(마감 포함 — _live_rows)
 
     def from_upload(row):
         sha = find.match_analyzed(row, analyzed, peers)

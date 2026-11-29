@@ -57,6 +57,39 @@ def test_match_analyzed_unique_slot_links_without_title():
     assert F.match_analyzed(one, [other_day], [one]) is None
 
 
+def test_match_analyzed_own_pdf_blocked_does_not_borrow_other_notice():
+    """서귀포형(2026-11-30 결함): 자기 공고문을 내려받았는데 분석이 막혔고, 같은 날 같은 사업의 다른 공고(안산)는 마감돼 접수 중 목록에서
+    빠졌다 — '하나뿐' 대체 규칙으로 안산 분석에 이어 제주 거주자가 '안산시 거주' 조건으로 지원 불가를 받았다. 이제 잇지 않는다."""
+    import find as F
+    ansan = {"sha256": "a" * 64, "issuer": "LH", "program": "영구임대주택", "title": "안산시 영구임대주택 예비입주자 모집(2026.11.16)",
+             "announcement_date": date(2026, 11, 16), "origin": "collect"}
+    seogwipo = lh_row("SG", "서귀포동홍3 영구임대주택 예비입주자 모집 공고(공고일 `26.11.16)", announced="2026-11-16",
+                      program="영구임대주택", pdf="https://p/sg", auto={"pdf": "https://p/sg", "result": "blocked", "sha": "b" * 64})
+    assert F.match_analyzed(seogwipo, [ansan], [seogwipo]) is None
+    no_pdf = lh_row("SG2", "서귀포동홍3 영구임대주택 예비입주자 모집 공고", announced="2026-11-16", program="영구임대주택")
+    assert F.match_analyzed(no_pdf, [ansan], [no_pdf]) is None        # 수집 작업이 분석한 공고에는 '하나뿐' 규칙을 쓰지 않음
+    upload = dict(ansan, origin="upload", title="입주자 모집 절차 및 일정")
+    assert F.match_analyzed(no_pdf, [upload], [no_pdf]) == "a" * 64   # 업로드(제목 부정확)는 예전처럼 — 비교 대상은 마감 포함으로 셀 것
+    ansan_row = lh_row("AS", "안산시 영구임대주택 예비입주자 모집(2026.11.16)", announced="2026-11-16", program="영구임대주택")
+    assert F.match_analyzed(no_pdf, [upload], [no_pdf, ansan_row]) is None   # 마감된 같은 날 공고까지 세면 하나뿐이 아님
+
+
+def test_match_analyzed_title_compares_complex_part_not_program_words():
+    """국민임대형(2026-11-30 결함): 꼬리말을 뗀 제목이 '…국민임대주택'으로 거의 같아 지역이 달라도 비슷함 0.7을 넘었다(영광 → 괴산)."""
+    import find as F
+    goesan = {"sha256": "c" * 64, "issuer": "LH", "program": "국민임대주택", "title": "괴산군지역 국민임대주택 예비입주자 모집 공고[2026.11.16]",
+              "announcement_date": date(2026, 11, 16), "origin": "collect"}
+    for t in ("영광도동 국민임대주택 예비입주자 모집(2026.11.16. 공고)", "김해시 지역 국민임대주택 예비입주자 모집(2026.11.16.공고)",
+              "증평군지역 국민임대주택 예비입주자 모집[2026.11.16]", "충주시 지역 국민임대주택 예비입주자 모집[2026.11.16]"):
+        assert F.match_analyzed(lh_row("X", t, announced="2026-11-16"), [goesan]) is None, t
+    same = lh_row("Y", "[정정공고]괴산군지역 국민임대주택 예비입주자 모집 공고[2026.11.16]", announced="2026-11-16")
+    assert F.match_analyzed(same, [goesan]) == "c" * 64               # 같은 공고(정정 표시만 다름)는 잇는다
+    sale = {"sha256": "d" * 64, "issuer": "LH", "program": "공공분양주택", "title": "병점복합타운 주복1블록 공공분양주택 입주자모집공고",
+            "announcement_date": date(2026, 11, 16), "origin": "collect"}
+    short = lh_row("Z", "병점복합타운 주복1블록 공공분양", announced="2026-11-16", program="공공분양주택")
+    assert F.match_analyzed(short, [sale]) == "d" * 64
+
+
 def test_analyze_saves_title_origin_and_source(monkeypatch):
     import analysis
     import draft
