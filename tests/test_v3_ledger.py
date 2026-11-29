@@ -181,3 +181,15 @@ def test_procedural_and_boilerplate_are_not_new_conditions():
                          "- 현장 여건 미확인으로 발생하는 사항에 대하여는 추후 이의를 제기할 수 없음",
                          "• 신청접수 시 신청자격을 확인(검증)하지 않고 신청자의 입력(기재)사항만으로 당첨자를 결정하므로 유의하시기 바랍니다."])
     assert all(lab != CL.UNCLASSIFIED for _, u, lab in rows if "미제출" in u or "이의를제기" in u or "검증)하지않고" in u)
+
+
+def test_asset_exclusion_is_only_a_name_for_definition_rows():
+    """'무관:자산 산정 제외'는 '무관:정의'로 가던 문장의 이름표일 뿐 — 미분류 문장을 무관으로 돌리지 않는다(2026-11-30).
+    첫 문장은 '포함한다'(정의)라 이름만 바뀌고, 같은 낱말이 든 제한 문장(가상)은 그대로 미분류."""
+    doc = {"layers": {"일반": {"conditions": []}}}
+    named = sv.normalize("-종중소유토지(건축물을포함한다)또는문화재건립된토지등해당부동산의사용,처분이금지되거나현저히제한받는경우."
+                         "이경우입주(예정)자가구체적인사실관계를입증하여야함")
+    limit = sv.normalize("• 농지대장에 등재된 농지를 소유한 자는 신청할 수 없습니다.")
+    labels = {u: lab for _, u, lab in CL.classify([(7, named), (8, limit)], doc, CL.Known([]))}
+    assert labels[named] == "무관:자산 산정 제외"
+    assert labels[limit] == CL.UNCLASSIFIED

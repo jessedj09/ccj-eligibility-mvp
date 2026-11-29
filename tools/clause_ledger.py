@@ -9,7 +9,7 @@
   근거            규칙 조건의 인용문이거나 조건 식의 값(유형 이름 등)을 담은 문장
   근거(하위 항목)  근거 문장 바로 아래의 목록 항목(①·1)·가.·- …)
   형제 공고에도   같은 사업의 다른 등록 공고에도 있는 문장 — 그 공고를 등록한 사람이 조건이 아니라고 본 것
-  무관:<범주>     공통 제한(외국인·중복 신청 등, 판정 범위 밖 — 안내)·정의·서류·절차·계약·임대·선정·순위·안내
+  무관:<범주>     공통 제한(외국인·중복 신청 등, 판정 범위 밖 — 안내)·정의·자산 산정 제외·서류·절차·계약·임대·선정·순위·안내
   **미분류**      위 어디에도 없음 → 규칙이 모르는 새 조건일 수 있다
 '신청할 수 없'·'~에 한하여 신청'·'거주자만'·'이상인 자' 같은 강한 제한 표현이 있으면 서류·절차 등 무관 범주로 넘기지 않는다
 (공통 제한·근거·형제 공고 확인은 그대로).
@@ -81,6 +81,9 @@ OWNERSHIP_EXCEPTION = re.compile(r"(주택으로보지않|주택으로보지아�
                                  # 소형 주택·60세 이상 직계존속 소유·생애최초 취득 임차주택(분양 공고, 2026-11-10)
                                  r"20m2이하의주택|20㎡이하의주택|60세이상의직계존속|생애최초로취득한경우로한정|"
                                  r"임차인으로서거주하던임차주택)")
+# 총자산에서 빼는 부동산(종중 소유·국가유산 건립 토지·공공용지·농지·초지·산지 — 전국 공통, 입력 안내 form_spec.ASSET_EXCLUSIONS와 짝).
+# 이름표만 붙인다: '무관:정의'로 가는 문장일 때만 '무관:자산 산정 제외' — 미분류·근거 문장은 이 패턴으로 바뀌지 않는다(2026-11-30 사용자 승인)
+ASSET_EXCLUSION = re.compile(r"(종중소유토지|문화재가?건립|국가유산이건립|공공용지로사용|농지대장|농지원부|초지법|초지로서소유자|산지관리법|산지로서소유자)")
 # 공급 주택 목록 표(부록) — 머리글에 '…이내인 자'가 붙어도 주택 목록일 뿐(N20 p.58) — 강한 표현이 있어도 안내
 HOUSE_LIST = re.compile(r"주택목록|공급주택현황|연번자치구주택형|주택명주소")
 RANK = re.compile(r"\d순위")
@@ -333,7 +336,7 @@ def classify(units: Sequence[Tuple[int, str]], doc: Dict, known: Known) -> List[
         elif RANK.search(u) and "모집하지않" not in u and not _limited(u):     # 순위 정의(경쟁 순서 — 자격 아님). '그 순위만 모집'은 제한 문구 점검이 잡는다
             label = "무관:선정·순위"
         elif (DEFINITION.search(u) and not _limited(u)) or OWNERSHIP_EXCEPTION.search(u):
-            label = "무관:정의"
+            label = "무관:자산 산정 제외" if ASSET_EXCLUSION.search(u) else "무관:정의"
         else:
             cat = None if _limited(VISIT_ONLY.sub("", u)) else next((k for k, rx in UNRELATED.items() if rx.search(u)), None)
             label = f"무관:{cat}" if cat else UNCLASSIFIED
