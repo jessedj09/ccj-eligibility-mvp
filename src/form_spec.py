@@ -28,6 +28,30 @@ SUBSCRIPTION_HELP = ("미가입이어도 대부분의 계층은 '입주 전까�
                      "(우선공급 배점에는 영향 가능).")
 REGION_HELP = ("이 공고는 순위 지역(서울특별시·연접 시 등)이 신청 자격을 가릅니다. 시·군 단위로 골라 주세요. '해당없음'은 그런 곳이 "
                "없다는 뜻입니다(예: 소득이 없어 소득 근거지가 없음, 대학생이 아님).")
+# 전국 공통 예외(2026-11-16 사용자 결정 (i) — 피드백 세션 전달): 공고문의 이 문장들은 조항 장부에서 '무관'(OWNERSHIP_EXCEPTION·정의)으로
+# 두는 대신 입력할 때 알려 준다. 모르고 그대로 입력하면 틀린 '지원 불가'가 나올 수 있어서(예: 종중 토지를 총자산에 넣음).
+# 목록은 장부 범주와 짝(tests/test_form_exceptions.py가 대조) — 장부에 예외를 더하면 여기에도 더할 것.
+OWNERSHIP_EXCEPTIONS = (
+    ("선착순의방법으로공급받아", "청약 미달로 선착순 공급된 주택·분양권을 처음 취득한 경우"),
+    ("주택으로보지않", "주택공급규칙 시행일('18.12.11.) 전 모집공고 주택의 분양권 등 공고문이 '주택으로 보지 않는다'고 한 분양권"),
+    ("도시지역이아닌지역또는면의행정구역", "도시지역이 아닌 지역 또는 면 행정구역의 주택(공고문의 요건을 갖춘 경우)"),
+    ("경매또는공매로매수", "보증금을 돌려받지 못한 임차인이 경매·공매로 매수한 그 임차주택(공고문의 가격·면적 이하)"),
+    ("임차인으로서거주하던임차주택", "살던 임차주택을 생애최초로 취득한 경우(공고문의 기간·가격·면적 이하)"),
+    ("20m2이하의주택", "전용 20㎡ 이하 주택 1호(1세대)"),
+    ("60세이상의직계존속", "60세 이상 직계존속이 소유한 주택"),
+)
+ASSET_EXCLUSIONS = (
+    ("종중소유토지", "종중 소유 토지(건축물 포함)·문화재(국가유산)가 건립된 토지 등 사용·처분이 금지되거나 현저히 제한된 부동산(신청자가 입증)"),
+    ("공공용지로사용", "공부상 도로·구거·하천 등 공공용지로 쓰이는 땅"),
+    ("농지원부", "농지원부(농지대장)에 같은 농업인·소유자로 등재된 농지"),
+    ("초지로서소유자", "축산업 허가를 받은 소유자의 사업장 주소 초지"),
+    ("산지로서소유자", "소유자와 농업확인서상 농업인이 같은 산지"),
+)
+OWNERSHIP_HELP = ("아래 경우는 공고문에서 '주택을 소유하지 않은 것'으로 보기도 합니다 — 가진 주택이 이것뿐이고 신청할 공고문에 같은 규정이 "
+                  "있으면 '무주택'을 고르세요: " + " · ".join(t for _, t in OWNERSHIP_EXCEPTIONS) +
+                  ". 단, 그 주택과 부속토지는 총자산에는 넣습니다.")
+ASSETS_HELP = ("총자산은 부동산(건물+토지)·자동차 등(공고에 따라 금융자산·부채 포함) 가액입니다. 다음 부동산은 빼고 입력하세요: " +
+               " · ".join(t for _, t in ASSET_EXCLUSIONS) + ". '주택으로 보지 않는' 주택이라도 그 주택과 부속토지는 넣습니다.")
 EXTRA_HELP = "순위·유형마다 필요한 정보가 다릅니다. 모르는 항목은 '모름'으로 두면 그 순위는 '추가 정보 필요'로 표시됩니다."
 
 REGION_LABELS = {
@@ -113,7 +137,7 @@ def fields_for(inputs) -> List[Dict]:
     out = [
         _f("age", "나이", "age", BASIC, help="생년월일로 넣으면 공고일 기준 만 나이로 계산합니다."),
         _f("marital_status", "혼인 상태", "select", BASIC, options=MARITAL, default="미혼"),
-        _f("home_ownership", "주택 소유", "select", BASIC, options=["무주택", "주택보유"], default="무주택"),
+        _f("home_ownership", "주택 소유", "select", BASIC, options=["무주택", "주택보유"], default="무주택", help=OWNERSHIP_HELP),
         _f("household_size", "가구원수(판정 대상)", "int", BASIC, min=1, max=10, default=1, help=HOUSEHOLD_HELP),
         _f("dual_income", "맞벌이 여부", "bool", BASIC, default=False),
     ]
@@ -134,7 +158,7 @@ def fields_for(inputs) -> List[Dict]:
                   help=CHILD_HELP, max=8))
     out += [
         _f("monthly_income", "월소득(원)", "amount", MONEY),
-        _f("total_assets", "총자산(원)", "amount", MONEY),
+        _f("total_assets", "총자산(원)", "amount", MONEY, help=ASSETS_HELP),
         _f("car_value", "자동차가액(원)", "car", MONEY, default=0),
         _f("has_subscription_account", "청약통장 가입 여부(현재)", "bool", MONEY, default=False, help=SUBSCRIPTION_HELP),
     ]
@@ -179,11 +203,11 @@ def master_form() -> Dict:
         _f("dual_income", "맞벌이(본인·배우자 모두 근로·사업소득)", "bool", BASIC, default=False),
         _f(MASTER + "home_self", "본인 주택 소유", "select", BASIC, options=["무주택", "주택보유"], unknown=True),
         _f(MASTER + "home_household", "세대 전원 주택 소유(세대원 중 한 명이라도 보유하면 '주택보유')", "select", BASIC,
-           options=["무주택", "주택보유"], unknown=True),
+           options=["무주택", "주택보유"], unknown=True, help=OWNERSHIP_HELP),
         _f(MASTER + "income_household", "세대 월평균소득 합계(원)", "amount", MONEY),
         _f(MASTER + "income_self", "본인 월평균소득(원)", "amount", MONEY,
            help="1인 가구면 세대 소득과 같으므로 비워 둬도 됩니다."),
-        _f(MASTER + "assets_household", "세대 총자산(원)", "amount", MONEY),
+        _f(MASTER + "assets_household", "세대 총자산(원)", "amount", MONEY, help=ASSETS_HELP),
         _f(MASTER + "assets_self", "본인 총자산(원)", "amount", MONEY),
         _f(MASTER + "car_household", "세대 보유 자동차 중 가장 높은 차량가액(원, 없으면 0)", "amount", MONEY),
         _f(MASTER + "car_self", "본인 자동차가액(원, 없으면 0)", "amount", MONEY),
