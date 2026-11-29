@@ -346,13 +346,16 @@ def _same_slot(a_issuer, a_date, a_prog, b_issuer, b_date, b_prog) -> bool:
     return a_issuer == b_issuer and str(a_date)[:10] == str(b_date)[:10] and not (wa and wb and wa != wb)
 
 
-GENERIC_TITLE = re.compile(r"\d+|주택|지역|본부|정정|정례")
+GENERIC_TITLE = re.compile(r"주택|지역|본부|정정|정례")
+# 날짜 모양만 뗀다 — 블록·단지 번호('수서1'·'수서2', 'A-66블록'·'A-67블록')는 같은 날 같은 사업의 다른 공고를 가르는 부분이라 남긴다(2026-11-30)
+TITLE_DATE = re.compile(r"[`'‘’]?(?:20)?\d{2}\s*[.\-/년]\s*\d{1,2}\s*[.\-/월]\s*\d{1,2}\s*[.일]?|20\d{2}\s*년")
 
 
 def _distinct_title(title: str, *programs: Optional[str]) -> str:
-    """제목에서 단지·지역을 가르는 부분만 — 꼬리말(LN._norm_short), 사업 이름, 일반어·숫자를 뗀다. '김해시 지역 국민임대주택 예비입주자
-    모집(2026.11.16.공고)' → '김해시'. 사업 이름까지 남기면 같은 날 같은 사업 공고는 지역이 달라도 비슷함 0.7을 넘는다(2026-11-30 결함)."""
-    s = LN._norm_short(title or "")
+    """제목에서 단지·지역을 가르는 부분만 — 날짜, 꼬리말(LN._norm_short), 사업 이름, 일반어를 뗀다. '김해시 지역 국민임대주택 예비입주자
+    모집(2026.11.16.공고)' → '김해시'. 사업 이름까지 남기면 같은 날 같은 사업 공고는 지역이 달라도 비슷함 0.7을 넘는다(2026-11-30 결함).
+    블록·단지 번호는 남긴다."""
+    s = LN._norm_short(TITLE_DATE.sub("", LN.clean_title(title or "")))
     for p in programs:
         k = LN._program_key(p)
         if k:
@@ -366,7 +369,8 @@ def match_analyzed(row: Dict, candidates: List[Dict], peers: Optional[List[Dict]
        목록과 공고문에서 조금 달라도(정정·표기) 같은 PDF다(2026-11-15). 그 분석이 막혔거나 아직 없으면 잇지 않는다 — 다른 공고의 분석을
        빌리지 않는다(2026-11-30: 서귀포동홍3 영구임대가 자기 분석이 막히자 같은 날 안산시 영구임대 분석에 이어져, 제주 거주자가 '안산시 거주'
        조건으로 지원 불가를 받던 결함).
-    2) 기관·공고일·사업 키가 같고 단지·지역 부분 제목(_distinct_title)이 비슷(0.7 이상)할 때.
+    2) 기관·공고일·사업 키가 같고 단지·지역 부분 제목(_distinct_title)이 비슷(0.7 이상)하며 블록·단지 번호가 같을 때 — 그런 분석 공고가
+       둘 이상이면 고르지 않는다.
     3) 제목을 모를 수 있는 업로드(PDF 첫 쪽에서 읽은 제목은 부정확 — 2026-11-14)만: 같은 기관·공고일·사업의 수집 공고(peers — 마감된
        공고까지 넣어 셀 것)와 분석 공고가 **각각 하나뿐**이면 제목이 달라도 잇는다. 수집 작업이 분석한 공고는 자기 수집 공고가 따로 있으므로
        이 규칙을 쓰지 않는다."""
@@ -376,14 +380,16 @@ def match_analyzed(row: Dict, candidates: List[Dict], peers: Optional[List[Dict]
     title = _distinct_title(row.get("title") or "", row.get("program"))
     same = [c for c in candidates if _same_slot(c.get("issuer"), c.get("announcement_date"), c.get("program"),
                                                  row.get("issuer"), row.get("announced"), row.get("program"))]
-    best, best_r = None, 0.0
+    close = set()
     for c in same:
         other = _distinct_title(c.get("title") or "", c.get("program"), row.get("program"))
-        r = SequenceMatcher(None, title, other).ratio() if title and other else 0.0
-        if r > best_r:
-            best, best_r = c["sha256"], r
-    if best_r >= 0.7:
-        return best
+        if (title and other and re.findall(r"\d+", title) == re.findall(r"\d+", other)     # 블록·단지 번호가 같아야('수서1' ≠ '수서2')
+                and SequenceMatcher(None, title, other).ratio() >= 0.7):
+            close.add(c["sha256"])
+    if len(close) == 1:
+        return close.pop()
+    if close:
+        return None                 # 비슷한 분석 공고가 둘 이상 — 고르지 않는다(이웃 블록·같은 공고의 다른 판일 수 있음)
     if peers is not None and len(same) == 1 and (same[0].get("origin") or "upload") == "upload":
         slot = [p for p in peers if p.get("route") == LN.TEMPLATE and _same_slot(
             p.get("issuer"), p.get("announced"), p.get("program"), row.get("issuer"), row.get("announced"), row.get("program"))]

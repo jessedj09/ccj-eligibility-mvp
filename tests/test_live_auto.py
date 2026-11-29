@@ -90,6 +90,30 @@ def test_match_analyzed_title_compares_complex_part_not_program_words():
     assert F.match_analyzed(short, [sale]) == "d" * 64
 
 
+def test_match_analyzed_block_numbers_and_ambiguous_candidates():
+    """이웃 블록(피드백 검토 2026-11-30): 날짜만 떼고 블록·단지 번호는 남긴다 — 번호가 다르면 잇지 않는다. 비슷한 분석이 둘 이상이면 고르지 않는다."""
+    import find as F
+
+    def cand(sha, title, program="행복주택"):
+        return {"sha256": sha * 64, "issuer": "LH", "program": program, "title": title,
+                "announcement_date": date(2026, 11, 16), "origin": "collect"}
+    suseo1 = cand("a", "LH수서1 행복주택 예비입주자 모집공고(2026.11.16)")
+    row2 = lh_row("S2", "LH수서2 행복주택 예비입주자 모집공고", announced="2026-11-16", program="행복주택")
+    assert F.match_analyzed(row2, [suseo1]) is None                    # 수서1 분석만 있음 — 수서2에 잇지 않음
+    row1 = lh_row("S1", "LH수서1 행복주택 예비입주자 모집공고('26.11.16)", announced="2026-11-16", program="행복주택")
+    assert F.match_analyzed(row1, [suseo1]) == "a" * 64                # 날짜 표기만 다르면 같은 공고
+    a66 = cand("b", "화성동탄2 A-66블록 공공분양주택 입주자모집공고", "공공분양주택")
+    a67 = lh_row("A67", "화성동탄2 A-67블록 공공분양주택 입주자모집공고", announced="2026-11-16", program="공공분양주택")
+    assert F.match_analyzed(a67, [a66]) is None
+    yul9 = cand("c", "청주율량9 국민임대주택 예비입주자 모집", "국민임대주택")
+    yul10 = lh_row("Y10", "청주율량10 국민임대주택 예비입주자 모집", announced="2026-11-16")
+    assert F.match_analyzed(yul10, [yul9]) is None
+    twin = [cand("d", "괴산군지역 국민임대주택 예비입주자 모집 공고", "국민임대주택"),
+            cand("e", "[정정공고]괴산군지역 국민임대주택 예비입주자 모집 공고", "국민임대주택")]
+    row = lh_row("G", "괴산군지역 국민임대주택 예비입주자 모집 공고[2026.11.16]", announced="2026-11-16")
+    assert F.match_analyzed(row, twin) is None                         # 같은 공고의 두 판 — 어느 쪽인지 고르지 않음
+
+
 def test_analyze_saves_title_origin_and_source(monkeypatch):
     import analysis
     import draft
