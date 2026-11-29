@@ -93,6 +93,21 @@ for j in jobs:
                 st.download_button("PDF 내려받기", data, file_name=f"{j['sha256'][:12]}.pdf", mime="application/pdf",
                                    key=f"dl_{j['id']}")
             st.caption("등록: PDF를 `sample_lh/`·`sample_sh/`에 넣고 docs/08 절차대로(등록 전에 `notice_intake.py --save-draft`로 초안을 얼린다).")
+            if data and snap and snap.get("unclassified") and st.checkbox("미분류 문장 쪽 문맥 보기(판정 지침 2판 ⓑ·ⓔ)", key=f"ctx_{j['id']}"):
+                import judge_context as JC
+                import source_verify as sv
+                try:
+                    pages = sv.extract_pages_bytes(data, label=j["sha256"][:8], cache=False)
+                except ValueError:
+                    pages = None
+                try:
+                    d0 = draft.from_snapshot(snap)
+                    st.text(JC.render_basis(JC.basis(d0.doc, d0.notice)))
+                except (ValueError, KeyError):           # 옛 형식 스냅샷 — 조건 목록만
+                    st.text(JC.render_basis(JC.basis(snap.get("doc"), None)))
+                for p, t in snap["unclassified"]:
+                    st.markdown(f"**p.{p}** — {t}")
+                    st.text(JC.render_context(JC.page_context(pages, p, t)))
             if j["kind"] == "reference" and data:
                 if st.button("기준표 후보 만들기", key=f"refc_{j['id']}"):
                     import pdf_tables as P

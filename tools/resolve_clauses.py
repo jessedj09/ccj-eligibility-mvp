@@ -1,7 +1,8 @@
 # -*- coding: utf-8 -*-
 """resolve_clauses.py — R-③ 공고 단위 해소 운영 도구(src/clause_resolution.py, 2026-11-15 사용자 승인).
 
-    python tools/resolve_clauses.py queue [--limit 30]           # 아직 해소 안 된 미분류 문장 — 보류 계층 수 × 최근 공고 × 필수 먼저
+    python tools/resolve_clauses.py queue [--limit 30] [--context]  # 아직 해소 안 된 미분류 문장 — 보류 계층 수 × 최근 공고 × 필수 먼저
+                                                                  # --context: 쪽 문맥·판정 틀 산정 기본값(src/judge_context.py, 지침 2판 ⓑ·ⓔ)
     python tools/resolve_clauses.py record <sha256> <쪽> <문장 id 끝 12자 또는 문장> not|new --source operator|session --judge 이름 [--reason 사유]
     python tools/resolve_clauses.py import <후보.json> --judge 이름    # 파싱 세션 판정 후보 — '초안'으로(묶음 C 통과 전 판정에 안 씀)
     python tools/resolve_clauses.py list [--status provisional]
@@ -22,6 +23,8 @@ sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tools")]
 import analysis  # noqa: E402
 import clause_resolution as CR  # noqa: E402
 import draft  # noqa: E402
+import judge_context as JC  # noqa: E402
+import source_verify as sv  # noqa: E402
 import store as S  # noqa: E402
 
 RECENT_DAYS = 45          # 최근 공고(접수 중·예정일 가능성이 큼)를 먼저 — 공고일 기준 근사
@@ -37,6 +40,17 @@ def _drafts(s):
         yield row, CR.apply(d, row["sha256"], s.resolutions_for(row["sha256"], d.template or ""))
 
 
+def _pages(s, sha, cache):
+    """그 공고의 쪽별 글(운영 DB 임시 보관 PDF) — 없으면 None. 공고마다 한 번만 읽는다."""
+    if sha not in cache:
+        data = s.get_pdf(sha)
+        try:
+            cache[sha] = sv.extract_pages_bytes(data, label=sha[:8], cache=False) if data else None
+        except ValueError:
+            cache[sha] = None
+    return cache[sha]
+
+
 def cmd_queue(s, a):
     for r in CR.due(s.list_resolutions(status=CR.PROVISIONAL, limit=1000)):   # 교차 확인이 밀린 잠정 기록이 맨 앞(14일 지나면 다시 보류)
         print(f"[교차 확인 필요{' · 만료' if CR.expired(r) else ''}] #{r.id} {r.judge} {(r.created_at or '')[:10]} — {r.sha256} p.{r.page}\n"
@@ -44,11 +58,24 @@ def cmd_queue(s, a):
     recent = date.today() - timedelta(days=RECENT_DAYS)
     entries = [(row["sha256"], row.get("title") or row["sha256"][:12], d,
                 bool(row.get("announcement_date") and row["announcement_date"] >= recent)) for row, d in _drafts(s)]
+    drafts = {sha: d for sha, _, d, _ in entries}
     items = CR.queue(entries)
+    pages, shown = {}, set()
     for q in items[:a.limit]:
         print(f"[{q.tier}] 보류 {len(q.layers)}계층{' · 최근' if q.open_now else ''} — {q.title}\n"
               f"    {q.sha256} p.{q.page} id …{q.sentence_id[-12:]}\n    \"{q.sentence}\"")
-    print(f"\n미해소 문장 {len(items)}개(공고 {len({q.sha256 for q in items})}건)")
+        if a.context:                    # 판정 지침 2판 ⓑ·ⓔ — 쪽 문맥과 판정 틀의 산정 기본값(표시만)
+            d = drafts[q.sha256]
+            if q.sha256 not in shown:
+                shown.add(q.sha256)
+                print("    ── 판정 틀의 산정 기본값 ──\n" + _indent(JC.render_basis(JC.basis(d.doc, d.notice))))
+            print("    ── 쪽 문맥 ──\n" + _indent(JC.render_context(JC.page_context(_pages(s, q.sha256, pages), q.page, q.sentence))))
+    print(f"\n미해소 문장 {len(items)}개(공고 {len({q.sha256 for q in items})}건)"
+          + ("" if a.context else " — 쪽 문맥·산정 기본값은 --context"))
+
+
+def _indent(text, pad="    "):
+    return "\n".join(pad + line for line in text.splitlines())
 
 
 def cmd_record(s, a):
@@ -90,6 +117,7 @@ def main(argv=None):
     sub = p.add_subparsers(dest="cmd", required=True)
     q = sub.add_parser("queue")
     q.add_argument("--limit", type=int, default=30)
+    q.add_argument("--context", action="store_true", help="문장마다 쪽 문맥(절 제목·쪽 전체·앞 쪽 끝)과 판정 틀의 산정 기본값(지침 2판 ⓑ·ⓔ)")
     r = sub.add_parser("record")
     r.add_argument("sha256")
     r.add_argument("page", type=int)

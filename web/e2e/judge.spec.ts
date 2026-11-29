@@ -57,6 +57,7 @@ test("등록 공고 PDF를 올리면 검증된 규칙으로 판정하고, 결과
   // 결론 옆 범위 문구(A1)와 판정 출처(A3)
   await expect(page.getByTestId("scope")).toContainText("확인하지 않은 것");
   await expect(page.getByTestId("scope")).toContainText("순위·배점·추첨과 당첨 여부");
+  await expect(page.getByTestId("scope")).toContainText("현재 공공임대주택에 사는 세대의 계약자·배우자");
   await expect(page.getByTestId("source")).toContainText("검증된 등록 규칙");
   // 결과 보관(B2): 입력·결과·판정 근거의 판이 파일로
   await expect(page.getByTestId("basis")).toContainText(want.basis.rule_version);
