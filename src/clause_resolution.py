@@ -40,6 +40,7 @@ import source_verify as sv  # noqa: E402
 NOT_CONDITION, NEW_CONDITION = "not_condition", "new_condition"
 REQUIRED, REFERENCE = "required", "reference"
 PROPOSED, PROVISIONAL, ACTIVE, REVOKED = "proposed", "provisional", "active", "revoked"
+DISPUTED = "disputed"            # 읽을 때만 생기는 표시(Resolved.status) — 두 판정자가 갈림·한쪽만 찾음. 저장하지 않는다
 APPLIED = (PROVISIONAL, ACTIVE)
 SOURCES = ("registered", "operator", "session", "r2_agree", "sentence_check", "auto_position")
 NORMALIZE_VERSION = 1            # sv.normalize를 바꾸면 올린다 — 문장 id가 달라져 기록을 다시 계산해야 함
@@ -48,10 +49,20 @@ NORMALIZE_VERSION = 1            # sv.normalize를 바꾸면 올린다 — 문�
 GATED = {"sentence_check": False, "auto_position": False}
 SESSION_TESTED = False           # Claude 세션 판정이 묶음 E(판정 지침·세션 독립 시험)를 통과했는가 — 통과 전에는 필수 문장에 교차 확인이 먼저
 PROVISIONAL_DUE_DAYS, PROVISIONAL_TTL_DAYS = 7, 14
+# 문장 판정 운영 1단계(2026-11-30 사용자 결정 (4)): 두 세션 판정자(A = ProjectCCJ_work, B = 파싱 세션)가 같은 공고를 따로 판정하고
+# '판정 완료'(store.mark_judged)를 남긴다. 둘 다 완료한 공고에서만 읽을 때 계산한다 — 둘 다 '조건 아님' → 반영, 둘 다 '새 조건' → 보류,
+# 갈림 → 보류하지 않고 '직접 확인 필요' 주석, 완료한 판정자의 판정이 빠진 문장 → 보류. 사람(operator)·정식 등록 기록이 늘 먼저.
+DUAL_JUDGES = 2
+# 공고 전체 훑기의 추가 발견(장부가 미분류로 고르지 않은 줄의 세션 '새 조건' 기록) — 둘 다 찾음 → 그 줄을 미분류에 더해 보류,
+# 한쪽만 → 주석. 켜기 전 실제 공고 측정·사용자 결정 대기(피드백 세션 11-30) — 꺼져 있으면 기록만 받고 판정에 쓰지 않는다.
+FULL_SCAN = False
 # 지시어 — 앞이 한글 글자가 아니고(낱말 시작) 뒤가 조사·띄어쓰기·요건류인 것만('위반'·'단위'·'위치'·'해당없음' 같은 낱말은 아님)
 DEICTIC = re.compile(r"(?<![가-힣])(?:위|아래|다음|상기|해당|이\s*공고|본\s*공고)(?=\s|의|에|와|과|를|을|은|는|요건|조건|사항|표|기준|하는|하지|되는|자|각|공고|문|$)")
 
-LABEL = {ACTIVE: "운영 검토로 조건 아님 확인", PROVISIONAL: "운영 검토로 조건 아님 판단(교차 확인 중)"}
+LABEL = {ACTIVE: "운영 검토로 조건 아님 확인", PROVISIONAL: "운영 검토로 조건 아님 판단(교차 확인 중)",
+         DISPUTED: "직접 확인 필요 — 운영 검토에서 판단이 갈린 문장입니다. 공고문 이 쪽에서 직접 확인하세요"}
+VIA_NOTE = {"dictionary": " — 같은 사업의 다른 공고에서 판정한 같은 문장",
+            "finding": " (규칙이 고르지 않았지만 검토자 한 명이 조건으로 본 문장)"}
 
 
 def sentence_key(text: str) -> str:
@@ -144,33 +155,66 @@ def make(d, sha256: str, page: int, sentence: str, verdict: str, source: str, ju
 class Resolved:
     page: int
     sentence: str
-    status: str                  # active / provisional
-    via: str                     # direct(이 공고의 기록) / dictionary(같은 사업 다른 공고의 같은 문장)
+    status: str                  # active / provisional / disputed(직접 확인 필요 — 보류하지 않고 주석)
+    via: str                     # direct(이 공고의 기록) / dictionary(같은 사업 다른 공고의 같은 문장) / dual(두 판정자) / finding(추가 발견)
 
     @property
     def label(self) -> str:
-        return LABEL[self.status] + (" — 같은 사업의 다른 공고에서 판정한 같은 문장" if self.via == "dictionary" else "")
+        return LABEL[self.status] + VIA_NOTE.get(self.via, "")
 
 
-def apply(d, sha256: str, rows: Iterable[Resolution], now: Optional[datetime] = None):
+def _votes(rows: Iterable[Resolution], sha256: str, done: frozenset) -> Dict[str, Dict[str, Resolution]]:
+    """판정 완료한 세션 판정자들의 이 공고 기록 — {문장 id: {판정자: 마지막 기록}}."""
+    out: Dict[str, Dict[str, Resolution]] = {}
+    for r in sorted(rows, key=lambda r: r.id or 0):
+        if r.sha256 == sha256 and r.source == "session" and r.judge in done and r.status != REVOKED:
+            out.setdefault(r.sentence_id, {})[r.judge] = r
+    return out
+
+
+def apply(d, sha256: str, rows: Iterable[Resolution], now: Optional[datetime] = None, done: Iterable[str] = ()):
     """해소 기록을 초안에 반영한 복사본 — '조건 아님'(확정·잠정) 문장을 미분류에서 빼고 d.resolved에 남긴다. 기록이 없으면 그대로.
-    만료된 잠정 기록은 반영하지 않는다."""
-    rows = [r for r in rows if r.status in APPLIED and not expired(r, now)]
-    if not rows or not getattr(d, "unclassified", None):
+    만료된 잠정 기록은 반영하지 않는다. done = 이 공고를 '판정 완료'한 판정자(store.judged_by) — 세션 판정자 둘 이상이 완료했으면
+    두 판정자 규칙(DUAL_JUDGES)으로 계산하고, 갈린 문장은 미분류에서 빼되 d.resolved에 '직접 확인 필요'(DISPUTED)로 남긴다."""
+    rows = list(rows)
+    if not rows:
         return d
+    done = frozenset(done)
+    votes = _votes(rows, sha256, done) if len(done) >= DUAL_JUDGES else {}
+    live = [r for r in rows if r.status in APPLIED and not expired(r, now)]
     template = getattr(d, "template", "") or ""
-    blocked_ids = {r.sentence_id for r in rows if r.verdict == NEW_CONDITION}
-    blocked_keys = {sentence_key(r.sentence) for r in rows if r.verdict == NEW_CONDITION and r.template == template}
-    direct = {r.sentence_id: r for r in rows if r.verdict == NOT_CONDITION and r.sha256 == sha256}
+    human = [r for r in live if r.source != "session"]
+    human_new = {r.sentence_id for r in human if r.verdict == NEW_CONDITION}
+    human_not = {r.sentence_id: r for r in human if r.verdict == NOT_CONDITION and r.sha256 == sha256}
+    blocked_ids = {r.sentence_id for r in live if r.verdict == NEW_CONDITION}
+    blocked_keys = {sentence_key(r.sentence) for r in live if r.verdict == NEW_CONDITION and r.template == template}
+    direct = {r.sentence_id: r for r in live if r.verdict == NOT_CONDITION and r.sha256 == sha256}
     by_key = {}
-    for r in rows:
+    for r in live:
         if (r.verdict == NOT_CONDITION and r.status == ACTIVE and r.sha256 != sha256 and template and r.template == template
                 and not DEICTIC.search(r.sentence)):
             by_key[sentence_key(r.sentence)] = r
     keep, resolved = [], []
-    for page, text in d.unclassified:
+    pending = list(getattr(d, "unclassified", None) or [])
+    pending_ids = {sentence_id(sha256, p, t) for p, t in pending}
+    for page, text in pending:
         sid, key = sentence_id(sha256, page, text), sentence_key(text)
-        if sid in blocked_ids or key in blocked_keys:
+        v = votes.get(sid)
+        if sid in human_new:
+            keep.append((page, text))                                   # 사람·정식 등록의 '새 조건'은 늘 보류
+        elif sid in human_not:
+            resolved.append(Resolved(page, text, human_not[sid].status, "direct"))
+        elif v:                                                         # 두 판정자 규칙(완료한 판정자의 판정이 하나라도 있음)
+            verdicts = {r.verdict for r in v.values()}
+            if len(v) < len(done):
+                keep.append((page, text))                               # 완료한 판정자의 판정이 빠짐 — 판정 안 한 것으로(보류)
+            elif verdicts == {NOT_CONDITION}:
+                resolved.append(Resolved(page, text, ACTIVE, "dual"))
+            elif verdicts == {NEW_CONDITION}:
+                keep.append((page, text))
+            else:
+                resolved.append(Resolved(page, text, DISPUTED, "dual"))
+        elif sid in blocked_ids or key in blocked_keys:
             keep.append((page, text))
         elif sid in direct:
             resolved.append(Resolved(page, text, direct[sid].status, "direct"))
@@ -178,7 +222,16 @@ def apply(d, sha256: str, rows: Iterable[Resolution], now: Optional[datetime] = 
             resolved.append(Resolved(page, text, by_key[key].status, "dictionary"))
         else:
             keep.append((page, text))
-    if not resolved:
+    if FULL_SCAN and votes:                                             # 공고 전체 훑기의 추가 발견
+        for sid, v in votes.items():
+            if sid in pending_ids or sid in human_not or not all(r.verdict == NEW_CONDITION for r in v.values()):
+                continue
+            r = next(iter(v.values()))
+            if len(v) == len(done) or sid in human_new:
+                keep.append((r.page, r.sentence))                       # 두 판정자 모두 찾음 — 그 줄이 걸린 계층 보류(grading.layer_clauses)
+            else:
+                resolved.append(Resolved(r.page, r.sentence, DISPUTED, "finding"))
+    if not resolved and len(keep) == len(pending):
         return d
     return replace(d, unclassified=keep, resolved=list(getattr(d, "resolved", []) or []) + resolved)
 
@@ -193,11 +246,92 @@ def record(store, d, sha256: str, page: int, sentence: str, verdict: str, source
             pending = old.status == PROVISIONAL or (old.status == PROPOSED and old.source == "session")
             if old.sentence_id != r.sentence_id or not pending or old.judge == judge or old.verdict != NOT_CONDITION:
                 continue
+            if verdict == NEW_CONDITION and source == "session" and old.source == "session":
+                continue                                   # 세션끼리 갈림 — 취소하지 않고 읽을 때 계산(두 판정자 규칙, 완료 전엔 보류)
             store.set_resolution_status(old.id, ACTIVE if verdict == NOT_CONDITION else REVOKED)
             if verdict == NOT_CONDITION:
                 r = replace(r, status=ACTIVE)          # 두 판정자가 같은 판단 — 확정
     rid = store.save_resolution(r)
     return replace(r, id=rid)
+
+
+# ------------------------------------------------------------------ 공고 전체 훑기의 추가 발견(운영 1단계 — 피드백 세션 11-30 경계 권고)
+# 판정자가 옮겨 적은 줄은 줄이거나 띄어쓰기가 달라 해시가 다를 수 있다 — 쪽 원문(정규화)에 붙여 원문 구간으로 바꾸고, 같은 쪽의 기존 구간
+# (미분류 문장·다른 판정자의 발견)과 겹치거나 포함 관계면 그 기존 문장(같은 문장 id)으로 기록한다. 겹치는 기존 문장이 여럿이면 모두.
+LINE_BOUND = re.compile(r"[•■□○◦▶●※]|(?<=[다음함임됨요])\.")
+MAX_LINE = 600                   # 줄 경계로 넓힌 구간이 이보다 길면(표·경계 없는 글) 보고된 글 그대로
+MIN_FINDING = 8                  # 이보다 짧은 줄은 어디에 붙는지 모호해 받지 않는다
+
+
+def locate(page_text: str, sentence: str) -> Optional[Tuple[int, int]]:
+    """정규화 쪽 글에서 문장 구간 — 통째로, 안 되면 앞 40자로."""
+    want = sv.normalize(sentence)
+    pos = page_text.find(want)
+    if pos >= 0:
+        return pos, pos + len(want)
+    pos = page_text.find(want[:40]) if len(want) >= 40 else -1
+    return (pos, pos + len(want)) if pos >= 0 else None
+
+
+def anchor(page_text: str, reported: str) -> Optional[Tuple[int, int]]:
+    """보고된 줄 → 쪽 원문 구간(앞뒤 줄 경계까지 넓힘). 원문에 없으면 None(기록 거부 — 판정자에게 다시 요청)."""
+    want = sv.normalize(reported)
+    if len(want) < MIN_FINDING:
+        return None
+    pos = page_text.find(want)
+    if pos < 0:
+        return None
+    end = pos + len(want)
+    left = max((m.end() for m in LINE_BOUND.finditer(page_text, 0, pos) if m.group() == "."), default=0)
+    left = max([left] + [m.start() for m in LINE_BOUND.finditer(page_text, left, pos + 1) if m.group() != "."])
+    nxt = LINE_BOUND.search(page_text, end)
+    right = len(page_text) if nxt is None else (nxt.end() if nxt.group() == "." else nxt.start())
+    right = max(right, end)
+    return (left, right) if right - left <= MAX_LINE else (pos, end)
+
+
+def _overlap(a: Tuple[int, int], b: Tuple[int, int]) -> bool:
+    return a[0] < b[1] and b[0] < a[1]
+
+
+def record_finding(store, d, sha256: str, pages: Sequence[str], page: int, reported: str, judge: str, reason: str = ""):
+    """공고 전체 훑기의 추가 발견 하나 — 세션 '새 조건' 기록(들). 원문에서 못 찾으면 ValueError."""
+    if not 1 <= page <= len(pages or []):
+        raise ValueError(f"쪽 번호가 PDF 범위 밖입니다: p.{page}")
+    text = pages[page - 1]
+    span = anchor(text, reported)
+    if span is None:
+        raise ValueError(f"p.{page} 원문에서 그 줄을 찾지 못했습니다(옮겨 적은 글이 원문과 다름): {reported[:60]}")
+    existing = [u for p, u in getattr(d, "unclassified", []) or [] if p == page]
+    existing += [r.sentence for r in store.resolutions_for(sha256, getattr(d, "template", "") or "")
+                 if r.sha256 == sha256 and r.page == page and r.source == "session" and r.judge != judge
+                 and r.verdict == NEW_CONDITION and r.status != REVOKED]
+    targets = {}
+    for u in existing:
+        at = locate(text, u)
+        if at and _overlap(at, span):
+            targets.setdefault(sentence_id(sha256, page, u), u)
+    if not targets:
+        targets = {"": text[span[0]:span[1]]}
+    return [record(store, d, sha256, page, u, NEW_CONDITION, "session", judge, reason) for u in targets.values()]
+
+
+def pending_rounds(store) -> List[Tuple[Dict, int, Dict]]:
+    """판정 대기 공고 — 현재 엔진 판 분석에 미분류 문장이 있는데 판정 완료한 판정자가 DUAL_JUDGES 미만. [(공고 행, 미분류 수, {판정자: 시각})].
+    판정자 하나가 끝내 안 돌아도 대기열 문장은 보류로 남아 안전하다 — 운영자 화면에 보여 밀린 것을 알린다(피드백 세션 11-30)."""
+    import analysis
+    version = analysis.analysis_version()
+    rounds = store.judge_rounds()
+    out = []
+    for row in store.analyzed_notices(version=version):
+        snap = store.latest_analysis(row["sha256"], version)
+        if snap is None:
+            continue
+        n = len(snap.get("unclassified") or [])
+        done = rounds.get(row["sha256"], {})
+        if n and len(done) < DUAL_JUDGES:
+            out.append((row, n, done))
+    return out
 
 
 # ------------------------------------------------------------------ 대기열(문장 단위, 영향 큰 순서)

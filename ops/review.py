@@ -139,6 +139,17 @@ for j in jobs:
                 store.close_job(j["id"], "failed", note or "운영자가 닫음")
                 st.rerun()
 
+# ---- 2-1. 문장 판정 대기(운영 1단계 — 두 판정자가 모두 '판정 완료'를 남기기 전까지 미분류 문장은 보류) ----
+with st.expander("문장 판정 대기 공고(두 판정자 완료 전)"):
+    st.caption("미분류 문장이 있는데 판정을 끝낸 판정자가 둘 미만인 공고. 그동안 그 문장들은 보류로 남는다(안전한 쪽). "
+               "오래 밀리면 `python tools/resolve_clauses.py packet <sha256>`로 요청 묶음을 만들어 판정자에게 보낸다.")
+    if st.button("판정 대기 공고 계산", key="rounds"):
+        import clause_resolution as CR
+        rows = CR.pending_rounds(store)
+        st.caption(f"{len(rows)}건")
+        st.table([{"공고": (r.get("title") or "")[:50], "지문": r["sha256"][:12], "미분류": n,
+                   "완료": ", ".join(f"{j} {t:%m-%d}" for j, t in sorted(done.items())) or "없음"} for r, n, done in rows])
+
 # ---- 3. 지금 모집 중인 공고(공공데이터포털 수집 — docs/12) ----
 st.subheader("지금 모집 중인 공고")
 st.caption("`python tools/collect_live_notices.py`(예약 작업 collect-live-notices, 3시간마다)가 LH·청약홈에서 모은 마감 안 된 공고. "

@@ -1,0 +1,279 @@
+# -*- coding: utf-8 -*-
+"""test_r3_dual.py — 문장 판정 운영 1단계(2026-11-30 사용자 결정 (4), 피드백 세션 경계 권고 11-30·12-01).
+
+두 세션 판정자(A·B)가 같은 공고를 따로 판정하고 '판정 완료'를 남긴다. 둘 다 완료한 공고에서만 읽을 때 계산한다:
+둘 다 '조건 아님' → 반영 / 둘 다 '새 조건' → 보류 / 갈림 → 보류하지 않고 '직접 확인 필요' 주석 / 판정 누락 → 보류.
+완료 전·NullStore(완료 기록 없음)는 지금처럼 보류. 사람(operator)·정식 등록 기록이 늘 먼저.
+공고 전체 훑기의 추가 발견(FULL_SCAN, 꺼 둔 채 넣음): 둘 다 찾음 → 그 줄이 걸린 계층 보류, 한쪽만 → 주석. 줄 맞추기는 원문 구간.
+"""
+import dataclasses
+import json
+import os
+import uuid
+
+import clause_resolution as CR
+import draft
+import grading
+import pytest
+import source_verify as sv
+import store as S
+from test_r3_resolution import IN_AREA, OUTSIDE, SHA, MemStore, youth
+
+A, B = "ProjectCCJ_work", "parsing"
+BOTH = frozenset({A, B})
+# 추가 발견용 쪽 글(정규화) — p.3에 미분류 문장(IN_AREA)과 장부가 고르지 않은 줄 둘
+LINE1 = "신청자는공고일현재해당시에1년이상계속하여거주하여야합니다."
+LINE2 = "다만과거5년이내공공임대주택에서퇴거한사실이있는자는신청할수없습니다."
+
+
+@pytest.fixture(scope="module")
+def base():
+    return draft.make_draft(sv.pdf_path("N12").read_bytes(), pages=sv.pdf_pages("N12"), exclude="N12")
+
+
+@pytest.fixture
+def d(base):
+    return dataclasses.replace(base, unclassified=[IN_AREA, OUTSIDE])
+
+
+@pytest.fixture
+def pages():
+    p = [""] * 20
+    p[2] = "■신청자격•" + sv.normalize(IN_AREA[1]) + "•" + LINE1 + "•" + LINE2 + "■선정방법추첨으로선정합니다."
+    return p
+
+
+class DualStore(MemStore):
+    def __init__(self):
+        super().__init__()
+        self.done = {}
+
+    def mark_judged(self, sha, judge):
+        self.done.setdefault(sha, set()).add(judge)
+        return True
+
+    def judged_by(self, sha):
+        return frozenset(self.done.get(sha, ()))
+
+
+def _vote(s, d, sent, verdict, judge):
+    return CR.record(s, d, SHA, *sent, verdict, "session", judge)
+
+
+def _apply(s, d):
+    return CR.apply(d, SHA, s.resolutions_for(SHA, d.template), done=s.judged_by(SHA))
+
+
+def test_both_not_condition_releases_both_new_keeps_and_split_annotates(d):
+    s = DualStore()
+    _vote(s, d, IN_AREA, CR.NOT_CONDITION, A)
+    _vote(s, d, IN_AREA, CR.NOT_CONDITION, B)
+    _vote(s, d, OUTSIDE, CR.NEW_CONDITION, A)
+    _vote(s, d, OUTSIDE, CR.NEW_CONDITION, B)
+    s.mark_judged(SHA, A), s.mark_judged(SHA, B)
+    d2 = _apply(s, d)
+    assert d2.unclassified == [OUTSIDE] and [(r.page, r.status) for r in d2.resolved] == [(3, CR.ACTIVE)]
+    # 갈림 — 보류하지 않고 '직접 확인 필요'
+    s = DualStore()
+    _vote(s, d, IN_AREA, CR.NOT_CONDITION, A)
+    _vote(s, d, IN_AREA, CR.NEW_CONDITION, B)
+    _vote(s, d, OUTSIDE, CR.NOT_CONDITION, A)
+    _vote(s, d, OUTSIDE, CR.NOT_CONDITION, B)
+    s.mark_judged(SHA, A), s.mark_judged(SHA, B)
+    d2 = _apply(s, d)
+    assert d2.unclassified == []
+    split = [r for r in d2.resolved if r.status == CR.DISPUTED]
+    assert [(r.page, r.via) for r in split] == [(3, "dual")] and "직접 확인 필요" in split[0].label
+
+
+def test_split_does_not_turn_eligible_into_hold_but_both_new_does(d):
+    s = DualStore()
+    _vote(s, d, IN_AREA, CR.NEW_CONDITION, A)            # 순서가 바뀌어도(A '새 조건' → B '조건 아님') 갈림
+    _vote(s, d, IN_AREA, CR.NOT_CONDITION, B)
+    for j in (A, B):
+        _vote(s, d, OUTSIDE, CR.NOT_CONDITION, j)
+        s.mark_judged(SHA, j)
+    d2 = _apply(s, d)
+    r, checks = grading.judge(d2, youth(), "청년")
+    assert (r.verdict, checks) == ("ELIGIBLE", [])                       # 엔진 판정 그대로
+    shown = grading.resolved_for(d2, "청년")
+    assert [(x["page"], x["status"]) for x in shown if x["status"] == CR.DISPUTED] == [(3, CR.DISPUTED)]
+    # 둘 다 '새 조건'이면 보류
+    s2 = DualStore()
+    for j in (A, B):
+        _vote(s2, d, IN_AREA, CR.NEW_CONDITION, j)
+        _vote(s2, d, OUTSIDE, CR.NOT_CONDITION, j)
+        s2.mark_judged(SHA, j)
+    r, checks = grading.judge(_apply(s2, d), youth(), "청년")
+    assert r.verdict == "MANUAL_REVIEW" and [c.page for c in checks] == [3]
+
+
+def test_missing_or_malformed_or_not_done_keeps_the_hold(d):
+    # 판정 누락: 둘 다 완료했지만 B가 IN_AREA를 판정하지 않음 → 보류
+    s = DualStore()
+    _vote(s, d, IN_AREA, CR.NOT_CONDITION, A)
+    for j in (A, B):
+        _vote(s, d, OUTSIDE, CR.NOT_CONDITION, j)
+        s.mark_judged(SHA, j)
+    assert _apply(s, d).unclassified == [IN_AREA]
+    # 완료 전: 갈림이어도 계산하지 않음 — 지금처럼 보류(B의 '새 조건'이 막음)
+    s = DualStore()
+    _vote(s, d, IN_AREA, CR.NOT_CONDITION, A)
+    _vote(s, d, IN_AREA, CR.NEW_CONDITION, B)
+    s.mark_judged(SHA, A)
+    assert IN_AREA in _apply(s, d).unclassified
+    # NullStore: 완료 기록이 없으니 보류(세션 필수 문장 초안은 반영 안 됨)
+    rows = [CR.make(d, SHA, *IN_AREA, CR.NOT_CONDITION, "session", A), CR.make(d, SHA, *IN_AREA, CR.NEW_CONDITION, "session", B)]
+    assert S.NullStore().judged_by(SHA) == frozenset()
+    assert IN_AREA in CR.apply(d, SHA, rows, done=S.NullStore().judged_by(SHA)).unclassified
+
+
+def test_operator_record_wins_over_two_judges(d):
+    s = DualStore()
+    for j in (A, B):
+        _vote(s, d, IN_AREA, CR.NOT_CONDITION, j)
+        _vote(s, d, OUTSIDE, CR.NOT_CONDITION, A if j == A else B)
+        s.mark_judged(SHA, j)
+    CR.record(s, d, SHA, *IN_AREA, CR.NEW_CONDITION, "operator", "운영자1")
+    assert IN_AREA in _apply(s, d).unclassified                         # 사람의 '새 조건'은 늘 보류
+    s2 = DualStore()
+    _vote(s2, d, IN_AREA, CR.NOT_CONDITION, A)
+    _vote(s2, d, IN_AREA, CR.NEW_CONDITION, B)
+    for j in (A, B):
+        _vote(s2, d, OUTSIDE, CR.NOT_CONDITION, j)
+        s2.mark_judged(SHA, j)
+    CR.record(s2, d, SHA, *IN_AREA, CR.NOT_CONDITION, "operator", "운영자1")
+    d2 = _apply(s2, d)
+    assert d2.unclassified == [] and not [r for r in d2.resolved if r.status == CR.DISPUTED]   # 사람이 갈림을 정리
+
+
+# ------------------------------------------------------------------ 공고 전체 훑기의 추가 발견
+def test_anchor_widens_to_line_and_rejects_text_not_in_page(pages):
+    text = pages[2]
+    a = CR.anchor(text, "다만 과거 5년 이내 공공임대주택에서")             # 앞부분만·띄어쓰기 다름
+    assert text[a[0]:a[1]] == "•" + LINE2
+    assert CR.anchor(text, "다만과거5년이내공공임대주택에서퇴거한") == a
+    assert CR.anchor(text, "원문에 없는 문장을 지어 적었습니다") is None
+    assert CR.anchor(text, "다만") is None                                # 너무 짧은 줄은 받지 않음
+    with pytest.raises(ValueError):
+        CR.record_finding(DualStore(), dataclasses.replace(d_empty(), unclassified=[]), SHA, pages, 3, "원문에 없는 줄입니다만", A)
+
+
+def d_empty():
+    return draft.Draft("ok", "", template="lh.happy")
+
+
+def _finding_ids(s):
+    return {r.sentence_id for r in s.rows if r.verdict == CR.NEW_CONDITION}
+
+
+def test_both_judges_find_same_line_with_different_quoting_holds_its_layers(d, pages, monkeypatch):
+    s = DualStore()
+    for j in (A, B):
+        for sent in (IN_AREA, OUTSIDE):
+            _vote(s, d, sent, CR.NOT_CONDITION, j)
+    CR.record_finding(s, d, SHA, pages, 3, "다만 과거 5년 이내 공공임대주택에서 퇴거한 사실이 있는 자", A, "1) 배제 대상")
+    CR.record_finding(s, d, SHA, pages, 3, "과거5년이내 공공임대주택에서 퇴거한 사실이 있는 자는 신청할 수 없습니다", B, "1)")
+    assert len(_finding_ids(s)) == 1                                       # 같은 줄 — 같은 문장 id
+    s.mark_judged(SHA, A), s.mark_judged(SHA, B)
+    assert _apply(s, d).unclassified == []                                # FULL_SCAN 꺼짐 — 기록만, 판정에 안 씀
+    monkeypatch.setattr(CR, "FULL_SCAN", True)
+    d2 = _apply(s, d)
+    assert [p for p, _ in d2.unclassified] == [3]
+    held = [lay for lay in d2.notice.layers if any(p == 3 for p, _ in grading.layer_clauses(d2, lay))]
+    assert held == [lay for lay in d.notice.layers if any(p == 3 for p, _ in grading.layer_clauses(dataclasses.replace(d, unclassified=[IN_AREA]), lay))]
+    r, checks = grading.judge(d2, youth(), "청년")
+    assert r.verdict == "MANUAL_REVIEW" and checks[0].page == 3
+
+
+def test_one_sided_finding_is_annotation_and_needs_both_done(d, pages, monkeypatch):
+    monkeypatch.setattr(CR, "FULL_SCAN", True)
+    s = DualStore()
+    for j in (A, B):
+        for sent in (IN_AREA, OUTSIDE):
+            _vote(s, d, sent, CR.NOT_CONDITION, j)
+    CR.record_finding(s, d, SHA, pages, 3, LINE1, A, "1) 거주 기간")
+    s.mark_judged(SHA, A)
+    d1 = _apply(s, d)
+    assert not [r for r in d1.resolved if r.status == CR.DISPUTED]       # B가 아직 안 봄 — '한쪽만 찾음'으로 떨어지지 않음
+    s.mark_judged(SHA, B)
+    d2 = _apply(s, d)
+    r, checks = grading.judge(d2, youth(), "청년")
+    assert (r.verdict, checks) == ("ELIGIBLE", [])
+    one = [x for x in d2.resolved if x.status == CR.DISPUTED]
+    assert [(x.page, x.via) for x in one] == [(3, "finding")] and "검토자 한 명" in one[0].label
+
+
+def test_one_reported_line_spanning_two_existing_lines_counts_for_both(d, pages, monkeypatch):
+    monkeypatch.setattr(CR, "FULL_SCAN", True)
+    s = DualStore()
+    for j in (A, B):
+        for sent in (IN_AREA, OUTSIDE):
+            _vote(s, d, sent, CR.NOT_CONDITION, j)
+    CR.record_finding(s, d, SHA, pages, 3, LINE1, A)
+    CR.record_finding(s, d, SHA, pages, 3, LINE2, A)
+    got = CR.record_finding(s, d, SHA, pages, 3, LINE1[-12:] + "•" + LINE2[:14], B)   # 두 줄을 한 줄로 옮겨 적음
+    assert len(got) == 2 and len(_finding_ids(s)) == 2
+    s.mark_judged(SHA, A), s.mark_judged(SHA, B)
+    assert len(_apply(s, d).unclassified) == 2                            # 두 줄 모두 '둘 다 찾음' → 보류
+    # 미분류 문장과 겹치는 발견은 그 문장에 대한 '새 조건' 판정
+    s2 = DualStore()
+    got = CR.record_finding(s2, d, SHA, pages, 3, IN_AREA[1][:20], A)
+    assert got[0].sentence_id == CR.sentence_id(SHA, *IN_AREA)
+
+
+# ------------------------------------------------------------------ 운영 도구(answer) — 형식 틀림·누락은 보류, 완료 표시
+class ToolStore(DualStore):
+    def __init__(self, d):
+        super().__init__()
+        self.snap = draft.to_snapshot(d, SHA)
+
+    def latest_analysis(self, sha, version):
+        return self.snap if sha == SHA else None
+
+    def analyzed_notices(self, days=120, version=None):
+        return [{"sha256": SHA, "title": "시험 공고"}]
+
+
+def test_answer_records_valid_verdicts_counts_missing_and_marks_done(d):
+    import resolve_clauses as RC
+    s = ToolStore(d)
+    ans = {"sha256": SHA, "done": True, "verdicts": [
+        {"sentence_id": CR.sentence_id(SHA, *IN_AREA), "verdict": "조건 아님", "reason": "d)"},
+        {"sentence_id": CR.sentence_id(SHA, *OUTSIDE), "verdict": "아마도"},          # 형식 틀림
+        {"sentence_id": "모르는:1:id", "verdict": "새 조건"}], "findings": []}
+    got = RC.answer(s, ans, A)
+    assert (got["verdicts"], got["missing"], got["done"], len(got["rejected"])) == (1, 1, True, 2)
+    assert s.judged_by(SHA) == {A}
+    rows = s.resolutions_for(SHA)
+    assert [(r.judge, r.source, r.verdict) for r in rows] == [(A, "session", CR.NOT_CONDITION)]
+
+
+def test_packet_hides_other_judges_answers(d, monkeypatch):
+    import resolve_clauses as RC
+    s = ToolStore(d)
+    _vote(s, d, OUTSIDE, CR.NOT_CONDITION, A)                             # 참고 문장 — A 판정만으로 확정되는 기록
+    monkeypatch.setattr(s, "get_pdf", lambda sha: None)
+    p = RC.packet(s, SHA)
+    assert {x["sentence_id"] for x in p["sentences"]} == {CR.sentence_id(SHA, *IN_AREA), CR.sentence_id(SHA, *OUTSIDE)}
+    text = json.dumps({k: v for k, v in p.items() if k != "guideline"}, ensure_ascii=False, default=str)
+    assert A not in text and "verdict" not in json.dumps(p["sentences"], ensure_ascii=False)
+    assert "2판" in p["guideline"] and p["full_text"] == [] and "보관된 PDF" in p["note"]
+
+
+TEST_URL = os.environ.get("TEST_DATABASE_URL", "").strip()
+
+
+@pytest.mark.skipif(not TEST_URL, reason="TEST_DATABASE_URL 없음 — 실제 DB 시험은 CI(postgres 서비스)에서")
+def test_db_judge_rounds_round_trip():
+    schema = "t_" + uuid.uuid4().hex[:10]
+    s = S.Store(TEST_URL, schema=schema)
+    try:
+        assert s.migrate()
+        assert s.judged_by(SHA) == frozenset()
+        assert s.mark_judged(SHA, A) and s.mark_judged(SHA, A) and s.mark_judged(SHA, B)
+        assert s.judged_by(SHA) == BOTH and set(s.judge_rounds()[SHA]) == BOTH
+        assert s.migrate()
+    finally:
+        s._run(lambda c: c.execute(f'DROP SCHEMA "{schema}" CASCADE'))
+        s.close()

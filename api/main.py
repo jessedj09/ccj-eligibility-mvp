@@ -174,15 +174,16 @@ _resolutions: Dict[str, Any] = {}
 
 def _with_resolutions(d, sha: str):
     """R-③: 그 공고(와 같은 사업의 같은 문장)의 해소 기록을 초안에 반영 — 기록이 없거나 DB가 없으면 그대로(판정은 DB 없이도 같다)."""
-    if not getattr(d, "unclassified", None):
-        return d
     import clause_resolution as CR
+    if not getattr(d, "unclassified", None) and not CR.FULL_SCAN:
+        return d
     key, now = (sha, d.template or ""), time.monotonic()
     hit = _resolutions.get(key)
     if hit is None or now - hit[0] > RESOLUTION_TTL:
-        hit = (now, get_store().resolutions_for(sha, d.template or ""))
+        s = get_store()
+        hit = (now, s.resolutions_for(sha, d.template or ""), s.judged_by(sha))      # 판정 완료한 판정자 — 두 판정자 규칙(운영 1단계)
         _resolutions[key] = hit
-    return CR.apply(d, sha, hit[1])
+    return CR.apply(d, sha, hit[1], done=hit[2])
 
 
 def _ident_json(ident) -> Dict[str, Any]:

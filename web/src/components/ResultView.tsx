@@ -52,6 +52,9 @@ const SOURCE_LABEL = {
 
 export default function ResultView({ result, source }: { result: Result; source?: "registered" | "analysis" }) {
   const d = result.display;
+  // 운영 1단계: 두 판정자의 판단이 갈린 문장은 보류하지 않고 '직접 확인 필요'로 따로 보인다(엔진 판정은 그대로)
+  const disputed = (result.resolved ?? []).filter((r) => r.status === "disputed");
+  const resolved = (result.resolved ?? []).filter((r) => r.status !== "disputed");
   const checked = result.matched.length + result.failed.length + result.unknown.length + result.review.length;
   return (
     <div className="space-y-5" data-testid="result">
@@ -68,9 +71,18 @@ export default function ResultView({ result, source }: { result: Result; source?
             ))}
           </ul>
         )}
-        {(result.resolved?.length ?? 0) > 0 && (
+        {disputed.length > 0 && (
+          <ul className="mt-3 space-y-1 text-sm text-amber-900" data-testid="disputed">
+            {disputed.map((r, i) => (
+              <li key={i} className="break-words">
+                ⚠️ p.{r.page} &quot;{r.sentence.length > 80 ? r.sentence.slice(0, 80) + "…" : r.sentence}&quot; — {r.label}
+              </li>
+            ))}
+          </ul>
+        )}
+        {resolved.length > 0 && (
           <ul className="mt-3 space-y-1 text-xs text-slate-600" data-testid="resolved">
-            {result.resolved!.map((r, i) => (
+            {resolved.map((r, i) => (
               <li key={i}>
                 ☑️ p.{r.page} &quot;{r.sentence.length > 50 ? r.sentence.slice(0, 50) + "…" : r.sentence}&quot; — {r.label}
               </li>
