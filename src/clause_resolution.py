@@ -43,6 +43,7 @@ PROPOSED, PROVISIONAL, ACTIVE, REVOKED = "proposed", "provisional", "active", "r
 DISPUTED = "disputed"            # 읽을 때만 생기는 표시(Resolved.status) — 두 판정자가 갈림·한쪽만 찾음. 저장하지 않는다
 APPLIED = (PROVISIONAL, ACTIVE)
 SOURCES = ("registered", "operator", "session", "r2_agree", "sentence_check", "auto_position")
+from ledger_units import UNITS_VERSION  # noqa: E402 — 장부 문장 자르기 판: 지금 판의 기록만 읽는다(store.resolutions_for)
 NORMALIZE_VERSION = 1            # sv.normalize를 바꾸면 올린다 — 문장 id가 달라져 기록을 다시 계산해야 함
 
 # 묶음 C 시험(숨긴 새 조건을 '조건 아님'으로 보낸 경우 0)을 통과한 출처만 켠다 — 통과 전에는 초안으로만 받는다
@@ -89,6 +90,7 @@ class Resolution:
     status: str = ACTIVE         # proposed / provisional / active / revoked
     template: str = ""
     normalize_version: int = NORMALIZE_VERSION
+    units_version: int = UNITS_VERSION
     id: Optional[int] = None
     created_at: Optional[str] = None
 

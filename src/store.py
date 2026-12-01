@@ -121,6 +121,7 @@ CREATE TABLE IF NOT EXISTS clause_resolutions (            -- R-③ 공고 단�
     normalize_version int NOT NULL,
     created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now()
 );
+ALTER TABLE clause_resolutions ADD COLUMN IF NOT EXISTS units_version int NOT NULL DEFAULT 4;   -- 장부 문장 자르기 판(src/ledger_units — 지금 판만 읽음)
 CREATE INDEX IF NOT EXISTS clause_resolutions_sha ON clause_resolutions (sha256);
 CREATE INDEX IF NOT EXISTS clause_resolutions_key ON clause_resolutions (template, sentence_key);
 CREATE TABLE IF NOT EXISTS judge_rounds (                  -- 문장 판정 운영 1단계: 판정자가 그 공고를 다 판정했는가(대기열 + 공고 전체 훑기)
@@ -592,14 +593,14 @@ class Store(NullStore):
         import clause_resolution as CR
         row = self._run(lambda c: c.execute(
             """INSERT INTO clause_resolutions (sha256, sentence_id, page, sentence, template, sentence_key, verdict, tier, source,
-                                               judge, reason, status, normalize_version)
-               VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING id""",
+                                               judge, reason, status, normalize_version, units_version)
+               VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING id""",
             (r.sha256, r.sentence_id, r.page, r.sentence, r.template, CR.sentence_key(r.sentence), r.verdict, r.tier, r.source,
-             r.judge, r.reason, r.status, r.normalize_version)).fetchone())
+             r.judge, r.reason, r.status, r.normalize_version, r.units_version)).fetchone())
         return row[0]
 
     _RES_COLS = ("id", "sha256", "sentence_id", "page", "sentence", "template", "verdict", "tier", "source", "judge", "reason",
-                 "status", "normalize_version", "created_at")
+                 "status", "normalize_version", "units_version", "created_at")
 
     def _resolutions(self, rows):
         import clause_resolution as CR
@@ -612,12 +613,13 @@ class Store(NullStore):
 
     @_safe([])
     def resolutions_for(self, sha, template="") -> list:
-        """그 공고의 기록 + 같은 사업(판정 틀)의 다른 공고 기록(문장 사전). 취소된 것과 정규화 판이 다른 것은 빼고 돌려준다."""
+        """그 공고의 기록 + 같은 사업(판정 틀)의 다른 공고 기록(문장 사전). 취소된 것과 정규화 판·장부 문장 자르기 판(ledger_units)이 다른 것은 빼고 돌려준다(다른 판 기록은 지우지 않고 남김)."""
         import clause_resolution as CR
         rows = self._run(lambda c: c.execute(
             f"""SELECT {', '.join(self._RES_COLS)} FROM clause_resolutions
                 WHERE (sha256 = %s OR (%s <> '' AND template = %s)) AND status <> 'revoked' AND normalize_version = %s
-                ORDER BY id""", (sha, template, template, CR.NORMALIZE_VERSION)).fetchall())
+                      AND units_version = %s
+                ORDER BY id""", (sha, template, template, CR.NORMALIZE_VERSION, CR.UNITS_VERSION)).fetchall())
         return self._resolutions(rows)
 
     @_safe([])

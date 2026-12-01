@@ -103,7 +103,7 @@ def test_resolution_releases_hold_for_every_user_and_is_shown(d):
     assert any("교차 확인 중" in x["label"] for x in shown)
     # 개인정보 없음(기준 5): 기록 필드는 공고 문장·판정자·사유뿐
     assert set(dataclasses.asdict(rows[0])) == {"sha256", "sentence_id", "page", "sentence", "verdict", "tier", "source", "judge",
-                                                "reason", "status", "template", "normalize_version", "id", "created_at"}
+                                                "reason", "status", "template", "normalize_version", "units_version", "id", "created_at"}
 
 
 def test_new_condition_and_proposed_keep_the_hold(d):
@@ -223,6 +223,11 @@ def test_db_resolutions_round_trip(d):
         assert next(r for r in s.resolutions_for(SHA) if r.id == a.id).status == CR.ACTIVE
         assert s.revoke_judge("세션A") == 2 and len(s.list_resolutions(status=CR.REVOKED)) == 2
         assert s.migrate()
+        # 장부 문장 자르기 판(ledger_units): 새 기록은 지금 판, 다른 판 기록은 남기되 읽지 않음(파싱 세션 12-02)
+        c = CR.record(s, d, SHA, *OUTSIDE, CR.NOT_CONDITION, "operator", "세션C")
+        assert c.units_version == CR.UNITS_VERSION and any(r.id == c.id for r in s.resolutions_for(SHA))
+        s._run(lambda cur: cur.execute("UPDATE clause_resolutions SET units_version = %s WHERE id = %s", (CR.UNITS_VERSION - 1, c.id)))
+        assert not any(r.id == c.id for r in s.resolutions_for(SHA)) and any(r.id == c.id for r in s.list_resolutions())
     finally:
         s._run(lambda c: c.execute(f'DROP SCHEMA "{schema}" CASCADE'))
         s.close()
