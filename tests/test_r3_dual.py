@@ -147,6 +147,29 @@ def test_operator_record_wins_over_two_judges(d):
     assert d2.unclassified == [] and not [r for r in d2.resolved if r.status == CR.DISPUTED]   # 사람이 갈림을 정리
 
 
+def test_operator_new_on_other_notice_of_same_program_wins_over_two_judges(d):
+    """피드백 세션 12-02 검토 1: 같은 사업 다른 공고에서 사람이 같은 문장(sentence_key)을 '새 조건'으로 정해 두었으면
+    이 공고에서 두 판정자가 '조건 아님'으로 같아도 보류."""
+    other = "f" * 64
+    s = DualStore()
+    for j in (A, B):
+        _vote(s, d, IN_AREA, CR.NOT_CONDITION, j)
+        _vote(s, d, OUTSIDE, CR.NOT_CONDITION, j)
+        s.mark_judged(SHA, j)
+    assert _apply(s, d).unclassified == []
+    CR.record(s, d, other, *IN_AREA, CR.NEW_CONDITION, "operator", "운영자1")
+    assert CR.sentence_id(other, *IN_AREA) != CR.sentence_id(SHA, *IN_AREA)
+    assert _apply(s, d).unclassified == [IN_AREA]
+    # 세션의 다른 공고 '새 조건'은 두 판정자 규칙을 막지 않음(사람·정식 등록만)
+    s2 = DualStore()
+    for j in (A, B):
+        _vote(s2, d, IN_AREA, CR.NOT_CONDITION, j)
+        _vote(s2, d, OUTSIDE, CR.NOT_CONDITION, j)
+        s2.mark_judged(SHA, j)
+    CR.record(s2, d, other, *IN_AREA, CR.NEW_CONDITION, "session", A)
+    assert _apply(s2, d).unclassified == []
+
+
 # ------------------------------------------------------------------ 공고 전체 훑기의 추가 발견
 def test_anchor_widens_to_line_and_rejects_text_not_in_page(pages):
     text = pages[2]
@@ -202,6 +225,30 @@ def test_one_sided_finding_is_annotation_and_needs_both_done(d, pages, monkeypat
     assert (r.verdict, checks) == ("ELIGIBLE", [])
     one = [x for x in d2.resolved if x.status == CR.DISPUTED]
     assert [(x.page, x.via) for x in one] == [(3, "finding")] and "검토자 한 명" in one[0].label
+
+
+def test_finding_split_new_and_not_is_disputed(d, pages, monkeypatch):
+    """피드백 세션 12-02 검토 2: 추가 발견을 한 판정자는 '새 조건', 다른 판정자는 '조건 아님'으로 기록 → 갈림(DISPUTED)."""
+    monkeypatch.setattr(CR, "FULL_SCAN", True)
+    s = DualStore()
+    for j in (A, B):
+        for sent in (IN_AREA, OUTSIDE):
+            _vote(s, d, sent, CR.NOT_CONDITION, j)
+    found = CR.record_finding(s, d, SHA, pages, 3, LINE2, A)
+    _vote(s, d, (found[0].page, found[0].sentence), CR.NOT_CONDITION, B)
+    s.mark_judged(SHA, A), s.mark_judged(SHA, B)
+    d2 = _apply(s, d)
+    assert d2.unclassified == []
+    assert [(x.page, x.via) for x in d2.resolved if x.status == CR.DISPUTED] == [(3, "finding")]
+    r, checks = grading.judge(d2, youth(), "청년")
+    assert (r.verdict, checks) == ("ELIGIBLE", [])
+    # 둘 다 '조건 아님'으로만 기록된 줄은 아무 표시 없음
+    s2 = DualStore()
+    for j in (A, B):
+        for sent in (IN_AREA, OUTSIDE, (found[0].page, found[0].sentence)):
+            _vote(s2, d, sent, CR.NOT_CONDITION, j)
+        s2.mark_judged(SHA, j)
+    assert not [x for x in _apply(s2, d).resolved if x.status == CR.DISPUTED]
 
 
 def test_one_reported_line_spanning_two_existing_lines_counts_for_both(d, pages, monkeypatch):
