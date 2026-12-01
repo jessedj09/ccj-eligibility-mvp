@@ -123,6 +123,10 @@ CREATE TABLE IF NOT EXISTS clause_resolutions (            -- R-③ 공고 단�
 );
 CREATE INDEX IF NOT EXISTS clause_resolutions_sha ON clause_resolutions (sha256);
 CREATE INDEX IF NOT EXISTS clause_resolutions_key ON clause_resolutions (template, sentence_key);
+CREATE TABLE IF NOT EXISTS judge_rounds (                  -- 문장 판정 운영 1단계: 판정자가 그 공고를 다 판정했는가(대기열 + 공고 전체 훑기)
+    sha256 text NOT NULL, judge text NOT NULL, done_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (sha256, judge)
+);
 """
 
 
@@ -202,6 +206,9 @@ class NullStore:
     def list_resolutions(self, status=None, limit=500): return []
     def set_resolution_status(self, rid, status): return False
     def revoke_judge(self, judge): return 0
+    def mark_judged(self, sha, judge): return False
+    def judged_by(self, sha): return frozenset()
+    def judge_rounds(self): return {}
 
 
 def _safe(default):
@@ -633,6 +640,28 @@ class Store(NullStore):
         cur = self._run(lambda c: c.execute(
             "UPDATE clause_resolutions SET status = 'revoked', updated_at = now() WHERE judge = %s AND status <> 'revoked'", (judge,)))
         return cur.rowcount
+
+    @_safe(False)
+    def mark_judged(self, sha, judge) -> bool:
+        """판정자가 그 공고의 판정(대기열 문장 + 공고 전체 훑기)을 끝냈다고 남긴다 — 다시 하면 시각만 새로."""
+        self._run(lambda c: c.execute(
+            """INSERT INTO judge_rounds (sha256, judge) VALUES (%s, %s)
+               ON CONFLICT (sha256, judge) DO UPDATE SET done_at = now()""", (sha, judge)))
+        return True
+
+    @_safe(frozenset())
+    def judged_by(self, sha) -> frozenset:
+        rows = self._run(lambda c: c.execute("SELECT judge FROM judge_rounds WHERE sha256 = %s", (sha,)).fetchall())
+        return frozenset(r[0] for r in rows)
+
+    @_safe({})
+    def judge_rounds(self) -> dict:
+        """{sha256: {판정자: 완료 시각}} — 운영자 화면 '판정 대기 공고' 집계."""
+        rows = self._run(lambda c: c.execute("SELECT sha256, judge, done_at FROM judge_rounds").fetchall())
+        out = {}
+        for sha, judge, at in rows:
+            out.setdefault(sha, {})[judge] = at
+        return out
 
     @_safe(None)
     def live_detail_needed(self, keys) -> set:

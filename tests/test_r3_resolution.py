@@ -240,12 +240,17 @@ def test_session_judgment_before_bundle_e_needs_a_second_judge_for_required(d):
     b = CR.record(s, d, SHA, *IN_AREA, CR.NOT_CONDITION, "session", "세션B")
     assert b.status == CR.ACTIVE and next(r for r in s.rows if r.id == a.id).status == CR.ACTIVE
     assert CR.apply(d, SHA, s.resolutions_for(SHA, d.template)).unclassified == [OUTSIDE]
-    # 두 번째 판정자가 '새 조건'이면 초안을 취소하고 보류 유지
+    # 두 번째 판정자가 '새 조건'이면 보류 유지 — 세션끼리는 취소하지 않고 남겨 둔다(두 판정자 모두 완료하면 갈림으로 계산, 운영 1단계)
     s2 = MemStore()
     a2 = CR.record(s2, d, SHA, *IN_AREA, CR.NOT_CONDITION, "session", "세션A")
     CR.record(s2, d, SHA, *IN_AREA, CR.NEW_CONDITION, "session", "세션B")
-    assert next(r for r in s2.rows if r.id == a2.id).status == CR.REVOKED
+    assert next(r for r in s2.rows if r.id == a2.id).status == CR.PROPOSED
     assert CR.apply(d, SHA, s2.resolutions_for(SHA, d.template)) is d
+    # 사람(operator)의 '새 조건'은 세션 초안을 여전히 취소한다
+    s4 = MemStore()
+    a4 = CR.record(s4, d, SHA, *IN_AREA, CR.NOT_CONDITION, "session", "세션A")
+    CR.record(s4, d, SHA, *IN_AREA, CR.NEW_CONDITION, "operator", "운영자1")
+    assert next(r for r in s4.rows if r.id == a4.id).status == CR.REVOKED
     # 시험 전 LLM 출처의 판정은 세션 초안을 확정시키지 못한다
     s3 = MemStore()
     a3 = CR.record(s3, d, SHA, *IN_AREA, CR.NOT_CONDITION, "session", "세션A")

@@ -165,3 +165,38 @@ test("공고문을 분석하는 동안 진행 막대·단계·경과 시간을 �
   await expect(busy).toContainText(/[1-9]\d*초/);
   await expect(busy).toHaveCount(0, { timeout: 60_000 });
 });
+
+test("두 판정자의 판단이 갈린 문장은 결론을 바꾸지 않고 '직접 확인 필요'로 따로 보인다(운영 1단계)", async ({ page }) => {
+  // 판정 API 응답에 갈림(disputed)·해소(active) 문장을 덧붙인다 — 결론(엔진 판정)은 실제 응답 그대로
+  let verdictTitle = "";
+  await page.route("**/evaluate", async (route) => {
+    const res = await route.fetch();
+    const json = await res.json();
+    verdictTitle = GROUP[json.verdict];
+    json.resolved = [
+      { page: 7, sentence: "현재 공공임대주택에 거주 중인 세대의 계약자 및 그 배우자는 신청할 수 없습니다", status: "disputed",
+        label: "직접 확인 필요 — 운영 검토에서 판단이 갈린 문장입니다. 공고문 이 쪽에서 직접 확인하세요" },
+      { page: 12, sentence: "계약 체결 시 관리비 예치금을 납부하여 주시기 바랍니다", status: "active", label: "운영 검토로 조건 아님 확인" },
+    ];
+    await route.fulfill({ response: res, json });
+  });
+  await page.goto("/");
+  await page.getByTestId("pdf-input").setInputFiles(sourcePdf("N12"));
+  await page.getByRole("button", { name: "청년", exact: true }).click();
+  await page.getByRole("textbox", { name: "생년월일" }).fill("1999-05-01");
+  await fillAmount(page, "monthly_income", "2500000");
+  await fillAmount(page, "total_assets", "30000000");
+  await page.locator('[data-field="car_value"] input').first().fill("0");
+  await page.getByRole("button", { name: "판정하기" }).click();
+  await expect(page.getByTestId("result")).toBeVisible();
+  await expect(page.getByTestId("result-title")).toContainText(verdictTitle);
+  const disputed = page.getByTestId("disputed");
+  await expect(disputed).toContainText("p.7");
+  await expect(disputed).toContainText("직접 확인 필요");
+  await expect(disputed).not.toContainText("관리비 예치금");
+  await expect(page.getByTestId("resolved")).toContainText("관리비 예치금");
+  // 모바일에서도 가로로 넘치지 않는다
+  const box = await disputed.boundingBox();
+  const vw = page.viewportSize()!.width;
+  expect(box!.x + box!.width).toBeLessThanOrEqual(vw + 1);
+});
