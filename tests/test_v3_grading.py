@@ -95,8 +95,12 @@ def test_missing_layer_is_not_judgeable_instead_of_not_offered():
 def test_registered_notices_as_unseen_have_no_danger(nid):
     d, grades, c = eval_v3.evaluate_notice(nid, limit=120)
     assert c[eval_v3.dc.WRONG_ELIGIBLE] + c[eval_v3.dc.WRONG_OTHER] == 0
-    if nid in ("N12", "N24", "N16"):
+    if nid == "N12":
         assert all(g.grade == grading.AUTO for g in grades.values()), nid
+    if nid in ("N24", "N16"):
+        # 2026-11-30 장부 B안·공통 제한 수정: 미분류 문장(판정자가 거를 대기열)으로만 '일부 확인' — 원문에서 못 찾은 조건(held)은 없다.
+        # N24 주거약자형 추가 자격 머리말·하위 항목, N16 '중복신청 불가 …(타지역모집공고 포함)'
+        assert all(not g.held for g in grades.values()), nid
 
 
 def test_public_switch_defaults_off(monkeypatch):

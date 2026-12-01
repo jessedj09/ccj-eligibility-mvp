@@ -31,11 +31,23 @@ sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tools")]
 import llm_slot as L  # noqa: E402
 import source_verify as sv  # noqa: E402
 
-CACHE = ROOT / ".cache" / "ledger_units_v4"     # v2(2026-11-03): 쪽 번호 줄 건너뜀, v4(2026-11-09): 추출기 pypdfium2·줄 안 목록 기호
+from ledger_units import UNITS_VERSION  # noqa: E402,F401  문장 자르기 판(판 이력은 src/ledger_units.py) — 바뀌면 문장 id가 바뀌는 단위가 생긴다(옮기기: tools/units_diff.py)
+# 문장 단위 캐시 — 판 번호 + 머리표 패턴 지문(같은 판 안에서 패턴을 고쳐도 옛 단위를 다시 쓰지 않게)
+CACHE_ROOT = ROOT / ".cache"
 
-MARK = re.compile(r"^\s*([•■①-⑳*※○□▶◆◇·ㆍ\-–]|\d+[.)]|[가-하][.)]|\(\d+\)|\d+순위)")
+# 목록 머리표. v5(2026-11-30, 묶음 D 하위 항목 32·35): ㉮·㉠·ⓐ·㈎·(가)·(주)·주) 줄이 앞 단위(근거)에 이어 붙어 함께 숨었다 —
+# 하위 항목은 그 줄만 따로 본다(R-③ 판정 지침 6)과 같은 단위)
+# 글머리표(2026-11-30, 원문 줄 머리 집계 — ●453·▪359·‑211·￭142·◻124 …): 이웃 줄에 붙어 형제 공고 문장과 어긋나거나 근거에 묻혔다.
+# 글꼴 전용 기호(사용자 정의 영역 U+E000–F8FF)도 줄 머리에서는 글머리표. 로마 숫자는 뒤에 . ) 띄어쓰기가 올 때만, 'ㅇ'은 띄어쓰기가 올 때만.
+MARK = re.compile(r"^\s*([•■①-⑳*※○□▶◆◇·ㆍ\-–㉠-㉻㈀-㈛ⓐ-ⓩ⒜-⒵▪◦▸⑴-⒇●￭◻▫‑․・∙‧Ÿ➜➔➀-➉❶-❿❚◯▷☞✔☑◎▌\ue000-\uf8ff]|[ⅰ-ⅹⅠ-Ⅹ](?=[.)\s])|ㅇ(?=\s)|\d+[.)]|[가-하][.)]|\(\d+\)|\([가나다라마바사아자차카타파하]\)|\(?주\d*\)|\(注\)|\d+순위)")
 # '~인 자·~한 자'는 띄어쓰기를 지운 원문에서 '출생한자녀'·'있는자녀'와 겹친다 — 뒤에 '녀'가 오면 조건 표현이 아니다(G1 2026-11-01)
-CONDLIKE = re.compile(r"((?:인|한|된|는)자(?!녀)|인사람|한사람|는사람|일것|이어야|여야|신청불가|신청할수없|신청이불가|신청제한|제외|"
+# 제한 말투의 어간 단위(2026-12-01 사용자 결정 — 묶음 H 3·9·10·13·15·17: '제한됨'·'포함하지 아니함'·'산정에서 제외함'·'볼 수 없음'·
+# '접수를 받지 않'·'입주를 제한함'이 활용형 목록에 없어 안 고르거나 근거·무관으로 숨었다). 고르기(CONDLIKE)와 제한 표현(LIMIT) 둘 다에 붙인다
+STEM_LIMIT = (r"에서제외(?:함|됨|됩|된다|한다|하며|하고|합)|(?:으로|로)?볼수없|(?:으로|로)보지(?:않|아니)|"
+              r"(?:신청|청약|계약|입주|공급|당첨|접수|선정)[가-힣]{0,6}제한(?:됨|됩|된다|될|함|합|한다|하며|하고)|"
+              r"(?:포함|인정|해당|적용|산입|합산)(?:하지|되지)(?:않|아니)|(?:접수|신청)(?:을|를)?받지(?:않|아니)|"
+              r"(?:신청|청약|접수|계약|입주|공급|당첨|선정)[가-힣]{0,4}(?:할|될|받을|하실)수없")
+CONDLIKE = re.compile(STEM_LIMIT + r"|((?:인|한|된|는)자(?!녀)|인사람|한사람|는사람|일것|이어야|여야|신청불가|신청할수없|신청이불가|신청제한|제외|"
                       r"에한하여|에한함|만신청|만해당|거주하는자|거주자에|소유하지않|무주택세대구성원|무주택자|"
                       # 2026-11-15 (가): 자격을 바꾸는 부드러운 말투 — 독립 새 조건 30개 중 20개가 위 표현에 안 걸려 장부가 아예 보지 않았다
                       # (docs/09 §23). '대상에서 빠짐'·'…것으로 봄'·'…경우에만 인정'·'대상이 아님'·'보지 않음'·'포함하여 판단'·'넣지 않음'
@@ -49,8 +61,15 @@ COMPARE = re.compile(r"(이내인자|이하인자|이상인자|미만인자|초�
 
 def _limited(u: str) -> bool:
     """무관 범주로 넘기지 않을 제한 표현이 있는가 — 절차 낱말만 있고 강한 표현이 없으면 아니다."""
-    return bool(LIMIT.search(u)) and not (PROCEDURAL.search(u) and not STRONG.search(u))
+    return bool(LIMIT.search(u) or (GUARD_V2 and LIMIT_EXTRA.search(u))) and not (PROCEDURAL.search(u) and not STRONG.search(u))
 
+
+# (일반 안내의 VALUE_LIMIT는 값·거주로 거는 제한만 — '입주자격을 갖춘 자만 신청'은 상투 문구다(N16 p.10))
+# 낱말 하나로 무관에 보내던 경로의 안전장치(2026-11-30 점검 — 묶음 G 18과 같은 구조): 주택 소유 예외·물량 배분·일반 안내는
+# 제한 표현을 보지 않거나 좁게 봤고, '계약할 수 없음'·'입주 불가'는 제한 표현 목록에 없었다
+GUARD_V2 = True
+LIMIT_EXTRA = re.compile(r"(?<!재)(?:계약|입주)[가-힣]{0,4}(?:할수없|이불가|불가)")   # 재계약은 입주 뒤 일(N24 p.34)
+VALUE_LIMIT = re.compile(r"(이내인자|이하인자|이상인자|미만인자|거주하는자|거주자만|이상거주)|\d+(?:%|년|개월|세)(?:이상|이하|이내|미만)")
 
 EVIDENCE_COVER = 0.6    # (나) 규칙 인용문·값이 문장의 이만큼 이상을 덮어야 '근거' — 짧은 인용·값이 문장 안에 있기만 해도 근거로 보던 것을 좁힘
 STRONG = re.compile(r"(만신청|에한하여신청|신청할수없|신청불가|신청이불가|신청제한|거주하는자|거주자만|이상거주|이내인자|이하인자|"
@@ -58,7 +77,7 @@ STRONG = re.compile(r"(만신청|에한하여신청|신청할수없|신청불가
 # (가) 무관 범주(서류·절차·계약·순위·정의)로 넘기지 않을 제한 표현 — STRONG에 더해 부드러운 제한('…에 한하여 인정'·'…이어야'·
 # '제한됩니다'·'대상에서 빠짐'). '서류'·'계약' 같은 낱말이 든 새 조건이 무관으로 새지 않게(2026-11-15, docs/09 §23)
 ELIG_TAIL = r"[가-힣]{0,12}(?:신청|입주|인정|공급)"     # '…에 한하여 [~] 신청/인정' — 서류심사·문자알림 같은 절차와 가르기
-LIMIT = re.compile(STRONG.pattern[:-1] + r"|신청하실수없|접수가불가|접수할수없|대상에서|빠집|(?<!감점|가점|배점)대상이아|대상이될수없|자격이없|"
+LIMIT = re.compile(STRONG.pattern[:-1] + "|" + STEM_LIMIT + r"|신청하실수없|접수가불가|접수할수없|대상에서|빠집|(?<!감점|가점|배점)대상이아|대상이될수없|자격이없|"
                    r"인정하지|보지않|보지아니|포함되지않|포함하지않|넣지않|넣지아니|이어야|(?<!하)여야합|(?<!하)여야하며|"
                    r"경우에만" + ELIG_TAIL + r"|(?:에|분에)한(?:하여|해|함)" + ELIG_TAIL + r"|"
                    r"(?:신청|청약|계약|입주|공급|당첨)[가-힣]{0,6}제한(?:됩|합|될)|에서제외됩|대상에서제외)")
@@ -70,6 +89,16 @@ COMMON = re.compile(r"(외국인|재외국민|중복신청|중복당첨|중복�
                     # 기관추천 특별공급과 일반공급 중복, 특별공급 간 중복, 부적격 당첨 제한 기간, 종전 통장 전환 시점
                     r"사전청약시사용한입주자저축|1인1건만신청|기관추천특별공급대상자|특별공급간중복청약|"
                     r"부적격당첨후입주자로선정될수없는기간|종전통장)")
+# 공통 제한으로 인정하는 조건(2026-11-30, 묶음 G 18 '※ 배우자가 외국인인 경우 배우자의 국내 소득만 합산한다'가 '외국인'만으로 숨었다):
+# 공통 낱말이 제한 말투로 공통 항목 자체를 말할 때만. 계산·범위 표현이나 값(기간·면적·비율·금액·나이)이 붙으면 미분류(안전한 쪽)
+COMMON_RESTRICT = re.compile(r"(수없|불가|제한|부적격|무효|취소|만신청|만가능|만해당|1인1건|1세대1주택|1주택만|1주택형만|1주택단지만|1개주택단지만)")
+COMMON_SCOPE = re.compile(r"(합산|산정|적용|포함|제외|기준|가액|소득|자산|가구원)|\d+(?:년|개월|일|세(?!대)|㎡|m2|%|원|만원|억)")
+
+
+def _common(u: str) -> bool:
+    return bool(COMMON.search(u) and COMMON_RESTRICT.search(u) and not COMMON_SCOPE.search(u))
+
+
 DEFINITION = re.compile(r"(이란|란,|말함|말한다|의미|산정|산출|가액은|공시지가|평가하|기준으로하며|기준으로합니다|포함됩니다|포함한다|포함함|"
                         r"재산|정자료|감가상각|경과년수|소득자료|"
                         # 세대구성원 범위(검증 대상에 포함·생계와 주거를 달리하는 사람 제외)·차량가액 산정(청년안심주택, 2026-11-14)
@@ -170,11 +199,16 @@ def _units_from_raw(raw: Sequence[str]) -> List[Tuple[int, str]]:
     return [(p, sv.normalize(x)) for p, x in out if len(sv.normalize(x)) >= 10]
 
 
+def _cache_dir() -> Path:
+    tag = hashlib.sha1("|".join((MARK.pattern, INLINE_MARK.pattern, PAGE_NO.pattern)).encode("utf-8")).hexdigest()[:8]
+    return CACHE_ROOT / f"ledger_units_v{UNITS_VERSION}_{tag}"
+
+
 def units_of_pdf(pdf: Path) -> List[Tuple[int, str]]:
     """원문 PDF의 문장 단위(원문 지문으로 캐시 — 형제 공고는 여러 번 쓰인다)."""
     pdf = Path(pdf)
     sha = hashlib.sha256(pdf.read_bytes()).hexdigest()
-    cache = CACHE / f"{sha}.json"
+    cache = _cache_dir() / f"{sha}.json"
     if cache.exists():
         return [tuple(u) for u in json.loads(cache.read_text(encoding="utf-8"))]
     units = _units_from_raw(L.raw_pages(pdf))
@@ -236,7 +270,8 @@ class Known:
     본문 포함은 문장 나누기(줄바꿈)에 기대지 않는다 — 추출기를 pypdfium2로 바꾼 뒤(2026-11-09) 표 칸이 다른 줄 순서로 나와
     형제에도 있는 문장이 단위 경계만 달라 '미분류'가 됐다(N20 '7.그밖에공급신청자와생계및주거를달리한다고…')."""
     MIN_SUBSTRING = 10                # 짧은 조각은 어디에나 있어 본문 포함으로 보지 않는다(목록 기호를 뺀 길이)
-    LEAD = re.compile(r"^[•■①-⑳*※○□▶◆◇·ㆍ\-–▪]+")   # 목록 기호는 공고마다 다르다('•건설공사종사자' / '-건설공사종사자')
+    # 목록 기호는 공고마다 다르다('•건설공사종사자' / '-건설공사종사자') — 2026-11-30 글머리표(●·◦·‑ 등, 정규화 뒤 모양)도 뗀다
+    LEAD = re.compile(r"^[•■①-⑳*※○□▶◆◇·ㆍ\-–▪●◦▸◻▫‐∙‧Ÿ➜➔❶-❿❚◯▷☞✔☑◎▌\ue000-\uf8ff]+")
 
     COMMON_MIN = 2                    # 다른 사업 등록 공고 몇 건 이상에 있으면 공통 안내로 보나
 
@@ -299,43 +334,102 @@ def _is_evidence(u: str, quotes: Sequence[str], values: Sequence[str]) -> bool:
     return not _limited(COMPARE.sub("", rest))
 
 
+# 2026-11-30 묶음 D 32·34: 근거 문장 바로 뒤 '-'·'①' 줄은 내용과 무관하게 '근거(하위 항목)'으로 통과해 새 조건이 숨었다 —
+# 자격 영역 안에서는 하위 항목도 다른 문장처럼(근거·형제·공통·안내·절차가 아니면 미분류)
+SUB_ITEM_STRICT = True
+# 엄격히 보는 범위(B안, 2026-11-30 사용자 결정): "sub" = 자격 영역 안에서 근거 문장 바로 다음 줄과, 거기서 이어지는 하위 항목 줄만
+# (근거 아래 붙은 '㉮ 단, …'·'- …'이 근거에 묻혀 지나가던 경로). 나머지 문장은 예전(master)처럼 표현으로 고른다.
+# "all" = 자격 영역 안 모든 문장(위치 방식 엄격판, ledger-pos — 처음 보는 공고 보류 계층이 크게 늘어 보관)
+POSITION_SCOPE = "sub"
+# 정규화(NFKC) 뒤 하위 항목 머리 — ENUM 밖의 것: ※·*·(주)·(가)/(나)(㈎ 포함)·ⓐ/⒜·㉠(자모)·글머리표·ii)·2.
+SUBHEAD = re.compile(r"^(※|\*|\(?주\d*\)|\(注\)|\([가-하]\)|\([a-z]\)|[a-z](?=[가-힣「(])|[ᄀ-ᄒ]|[ivx]+\)|\d+\.(?!\d)|"
+                     r"[•▪◦▸●·ㆍ○□◇◆▶￭◻∙‧․・‐–\-])")
+AREA_MIN_LEN = 12        # 자격 영역 안에서 표현과 무관하게 고르는 문장의 최소 길이(목록 기호 뺀 글자 수) — 표 머리·숫자 조각 제외
+
+
+def eligibility_area(doc: Dict) -> List[Tuple[int, int]]:
+    """자격 영역 — 계층마다 조건 근거가 있는 쪽 범위(처음~끝)들(grading.layer_pages와 같은 계산). 2026-11-15 '위치' 방식(사용자 승인):
+    이 안의 문장은 조건형 표현이 없어도 고른다 — 정의·산정 범위를 바꾸는 서술('…도 세대구성원에 넣어 계산한다')을 낱말 목록으로는
+    쫓을 수 없어서(묶음 C 놓침 23/30, docs/09 §23). 근거·형제 공고·공통·무관 범주를 통과하지 못하면 미분류."""
+    out = []
+    for ld in doc.get("layers", {}).values():
+        pages = [c.get("source", {}).get("page") for c in _flat(ld.get("conditions", []))]
+        pages = [p for p in pages if isinstance(p, int)]
+        if pages:
+            out.append((min(pages), max(pages)))
+    return out
+
+
+def _covered(u: str, quotes: Sequence[str], values: Sequence[str]) -> bool:
+    """자격 영역 안의 근거 — 문장이 인용문 안에 있거나 인용문·값이 문장 대부분(EVIDENCE_COVER)을 덮을 때만(나머지 검사 없음)."""
+    core = Known.LEAD.sub("", u)
+    n = max(len(core), 1)
+    return any(u in q or core in q or (q in u and len(q) >= EVIDENCE_COVER * n) for q in quotes) or         any(v in u and len(v) >= EVIDENCE_COVER * n for v in values)
+
+
+def _in_area(page: int, area: Sequence[Tuple[int, int]]) -> bool:
+    return any(a <= page <= b for a, b in area)
+
+
 def classify(units: Sequence[Tuple[int, str]], doc: Dict, known: Known) -> List[Tuple[int, str, str]]:
     """→ [(쪽, 문장, 분류)] — 조건처럼 보이지 않는 문장은 뺀다."""
     quotes, values = evidence_of(doc)
     fields = " ".join(c.get("field", "") for ld in doc["layers"].values() for c in _flat(ld["conditions"]))
     has_ref = {"소득": "income" in fields, "자산": any(k in fields for k in ("assets", "real_estate", "car_value"))}
     family_first = any(c["id"].endswith("-family") for c in _flat(doc["layers"].get("생애최초", {}).get("conditions", [])))
-    out, parent, priority = [], None, False
+    area = eligibility_area(doc)
+    out, parent, priority, chain, prev_ev = [], None, False, None, None
     for page, u in units:
         if u.startswith("■"):                 # 절이 바뀐다 — 우선공급 절인지
             priority = bool(PRIORITY_HEAD.match(u))
         is_evidence = _is_evidence(u, quotes, values)
+        subhead = bool(ENUM.match(u) or SUBHEAD.match(u))
+        if POSITION_SCOPE == "all":
+            inarea = _in_area(page, area)
+        else:                                 # 근거 바로 다음 줄이거나, 근거에서 이어진 하위 항목 줄일 때만 엄격
+            inarea = _in_area(page, area) and (prev_ev == page or (chain == page and subhead))
+        if is_evidence:
+            chain = page
+        elif not subhead and prev_ev != page:
+            chain = None
+        prev_ev = page if is_evidence else None
         if is_evidence:
             parent = page
         elif not ENUM.match(u):
             parent = None
-        if not CONDLIKE.search(u):
+        if not CONDLIKE.search(u) and not (inarea and len(Known.LEAD.sub("", u)) >= AREA_MIN_LEN):
             continue
         ref = TABLE_REF.search(u)
-        if is_evidence:
+        if is_evidence and (not inarea or _covered(u, quotes, values)):
             label = "근거"
         elif (ref and has_ref[ref.group(1)]) or (SINGLE_FIRST.search(u) and family_first):
             label = "근거(규칙의 기준표·요건)"
-        elif parent == page and ENUM.match(u):
-            label = "근거(하위 항목)"
+        elif parent == page and ENUM.match(u) and not (inarea and SUB_ITEM_STRICT) and not (GUARD_V2 and _limited(u)):
+            label = "근거(하위 항목)"        # 영역 밖이라도 제한 표현이 있는 하위 항목은 통과시키지 않는다(2026-12-01, 묶음 G 22 —
+            #                                  넓힌 머리표로 '⑶ …신청할 수 없습니다'가 근거 줄에서 떨어져 나와 근거 아래 하위 항목으로 통과했다)        # 자격 영역 밖에서만 — 영역 안의 하위 항목은 그 줄 자체가 근거여야 통과(묶음 D 32·34)
         elif known.has(u):
             label = "형제 공고에도"
-        elif COMMON.search(u):
+        elif _common(u):
             label = "무관:공통 제한"
-        elif BOILERPLATE.search(u):
+        elif BOILERPLATE.search(u) and not (GUARD_V2 and VALUE_LIMIT.search(u)):
             label = "무관:일반 안내"
+        elif inarea and PROCEDURAL.search(u) and not STRONG.search(u):
+            label = "무관:절차"                # 영역 안이라도 서류 미제출·소명·기한 같은 절차 문장(강한 제한 표현 없음)
+        elif inarea and POSITION_SCOPE == "sub" and (HOUSE_LIST.search(u) or TYPE_QUOTA.search(u)):
+            label = "무관:안내"                # B안: 엄격한 줄이라도 주택 목록·유형별 물량 안내는 자격이 아니다
+        elif inarea and POSITION_SCOPE == "sub" and (
+                (ALLOCATION.search(u) and not ALLOCATION_GUARD.search(u) and not (GUARD_V2 and _limited(ALLOCATION.sub("", u))))
+                or (RANK.search(u) and "모집하지않" not in u and not _limited(u))):
+            label = "무관:선정·순위"            # B안: 지역별 물량 배분·순위 정의(제한 표현 없음) — 근거 바로 아래 붙어도 자격이 아니다(N50 p.30·N44 p.5)
+        elif inarea:                          # 자격 영역 안: 정의·서류·계약 같은 무관 범주로 내보내지 않는다(아는 문장만 통과)
+            label = UNCLASSIFIED
         elif HOUSE_LIST.search(u) or TYPE_QUOTA.search(u):
             label = "무관:안내"
-        elif ALLOCATION.search(u) and not ALLOCATION_GUARD.search(u):
+        elif ALLOCATION.search(u) and not ALLOCATION_GUARD.search(u) and not (GUARD_V2 and _limited(ALLOCATION.sub("", u))):  # 배분 표현 자체('선정대상에서제외될수있')는 빼고 본다
             label = "무관:선정·순위"
         elif RANK.search(u) and "모집하지않" not in u and not _limited(u):     # 순위 정의(경쟁 순서 — 자격 아님). '그 순위만 모집'은 제한 문구 점검이 잡는다
             label = "무관:선정·순위"
-        elif (DEFINITION.search(u) and not _limited(u)) or OWNERSHIP_EXCEPTION.search(u):
+        elif (DEFINITION.search(u) and not _limited(u)) or (OWNERSHIP_EXCEPTION.search(u) and not (GUARD_V2 and STRONG.search(u))):
             label = "무관:자산 산정 제외" if ASSET_EXCLUSION.search(u) else "무관:정의"
         else:
             cat = None if _limited(VISIT_ONLY.sub("", u)) else next((k for k, rx in UNRELATED.items() if rx.search(u)), None)

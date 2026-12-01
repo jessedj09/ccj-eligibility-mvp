@@ -110,4 +110,6 @@ def test_private_rental_variant_blocked():
 def test_unseen_draft_builds_without_missing_quotes():
     for nid in ("N73", "N74"):
         d = draft.make_draft(sv.pdf_path(nid).read_bytes(), only=None, pages=sv.pdf_pages(nid), exclude=nid)
-        assert d.status == draft.OK and d.template == "sh.youth_safe" and d.missing == [] and d.unclassified == [], nid
+        # 미분류는 0이 아닐 수 있다(2026-11-30 장부 B안 — 근거 바로 다음 줄·하위 항목은 엄격: 이미 아는 조건을 다시 적은 줄도
+        # 판정자가 거르도록 대기열로 보낸다). 여기서는 인용문이 다 찾아지는지만 본다
+        assert d.status == draft.OK and d.template == "sh.youth_safe" and d.missing == [], nid

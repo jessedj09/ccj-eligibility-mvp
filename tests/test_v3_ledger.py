@@ -41,7 +41,8 @@ def test_common_restrictions_evidence_and_sibling_sentences_are_not_flagged():
                          sibling_sentence])
     label = {u: lab for _, u, lab in rows}
     assert label[sv.normalize("• 외국인은 신청할 수 없습니다")] == "무관:공통 제한"
-    assert label[sv.normalize("• 공고일 현재(2026.09.17.) 무주택자인 미혼 청년으로서 소득 및 자산 기준을 충족하는,")] == "근거"
+    # 위치 방식(자격 영역 안은 인용이 문장 대부분을 덮어야 근거)에서는 형제 공고 문장으로 통과 — 미분류만 아니면 된다
+    assert label[sv.normalize("• 공고일 현재(2026.09.17.) 무주택자인 미혼 청년으로서 소득 및 자산 기준을 충족하는,")] in ("근거", "형제 공고에도")
     assert label[sibling_sentence] in ("형제 공고에도", "근거")
 
 
@@ -51,16 +52,18 @@ def test_strong_restriction_is_not_hidden_by_unrelated_keywords():
     assert any(lab == CL.UNCLASSIFIED for _, u, lab in rows if "1년이상거주" in u)
 
 
-@pytest.mark.parametrize("nid,most", [("N12", 1), ("N11", 0), ("N24", 0), ("N23", 0)])
+# N24 3(2026-11-30 하위 항목 엄격): 주거약자형 추가 자격 머리말과 그 하위 항목(ⓛ고령자·②장애인)이 인용으로 덮이지 않아 미분류
+# N11 1(2026-11-30 공통 제한은 계산·범위 표현이 없을 때만): '중복신청 불가 …(타지역모집공고 포함)' — '포함'이 붙어 미분류(판정자가 거름)
+@pytest.mark.parametrize("nid,most", [("N12", 1), ("N11", 1), ("N24", 3), ("N23", 0)])
 def test_registered_notices_have_few_unclassified(nid, most):
     """등록 공고(사람이 규칙을 만든 공고)의 미분류는 적어야 한다 — 늘어나면 분류 규칙이 망가진 것(2026-10-28 기준값)."""
     assert CL.summary(CL.ledger_for_registered(nid))[CL.UNCLASSIFIED] <= most
 
 
 def test_units_cache_round_trip(tmp_path, monkeypatch):
-    monkeypatch.setattr(CL, "CACHE", tmp_path)
+    monkeypatch.setattr(CL, "CACHE_ROOT", tmp_path)        # 캐시 폴더 = CACHE_ROOT/ledger_units_v{판}_{머리표 패턴 지문}
     first = CL.units_of_pdf(sv.pdf_path("N11"))
-    assert list(tmp_path.glob("*.json")) and CL.units_of_pdf(sv.pdf_path("N11")) == first
+    assert list(tmp_path.glob("ledger_units_v*/*.json")) and CL.units_of_pdf(sv.pdf_path("N11")) == first
 
 
 def test_priority_section_is_not_a_new_condition():
