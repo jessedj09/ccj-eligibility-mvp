@@ -185,6 +185,8 @@ def apply(d, sha256: str, rows: Iterable[Resolution], now: Optional[datetime] = 
     template = getattr(d, "template", "") or ""
     human = [r for r in live if r.source != "session"]
     human_new = {r.sentence_id for r in human if r.verdict == NEW_CONDITION}
+    # 사람·정식 등록의 '새 조건'은 같은 사업의 다른 공고에서도 같은 문장(sentence_key)이면 두 판정자 규칙보다 먼저 보류(피드백 세션 12-02 검토 1)
+    human_new_keys = {sentence_key(r.sentence) for r in human if r.verdict == NEW_CONDITION and r.template == template}
     human_not = {r.sentence_id: r for r in human if r.verdict == NOT_CONDITION and r.sha256 == sha256}
     blocked_ids = {r.sentence_id for r in live if r.verdict == NEW_CONDITION}
     blocked_keys = {sentence_key(r.sentence) for r in live if r.verdict == NEW_CONDITION and r.template == template}
@@ -200,7 +202,7 @@ def apply(d, sha256: str, rows: Iterable[Resolution], now: Optional[datetime] = 
     for page, text in pending:
         sid, key = sentence_id(sha256, page, text), sentence_key(text)
         v = votes.get(sid)
-        if sid in human_new:
+        if sid in human_new or key in human_new_keys:
             keep.append((page, text))                                   # 사람·정식 등록의 '새 조건'은 늘 보류
         elif sid in human_not:
             resolved.append(Resolved(page, text, human_not[sid].status, "direct"))
@@ -224,13 +226,16 @@ def apply(d, sha256: str, rows: Iterable[Resolution], now: Optional[datetime] = 
             keep.append((page, text))
     if FULL_SCAN and votes:                                             # 공고 전체 훑기의 추가 발견
         for sid, v in votes.items():
-            if sid in pending_ids or sid in human_not or not all(r.verdict == NEW_CONDITION for r in v.values()):
-                continue
-            r = next(iter(v.values()))
-            if len(v) == len(done) or sid in human_new:
+            new = [r for r in v.values() if r.verdict == NEW_CONDITION]
+            if sid in pending_ids or sid in human_not or not new:
+                continue                                                # 미분류 문장(위에서 처리)·사람 확인·아무도 조건으로 안 봄
+            r = new[0]
+            if sid in human_new or sentence_key(r.sentence) in human_new_keys:
+                keep.append((r.page, r.sentence))                       # 사람·정식 등록의 '새 조건'
+            elif len(new) == len(v) == len(done):
                 keep.append((r.page, r.sentence))                       # 두 판정자 모두 찾음 — 그 줄이 걸린 계층 보류(grading.layer_clauses)
             else:
-                resolved.append(Resolved(r.page, r.sentence, DISPUTED, "finding"))
+                resolved.append(Resolved(r.page, r.sentence, DISPUTED, "finding"))  # 한 명만 찾음·'새 조건'과 '조건 아님'으로 갈림(검토 2)
     if not resolved and len(keep) == len(pending):
         return d
     return replace(d, unclassified=keep, resolved=list(getattr(d, "resolved", []) or []) + resolved)
