@@ -236,7 +236,7 @@ def apply(d, sha256: str, rows: Iterable[Resolution], now: Optional[datetime] = 
             if sid in pending_ids or sid in human_not or not new:
                 continue                                                # 미분류 문장(위에서 처리)·사람 확인·아무도 조건으로 안 봄
             r = new[0]
-            if CP.ENABLED and CP.match(r.sentence) and not (sid in human_new or sentence_key(r.sentence) in human_new_keys):
+            if CP.ENABLED and _common_finding(r.sentence, new) and not (sid in human_new or sentence_key(r.sentence) in human_new_keys):
                 continue                                                # 전국 공통 문구 사전과 거의 같은 줄 — 세지 않음(B-4)
             if sid in human_new or sentence_key(r.sentence) in human_new_keys:
                 keep.append((r.page, r.sentence))                       # 사람·정식 등록의 '새 조건'
@@ -326,7 +326,26 @@ def record_finding(store, d, sha256: str, pages: Sequence[str], page: int, repor
             targets.setdefault(sentence_id(sha256, page, u), u)
     if not targets:
         targets = {"": text[span[0]:span[1]]}
-    return [record(store, d, sha256, page, u, NEW_CONDITION, "session", judge, reason) for u in targets.values()]
+    # 판정자가 옮겨 적은 원래 줄을 사유 끝에 남긴다 — 넓힌 구간에 이웃 문장이 붙어도 공통 문구 사전이 원래 줄로 판단하게(피드백 세션 12-03)
+    note = f"{reason} {REPORTED}{reported}".strip()
+    return [record(store, d, sha256, page, u, NEW_CONDITION, "session", judge, note) for u in targets.values()]
+
+
+REPORTED = "[보고] "
+
+
+def reported_of(r) -> str:
+    """추가 발견 기록에서 판정자가 옮겨 적은 원래 줄(없으면 빈 글)."""
+    return (r.reason or "").split(REPORTED, 1)[1] if REPORTED in (r.reason or "") else ""
+
+
+def _common_finding(sentence: str, rows) -> bool:
+    """공통 문구 사전과 같은 추가 발견인가 — 넓힌 구간 자체가 사전 문구이거나, 기록한 판정자들이 옮겨 적은 원래 줄이 모두 사전 문구."""
+    import common_phrases as CP
+    if CP.match(sentence):
+        return True
+    said = [reported_of(r) for r in rows]
+    return bool(said) and all(t and CP.match(t) for t in said)
 
 
 def pending_rounds(store) -> List[Tuple[Dict, int, Dict]]:

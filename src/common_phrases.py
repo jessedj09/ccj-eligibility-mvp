@@ -22,8 +22,11 @@ PATH = ROOT / "rules" / "reference" / "common_phrases.json"
 ENABLED = False             # 묶음 J(피드백 세션) 합격·사용자 확인 뒤 True
 SIM = 0.9                   # 글자 유사도 하한(정규화·목록 기호 뗀 뒤)
 MIN_LEN = 12                # 이보다 짧은 문장은 맞추지 않음(어디에나 있는 조각)
-NUM = re.compile(r"\d+(?:[.,]\d+)*")
+# 숫자는 단위까지 한 토큰으로 비교한다 — '3개월'과 '3년'은 다른 문장(피드백 세션 12-03: 값만 보던 때 '3년 이내 처분'이 빠졌다)
+NUM = re.compile(r"\d+(?:[.,]\d+)*(?:개월|만원|억원|천원|퍼센트|㎡|m2|원|억|년|일|세|급|회|%|인|명|호|대|층)?")
 NEG = re.compile(r"않|아니|없|불가|금지|못|제외")
+# 한정어 — 대상·범위를 좁히는 말(피드백 세션 12-03: '…확인한 사람만 해당'이 남은 3자로 통과했다)
+QUAL = re.compile(r"만(?:해당|가능|신청|인정|적용|포함|해당됨)|에한하|에한해|한정|경우에만|외에는|에한함")
 # 목록 기호(clause_ledger.Known.LEAD와 같은 집합 — src에서 tools를 부르지 않으려고 같은 것을 둔다, 시험이 대조)
 LEAD = re.compile(r"^[•■①-⑳*※○□▶◆◇·ㆍ\-–▪●◦▸◻▫‐∙‧Ÿ➜➔❶-❿❚◯▷☞✔☑◎▌-]+")
 
@@ -54,7 +57,7 @@ def same(a: str, b: str) -> bool:
         return False
     m = SequenceMatcher(None, a, b, autojunk=False)
     return (m.quick_ratio() >= SIM and m.ratio() >= SIM and NUM.findall(a) == NUM.findall(b)
-            and sorted(NEG.findall(a)) == sorted(NEG.findall(b)))
+            and sorted(NEG.findall(a)) == sorted(NEG.findall(b)) and sorted(QUAL.findall(a)) == sorted(QUAL.findall(b)))
 
 
 LEFTOVER = 3                # 사전 문구들을 덜어 낸 뒤 남아도 되는 글자 수(목록 번호 '5.'·'가.'·'9--' 따위 — 기호·숫자는 세지 않음)
@@ -76,4 +79,7 @@ def match(text: str) -> Optional[Dict]:
         if e["key"] and e["key"] in rest:
             rest = rest.replace(e["key"], "\x00")
             used.append(e)
-    return used[0] if used and len(_REST.sub("", rest)) <= LEFTOVER else None
+    left = _REST.sub("", rest)
+    if not used or len(left) > LEFTOVER or NEG.search(left) or QUAL.search(left):
+        return None                    # 남은 글자에 부정어·한정어('만해당'·'제외')가 있으면 사전 문구가 아니다
+    return used[0]

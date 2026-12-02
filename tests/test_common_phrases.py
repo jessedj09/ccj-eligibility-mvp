@@ -87,3 +87,35 @@ def test_enabled_dictionary_drops_full_scan_findings_that_are_common(d, monkeypa
     assert [p for p, _ in _apply(s, d).unclassified] == [3]                 # 사전 꺼짐 — 둘 다 찾은 줄은 보류
     monkeypatch.setattr(CP, "ENABLED", True)
     assert _apply(s, d).unclassified == []                                  # 사전과 같은 줄 — 세지 않음
+
+
+def test_units_and_qualifiers_keep_variants_for_judges():
+    """피드백 세션 12-03 지적: 숫자는 단위까지('3개월'→'3년'), 한정어('…사람만 해당')가 붙으면 사전 문구가 아니다."""
+    base = "상속으로 인하여 주택의 공유지분을 취득한 사실이 판명되어 사업주체로부터 부적격자로 통보받은 날부터 3개월 이내에 그 지분을 처분한 경우"
+    assert CP.match(base) is not None
+    assert CP.match(base.replace("3개월", "3년")) is None
+    one = "7. 공급신청자와 생계 및 주거를 달리한다고 시장·군수·구청장이 확인한 사람"
+    assert CP.match(one) is not None
+    assert CP.match(one + "만 해당") is None and CP.match(one + "은 제외") is None
+
+
+def test_widened_finding_uses_what_the_judges_reported(d, monkeypatch):
+    """줄 경계까지 넓힌 구간에 사전에 없는 이웃 문장이 붙어도, 판정자들이 옮겨 적은 원래 줄이 모두 사전 문구면 세지 않는다."""
+    monkeypatch.setattr(CR, "FULL_SCAN", True)
+    monkeypatch.setattr(CP, "ENABLED", True)
+    common, other = "실종선고절차가진행중인사람", "1년이상해당주택에거주했을것"
+    pg = [""] * 20
+    pg[2] = "■주택소유•" + other + common + "■선정방법"
+    assert CP.match(other + common) is None                                 # 넓힌 구간만으로는 사전 문구가 아님
+
+    def run(b_says):
+        s = DualStore()
+        for j, said in ((A, common), (B, b_says)):
+            for sent in (IN_AREA, OUTSIDE):
+                _vote(s, d, sent, CR.NOT_CONDITION, j)
+            CR.record_finding(s, d, SHA, pg, 3, said, j, "공통 규정")
+            s.mark_judged(SHA, j)
+        assert all(CR.reported_of(r) for r in s.rows if r.verdict == CR.NEW_CONDITION and r.page == 3)
+        return _apply(s, d)
+    assert run(common).unclassified == []                                   # 둘 다 사전 문구 그대로 옮김 — 뺀다
+    assert [p for p, _ in run(other).unclassified] == [3]                   # 한 명은 이웃 문장(사전에 없음)을 봤다 — 남긴다
