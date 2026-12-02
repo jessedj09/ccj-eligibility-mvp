@@ -63,7 +63,8 @@ DEICTIC = re.compile(r"(?<![가-힣])(?:위|아래|다음|상기|해당|이\s*�
 LABEL = {ACTIVE: "운영 검토로 조건 아님 확인", PROVISIONAL: "운영 검토로 조건 아님 판단(교차 확인 중)",
          DISPUTED: "직접 확인 필요 — 운영 검토에서 판단이 갈린 문장입니다. 공고문 이 쪽에서 직접 확인하세요"}
 VIA_NOTE = {"dictionary": " — 같은 사업의 다른 공고에서 판정한 같은 문장",
-            "finding": " (규칙이 고르지 않았지만 검토자 한 명이 조건으로 본 문장)"}
+            "finding": " (규칙이 고르지 않았지만 검토자 한 명이 조건으로 본 문장)",
+            "common": " — 전국 공통 산정 규정(입력 안내 '자세히'에 반영)"}
 
 
 def sentence_key(text: str) -> str:
@@ -178,8 +179,9 @@ def apply(d, sha256: str, rows: Iterable[Resolution], now: Optional[datetime] = 
     """해소 기록을 초안에 반영한 복사본 — '조건 아님'(확정·잠정) 문장을 미분류에서 빼고 d.resolved에 남긴다. 기록이 없으면 그대로.
     만료된 잠정 기록은 반영하지 않는다. done = 이 공고를 '판정 완료'한 판정자(store.judged_by) — 세션 판정자 둘 이상이 완료했으면
     두 판정자 규칙(DUAL_JUDGES)으로 계산하고, 갈린 문장은 미분류에서 빼되 d.resolved에 '직접 확인 필요'(DISPUTED)로 남긴다."""
+    import common_phrases as CP
     rows = list(rows)
-    if not rows:
+    if not rows and not CP.ENABLED:
         return d
     done = frozenset(done)
     votes = _votes(rows, sha256, done) if len(done) >= DUAL_JUDGES else {}
@@ -208,6 +210,8 @@ def apply(d, sha256: str, rows: Iterable[Resolution], now: Optional[datetime] = 
             keep.append((page, text))                                   # 사람·정식 등록의 '새 조건'은 늘 보류
         elif sid in human_not:
             resolved.append(Resolved(page, text, human_not[sid].status, "direct"))
+        elif CP.ENABLED and CP.match(text):                             # 전국 공통 문구 사전(B-4) — 판정자 목록에서 자동 제외
+            resolved.append(Resolved(page, text, ACTIVE, "common"))
         elif v:                                                         # 두 판정자 규칙(완료한 판정자의 판정이 하나라도 있음)
             verdicts = {r.verdict for r in v.values()}
             if len(v) < len(done):
@@ -232,6 +236,8 @@ def apply(d, sha256: str, rows: Iterable[Resolution], now: Optional[datetime] = 
             if sid in pending_ids or sid in human_not or not new:
                 continue                                                # 미분류 문장(위에서 처리)·사람 확인·아무도 조건으로 안 봄
             r = new[0]
+            if CP.ENABLED and CP.match(r.sentence) and not (sid in human_new or sentence_key(r.sentence) in human_new_keys):
+                continue                                                # 전국 공통 문구 사전과 거의 같은 줄 — 세지 않음(B-4)
             if sid in human_new or sentence_key(r.sentence) in human_new_keys:
                 keep.append((r.page, r.sentence))                       # 사람·정식 등록의 '새 조건'
             elif len(new) == len(v) == len(done):
