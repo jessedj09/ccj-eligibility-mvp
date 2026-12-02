@@ -70,26 +70,35 @@ test("등록 공고 PDF를 올리면 검증된 규칙으로 판정하고, 결과
 });
 
 test("추가 확인 사실은 그 공고에서만 묻고, '모두 해당 없음'이면 엔진 판정 그대로 — 입력 도움말 '자세히'(사용자 결정 12-02)", async ({ page, request }) => {
+  // 행복주택(N3) 청년: 과거 행복주택 거주·청약통장 전환을 묻는다. 매입임대(N12)는 전환이 가점일 뿐이라 묻지 않는다(검토 12-03)
   const profile = {
     birth_date: "1999-05-01", marital_status: "미혼", home_ownership: "무주택", household_size: 1, dual_income: false,
-    children_birth_dates: [], monthly_income: 2500000, total_assets: 30000000, car_value: 0, has_subscription_account: false,
+    house_head_status: "세대주", children_birth_dates: [], monthly_income: 2500000, total_assets: 30000000, car_value: 0,
+    has_subscription_account: false,
   };
   const ask = async (facts?: Record<string, boolean>) =>
-    (await request.post(`${API}/evaluate`, { data: { notice_id: "N12", layer: "청년", profile, ...(facts ? { facts } : {}) } })).json();
+    (await request.post(`${API}/evaluate`, { data: { notice_id: "N3", layer: "청년", profile, ...(facts ? { facts } : {}) } })).json();
   const unknown = await ask();
-  const none = await ask({ account_converting: false });
+  const none = await ask({ past_happy_housing: false, account_converting: false });
+  expect(unknown.verdict).not.toBe(none.verdict);
+  const n12 = await (await request.get(`${API}/form?notice_id=N12&layer=${encodeURIComponent("청년")}`)).json();
+  expect(n12.fields.filter((f: { section: string }) => f.section === "추가 확인")).toHaveLength(0);
+
   await page.goto("/");
-  await page.getByTestId("pdf-input").setInputFiles(sourcePdf("N12"));
+  await page.getByRole("button", { name: "목록에서 고르기" }).click();
+  await page.getByTestId("notice-select").selectOption("N3");
   await page.getByRole("button", { name: "청년", exact: true }).click();
   const facts = page.locator('[data-section="추가 확인"]');
+  await expect(facts.locator('[data-field="fact.past_happy_housing"]')).toBeVisible();
   await expect(facts.locator('[data-field="fact.account_converting"]')).toBeVisible();
-  await expect(facts.locator('[data-field="fact.past_happy_housing"]')).toHaveCount(0);     // 행복주택 공고가 아님
+  await expect(facts.locator('[data-field="fact.used_marriage_birth_special"]')).toHaveCount(0);   // 분양 신혼부부만
   // '자세히'는 접혀 있다가 펼치면 산정 규정이 보인다
   const detail = page.getByTestId("detail-total_assets");
   await expect(detail).not.toHaveAttribute("open", "");
   await detail.locator("summary").click();
   await expect(detail).toContainText("입출금 통장");
   await page.getByRole("textbox", { name: "생년월일" }).fill("1999-05-01");
+  await page.locator('[data-field="house_head_status"] select').selectOption("세대주");
   await fillAmount(page, "monthly_income", "2500000");
   await fillAmount(page, "total_assets", "30000000");
   await page.locator('[data-field="car_value"] input').first().fill("0");

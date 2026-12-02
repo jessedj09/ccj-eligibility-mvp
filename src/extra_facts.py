@@ -30,6 +30,7 @@ class Fact:
     check: str            # '예'·'모름'일 때 보일 이유(쪽은 앞에 붙인다)
     layer_name: str = ""  # 이 글자가 든 계층에만(빈칸 = 모든 계층)
     needs_inputs: frozenset = frozenset()   # 이 항목 중 하나를 읽는 계층에만(빈칸 = 모든 계층)
+    unless: str = ""      # 찾은 자리 바로 뒤(TAIL자)에 이 글이 있으면 그 자리는 세지 않음 — 같은 문장이 자격이 아닌 뜻으로 쓰일 때
 
 
 FACTS: Tuple[Fact, ...] = (
@@ -42,7 +43,10 @@ FACTS: Tuple[Fact, ...] = (
          "예전 청약통장(청약예금·부금·저축)을 주택청약종합저축으로 전환하는 중이다",
          "전환 신청자는 입주자모집공고일 전날까지 전환 가입을 마쳐야 그 통장으로 신청할 수 있습니다.",
          r"공고일전일(?:\([^)]*\))?까지(?:주택청약종합저축|종합저축)(?:으로의?)?전환|전환신청자는입주자모집공고일전일까지",
-         "청약통장 전환을 공고일 전날까지 마치지 않았으면 신청할 수 없습니다 — 전환 완료일을 확인하세요"),
+         "청약통장 전환을 공고일 전날까지 마치지 않았으면 신청할 수 없습니다 — 전환 완료일을 확인하세요",
+         unless=r"해당배점"),
+    # 매입임대(N11~N15·N29)는 "전환가입이 완료되어야 해당배점으로 청약신청이 가능" — 청약통장이 가점 항목일 뿐 자격이 아니다
+    # (피드백 세션 12-03 검토: 등록 75건 중 '배점' 꼴은 그 6건뿐, 나머지 19건은 '해당자격으로'·'신청가능' 자격 꼴)
     # 계층 필터 없음: 행복주택은 청약통장을 '입주 전까지'로 판정하지 않지만(결정 로그 3) 전환 신청자는 공고일 전날까지 전환을
     # 마쳐야 '청약 신청'이 된다는 문장이 공고 전체에 걸린다(LH 행복주택 p.2·공공분양 p.2 — 측정 12-02)
     Fact("used_marriage_birth_special",
@@ -53,6 +57,7 @@ FACTS: Tuple[Fact, ...] = (
          layer_name="신혼부부"),
 )
 BY_ID = {f.id: f for f in FACTS}
+TAIL = 60                 # unless를 볼 범위(정규화 글자 수) — "…전일까지 주택청약종합저축으로의 전환가입이 완료되어야 해당배점으로"
 ALL_NONE = "모두 해당 없음"
 
 
@@ -62,8 +67,9 @@ def find(pages: Sequence[str]) -> Dict[str, int]:
     norm = [sv.normalize(p or "") for p in pages]
     out = {}
     for f in FACTS:
-        rx = re.compile(f.pattern)
-        page = next((i + 1 for i, t in enumerate(norm) if rx.search(t)), None)
+        rx, no = re.compile(f.pattern), re.compile(f.unless) if f.unless else None
+        page = next((i + 1 for i, t in enumerate(norm)
+                     if any(not (no and no.search(t[m.end():m.end() + TAIL])) for m in rx.finditer(t))), None)
         if page:
             out[f.id] = page
     return out

@@ -28,6 +28,12 @@ def test_facts_are_found_only_in_notices_that_have_the_sentence():
     assert set(n1) == {"past_happy_housing", "account_converting"} and n1["past_happy_housing"] == 4
     assert set(n49) == {"account_converting", "used_marriage_birth_special"} and n49["used_marriage_birth_special"] == 3
     assert n38 == {}                                       # 공공임대(10년) — 묻지 않음
+    # 매입임대는 '전환가입이 완료되어야 해당배점으로 청약신청' — 가점 항목이라 묻지 않음(피드백 세션 12-03 검토)
+    for nid in ("N11", "N12", "N13", "N14", "N15", "N29"):
+        assert "account_converting" not in XF.for_registered(nid), nid
+    assert XF.for_layer(XF.for_registered("N13"), "신혼·신생아", ALL_NOTICES["N13"].layers[next(iter(ALL_NOTICES["N13"].layers))].inputs) == []
+    for nid in ("N1", "N3", "N30", "N46", "N49", "N51", "N63"):                # 자격 꼴('청약 신청이 가능')은 그대로
+        assert "account_converting" in XF.for_registered(nid), nid
     assert XF.find(["", "각각의 행복주택 거주기간을 합산한 기간은"]) == {"past_happy_housing": 2}
 
 
