@@ -103,7 +103,7 @@ def vp(**kw):
                 monthly_income=5_000_000, total_assets=200_000_000, car_value=0, residence_area="서울특별시",
                 children_birth_dates=[], housing_weak_type="장애인", welfare_status="해당없음",
                 livelihood_medical_recipient=False, merit_person=False, is_supported_single_parent=False,
-                north_korean_defector=False, disabled_spouse_qualifies=False, supports_elderly_parent=False,
+                north_korean_defector=False, comfort_women_victim=False, disabled_spouse_qualifies=False, supports_elderly_parent=False,
                 child_facility_leaver=False)
     base.update(kw)
     return evaluate(HouseholdProfile(**base), load_notice("N54"), "일반").verdict

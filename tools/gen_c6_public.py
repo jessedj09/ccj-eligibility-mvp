@@ -159,6 +159,10 @@ def permanent_rental(nid, city, residence_quote, adult_quote, weak_quote=None):
             cond(f"{p}-Tb", "merit_person", ["「국가유공자 등 예우 및 지원에 관한 법률」에 따른 국가유공자 또는 그 유족"],
                  "국가유공자·보훈보상대상자·5·18민주유공자·특수임무유공자(또는 그 유족)·참전유공자인지",
                  {"eq": [{"var": "merit_person"}, True]})] + _money(f"{p}-Tb", "ratio70", Q70, "70%")},
+        {"id": "다", "label": "일본군위안부 피해자(소득·자산 검증 없음)", "conditions": [
+            cond(f"{p}-Tc", "comfort_women_victim", ["일본군위안부피해자"],
+                 "일본군위안부 피해자로 등록되어 있는지(별표3 다목 — 공고 전체 훑기 측정 12-02에서 판정 틀 누락 발견)",
+                 {"eq": [{"var": "comfort_women_victim"}, True]})]},
         {"id": "라", "label": "지원대상 한부모가족(소득·자산 검증 없음)", "conditions": [
             cond(f"{p}-Td", "is_supported_single_parent", ["라.지원대상한부모가족"],
                  "지원대상 한부모가족(한부모가족 증명서 발급 대상)인지", {"eq": [{"var": "is_supported_single_parent"}, True]})]},
@@ -365,6 +369,10 @@ def sh_permanent_rental(nid, eligibility_quote, adult_quote, income_quote, asset
             cond(f"{p}-Tb", "merit_person", ["「국가유공자등예우및지원에관한법률」에따른국가유공자또는그유족"],
                  "국가유공자·보훈보상대상자·5·18민주유공자·특수임무유공자(또는 그 유족)·참전유공자인지",
                  {"eq": [{"var": "merit_person"}, True]})] + m(f"{p}-Tb")},
+        {"id": "다", "label": "일본군위안부 피해자(소득·자산 검증 없음)", "conditions": [
+            cond(f"{p}-Tc", "comfort_women_victim", ["일본군위안부피해자"],
+                 "일본군위안부 피해자로 등록되어 있는지(별표3 다목 — 공고 전체 훑기 측정 12-02에서 판정 틀 누락 발견)",
+                 {"eq": [{"var": "comfort_women_victim"}, True]})]},
         {"id": "라", "label": "지원대상 한부모가족(소득·자산 검증 없음)", "conditions": [
             cond(f"{p}-Td", "is_supported_single_parent", ["여성가족부장관이정하는기준에해당하는지원대상한부모가족"],
                  "지원대상 한부모가족(한부모가족 증명서 발급 대상)인지", {"eq": [{"var": "is_supported_single_parent"}, True]})]},

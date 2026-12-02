@@ -75,7 +75,7 @@ def pv(nid="N33", layer="일반", **kw):
                 residence_area="양주시" if nid == "N33" else "부천시", welfare_status="해당없음",
                 is_supported_single_parent=False, housing_weak_type="해당없음", disabled_spouse_qualifies=False,
                 livelihood_medical_recipient=False, merit_person=False, north_korean_defector=False,
-                child_facility_leaver=False, supports_elderly_parent=False)
+                child_facility_leaver=False, supports_elderly_parent=False, comfort_women_victim=False)
     base.update(kw)
     return evaluate(HouseholdProfile(**base), load_notice(nid), layer).verdict
 
@@ -118,3 +118,19 @@ def test_permanent_template_choice():
     assert X.choose_template(None, "영구임대주택") == "lh.permanent_rental"
     assert X.choose_template("SH", "영구임대주택") == "sh.permanent_rental"    # G5
     assert X.choose_template("LH", "고령자복지주택") == "lh.elderly_welfare"   # G5(영구임대형만 — kind가 확인)
+
+
+@pytest.mark.parametrize("nid,layer", [("N33", "일반"), ("N33", "일반(주거약자용)"), ("N34", "일반")])
+def test_permanent_dagmok_comfort_women_victim_track(nid, layer):
+    """별표3 다목(일본군위안부 피해자) — 공고 전체 훑기 측정(12-02)에서 판정 틀 누락 발견, 2026-12-03 추가. 소득·자산 검증 없음."""
+    rich = dict(monthly_income=50_000_000, total_assets=900_000_000)
+    kw = dict(age=70, housing_weak_type="해당없음") if "주거약자" in layer else {}
+    assert pv(nid, layer, comfort_women_victim=True, **rich, **kw) != "INELIGIBLE"
+    assert pv(nid, layer, comfort_women_victim=False, **rich, **kw) == "INELIGIBLE"
+    assert pv(nid, layer, comfort_women_victim=None, **rich, **kw) == "NEEDS_INFO"     # 모름 — 다목을 물어본다
+
+
+def test_sh_permanent_has_dagmok_too():
+    n = load_notice("N54")
+    tracks = next(c for c in n.layers["일반"].conditions if c.tracks).tracks
+    assert [t.track_id for t in tracks][:4] == ["가", "나", "다", "라"]

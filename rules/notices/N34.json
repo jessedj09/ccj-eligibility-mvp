@@ -388,6 +388,32 @@
               ]
             },
             {
+              "id": "다",
+              "label": "일본군위안부 피해자(소득·자산 검증 없음)",
+              "conditions": [
+                {
+                  "id": "N34-P-Tc",
+                  "field": "comfort_women_victim",
+                  "required": true,
+                  "source": {
+                    "quote": [
+                      "일본군위안부피해자"
+                    ],
+                    "page": 8
+                  },
+                  "note": "일본군위안부 피해자로 등록되어 있는지(별표3 다목 — 공고 전체 훑기 측정 12-02에서 판정 틀 누락 발견)",
+                  "check": {
+                    "eq": [
+                      {
+                        "var": "comfort_women_victim"
+                      },
+                      true
+                    ]
+                  }
+                }
+              ]
+            },
+            {
               "id": "라",
               "label": "지원대상 한부모가족(소득·자산 검증 없음)",
               "conditions": [

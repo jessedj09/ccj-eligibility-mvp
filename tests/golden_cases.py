@@ -813,7 +813,10 @@ def _profile(layer: str, v: Dict[str, object], tag: str) -> HouseholdProfile:
                                             ("jobcrit", "job_criterion_met"), ("earned", "has_earned_income"),
                                             ("account", "has_subscription_account"),
                                             ("submonths", "subscription_months"),
-                                            ("subcount", "subscription_payment_count")) if key in v})
+                                            ("subcount", "subscription_payment_count")) if key in v},
+        # 영구임대 다목(일본군위안부 피해자, 2026-12-03 추가)은 '아니오'로 고정 — 기존 무작위 입력을 그대로 두려고 풀에 넣지 않는다
+        # (다목 판정은 tests/test_g2_public.py가 따로 본다)
+        **({"comfort_women_victim": False} if "lmr" in v else {}))
 
 
 # 통과 값에 가중해서 '모든 조건이 통과 근처'인 영역(경계가 실제로 판정을 가르는 영역)을 충분히 뽑는다

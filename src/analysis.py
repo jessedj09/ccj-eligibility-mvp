@@ -23,7 +23,10 @@ from store import get_store
 
 ROOT = Path(__file__).resolve().parent.parent
 CODE = ("src/draft.py", "src/grading.py", "src/rule_data.py", "tools/sheet_extract.py", "tools/templates.py",
-        "tools/clause_ledger.py", "src/pdf_tables.py", "src/extra_facts.py")
+        "tools/clause_ledger.py", "src/pdf_tables.py", "src/extra_facts.py",
+        # 템플릿 빌더(초안 규칙 문서를 만드는 생성 스크립트) — 빌더만 바뀌어도(예: 2026-12-03 영구임대 다목 트랙) 다시 분석되게
+        "tools/gen_c1_notices.py", "tools/gen_c3_layers.py", "tools/gen_c5_housing_weak.py", "tools/gen_c4_lh.py",
+        "tools/gen_c4_sh.py", "tools/gen_c5_jeonse.py", "tools/gen_c6_public.py")
 KEEP_PDF = ("LH", "SH")
 
 

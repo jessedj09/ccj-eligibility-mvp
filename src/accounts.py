@@ -34,7 +34,7 @@ PASSWORD_MIN = 8
 EMAIL = re.compile(r"^[^@\s]{1,64}@[^@\s]+\.[^@\s]{2,}$")
 # 저장하지 않는 민감 항목(2026-11-03 사용자 결정) — 건강(장애)·수급·보훈·북한이탈·아동복지시설·한부모 지원 등 신분 정보
 SENSITIVE = frozenset({"welfare_status", "parent_welfare_status", "housing_benefit_status", "housing_weak_type",
-                       "disabled_spouse_qualifies", "livelihood_medical_recipient", "merit_person", "north_korean_defector",
+                       "disabled_spouse_qualifies", "livelihood_medical_recipient", "merit_person", "north_korean_defector", "comfort_women_victim",
                        "veteran_priority_notified", "child_facility_leaver", "is_supported_single_parent"})
 
 

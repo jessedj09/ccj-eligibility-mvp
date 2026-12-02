@@ -215,6 +215,7 @@ class HouseholdProfile:
     merit_person: Optional[bool] = None
     # 나목: 국가유공자·보훈보상대상자·5·18민주유공자·특수임무유공자(또는 그 유족)·참전유공자
     north_korean_defector: Optional[bool] = None          # 마목: 북한이탈주민
+    comfort_women_victim: Optional[bool] = None           # 다목: 일본군위안부 피해자(성평등가족부 등록) — 2026-12-03 추가
     child_facility_leaver: Optional[bool] = None          # 아목: 아동복지시설 퇴소자로 시설장 추천
     supports_elderly_parent: Optional[bool] = None
     # 사목: 만 65세 이상 직계존속(배우자 직계존속 포함)을 같은 세대별 주민등록표에서 부양(기간 무관)
