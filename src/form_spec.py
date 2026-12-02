@@ -52,6 +52,42 @@ OWNERSHIP_HELP = ("아래 경우는 공고문에서 '주택을 소유하지 않�
                   ". 단, 그 주택과 부속토지는 총자산에는 넣습니다.")
 ASSETS_HELP = ("총자산은 부동산(건물+토지)·자동차 등(공고에 따라 금융자산·부채 포함) 가액입니다. 다음 부동산은 빼고 입력하세요: " +
                " · ".join(t for _, t in ASSET_EXCLUSIONS) + ". '주택으로 보지 않는' 주택이라도 그 주택과 부속토지는 넣습니다.")
+# 입력 도움말 '자세히'(2026-12-02 사용자 승인 초안 B-2, 피드백 세션 전달) — 공고 전체 훑기 측정(실공고 4건, 274줄 중 전국 공통 266)에서
+# 공고마다 되풀이되는 산정 규정을 기존 입력란 아래 접힌 목록으로 알린다(질문 수 불변). 판정에는 쓰지 않는다 — 사용자가 맞게 입력하도록.
+HOME_DETAIL = (
+    "이것도 '주택보유'입니다: 집의 일부 지분만 가진 경우, 상가주택처럼 집이 섞인 건물, 아파트 분양권·입주권.",
+    "여럿이 함께 상속받은 집은 지분이 아무리 작아도 지분을 가진 사람 모두 '주택보유'입니다.",
+    "공고문에 같은 내용이 있으면 '무주택'으로 볼 수 있는 경우: 상속받은 집 지분을 부적격 통보 후 3개월 안에 판 경우 · "
+    "사업자가 팔려고 지은 집이나 직원 숙소로 지은 집 · 사람이 살 수 없는 폐가, 없어진 집, 집이 아닌 용도로 쓰는 건물 · "
+    "무허가 건물 · 상속·증여로 받은 분양권.",
+    "기준일은 공고가 나온 날(입주자모집공고일)입니다.",
+)
+HOUSEHOLD_DETAIL = (
+    "넣는 사람: 본인, 배우자(따로 살아 등본이 달라도), 같은 등본의 부모·조부모(배우자 쪽 포함), 같은 등본의 자녀·손자녀와 "
+    "그 배우자(며느리·사위), 배 속의 태아.",
+    "배우자가 등본을 따로 두고 있으면, 그 등본에 있는 배우자의 부모·자녀도 넣습니다.",
+    "외국인 배우자·외국인 가족도 넣습니다.",
+    "넣지 않는 사람: 형제자매(같은 등본이어도), 실종선고 절차 중인 사람, 가출·행방불명 신고 후 1개월이 지난 사람, "
+    "따로 산다고 시·군·구청이 확인한 사람.",
+)
+CAR_DETAIL = (
+    "영업용이 아닌 승용차만 넣습니다. 여러 대면 가장 비싼 한 대 값만 넣으세요.",
+    "빼는 차: 장애인 사용 자동차, 상이 국가유공자의 보철용 차.",
+    "전기차 같은 저공해차를 보조금 받고 샀다면 보조금을 뺀 값입니다.",
+    "총자산에는 승합차·화물차·오토바이까지 세대의 차 값을 모두 더합니다.",
+)
+ASSET_DETAIL = (
+    "땅은 면적 × 개별공시지가, 건물은 공시가격(없으면 시가표준액)으로 계산합니다.",
+    "입출금 통장은 최근 3개월 평균 잔액, 예금·적금은 지금 잔액입니다.",
+    "주식·펀드는 시세, 보험은 지금 해지하면 받을 돈, 연금저축은 잔액입니다.",
+    "내가 맡긴 전세·월세 보증금도 자산에 넣습니다.",
+    "빚은 공고가 '부채를 뺀다'고 할 때만 뺍니다: 은행 등 금융회사·공공기관·공제회·서민금융진흥원 대출, 법원이 확인한 빚, "
+    "세입자에게 받은 보증금(그 집 값까지). 마이너스통장·카드 연체는 빼지 않는 공고가 있습니다.",
+)
+SINGLE_PARENT_DETAIL = ("한부모는 자녀와 같은 등본에 있어야 합니다. 혼인신고 없이 함께 사는 배우자(사실혼)가 있으면 한부모가 아닙니다.",)
+STUDENT_DETAIL = ("방송통신대 같은 원격대학, 사내대학, 대학원은 여기서 말하는 대학이 아닙니다.",
+                  "입학·복학 예정이면 공고일 현재 합격하거나 복학이 정해져 있어야 합니다.")
+ROOKIE_DETAIL = ("예술활동증명을 받은 예술인도 사회초년생이 될 수 있습니다.",)
 EXTRA_HELP = "순위·유형마다 필요한 정보가 다릅니다. 모르는 항목은 '모름'으로 두면 그 순위는 '추가 정보 필요'로 표시됩니다."
 
 REGION_LABELS = {
@@ -125,6 +161,8 @@ BASIC, MONEY, REGION, LAYER_EXTRA, EXTRA ="기본", "소득·자산", "지역", 
 
 
 def _f(name, label, type_, section, **kw) -> Dict:
+    if "detail" in kw:
+        kw["detail"] = list(kw["detail"])
     return dict(name=name, label=label, type=type_, section=section, **kw)
 
 
@@ -136,18 +174,21 @@ def fields_for(inputs) -> List[Dict]:
     """계층이 읽는 항목(inputs)에 따라 묻는 항목 목록 — 순서는 화면에 보이는 순서."""
     out = [
         _f("age", "나이", "age", BASIC, help="생년월일로 넣으면 공고일 기준 만 나이로 계산합니다."),
-        _f("marital_status", "혼인 상태", "select", BASIC, options=MARITAL, default="미혼"),
-        _f("home_ownership", "주택 소유", "select", BASIC, options=["무주택", "주택보유"], default="무주택", help=OWNERSHIP_HELP),
-        _f("household_size", "가구원수(판정 대상)", "int", BASIC, min=1, max=10, default=1, help=HOUSEHOLD_HELP),
+        _f("marital_status", "혼인 상태", "select", BASIC, options=MARITAL, default="미혼", detail=SINGLE_PARENT_DETAIL),
+        _f("home_ownership", "주택 소유", "select", BASIC, options=["무주택", "주택보유"], default="무주택", help=OWNERSHIP_HELP,
+           detail=HOME_DETAIL),
+        _f("household_size", "가구원수(판정 대상)", "int", BASIC, min=1, max=10, default=1, help=HOUSEHOLD_HELP,
+           detail=HOUSEHOLD_DETAIL),
         _f("dual_income", "맞벌이 여부", "bool", BASIC, default=False),
     ]
     if "house_head_status" in inputs:
         out.append(_f("house_head_status", "세대주/세대원 (등본 기준)", "select", BASIC, options=["세대주", "세대원"],
                       unknown=True))
     if "is_social_rookie" in inputs:
-        out.append(_f("is_social_rookie", "사회초년생 해당 여부(19~39세가 아닐 때만 의미 있음)", "tri", BASIC))
+        out.append(_f("is_social_rookie", "사회초년생 해당 여부(19~39세가 아닐 때만 의미 있음)", "tri", BASIC,
+                      detail=ROOKIE_DETAIL))
     if "student_status" in inputs:
-        out.append(_f("student_status", "재학 상태", "select", BASIC, options=STUDENT, unknown=True))
+        out.append(_f("student_status", "재학 상태", "select", BASIC, options=STUDENT, unknown=True, detail=STUDENT_DETAIL))
     if "grad_or_dropout_date" in inputs:
         kw = {"show_if": {"field": "student_status", "in": ["취업준비생"]}} if "student_status" in inputs else {}
         out.append(_f("grad_or_dropout_date", "대학·고등학교 졸업(또는 중퇴)일", "date", BASIC, **kw))
@@ -158,8 +199,8 @@ def fields_for(inputs) -> List[Dict]:
                   help=CHILD_HELP, max=8))
     out += [
         _f("monthly_income", "월소득(원)", "amount", MONEY),
-        _f("total_assets", "총자산(원)", "amount", MONEY, help=ASSETS_HELP),
-        _f("car_value", "자동차가액(원)", "car", MONEY, default=0),
+        _f("total_assets", "총자산(원)", "amount", MONEY, help=ASSETS_HELP, detail=ASSET_DETAIL),
+        _f("car_value", "자동차가액(원)", "car", MONEY, default=0, detail=CAR_DETAIL),
         _f("has_subscription_account", "청약통장 가입 여부(현재)", "bool", MONEY, default=False, help=SUBSCRIPTION_HELP),
     ]
     out += [_f(f, label, "int", MONEY, min=0, max=600, default=0, show_if={"field": "has_subscription_account", "in": [True]})
@@ -195,21 +236,22 @@ def master_form() -> Dict:
     yes_no = lambda f, label, **kw: _f(f, label, "tri", EXTRA, **kw)  # noqa: E731
     fields = [
         _f(MASTER + "birth_date", "생년월일", "date", BASIC, help="공고마다 공고일 기준 만 나이로 계산합니다."),
-        _f("marital_status", "혼인 상태", "select", BASIC, options=MARITAL, default="미혼"),
+        _f("marital_status", "혼인 상태", "select", BASIC, options=MARITAL, default="미혼", detail=SINGLE_PARENT_DETAIL),
         _f("marriage_date", "혼인신고일", "date", BASIC, show_if={"field": "marital_status", "in": ["혼인중"]}),
         _f("household_size", "가구원수(무주택세대구성원 전원, 태아 포함)", "int", BASIC, min=1, max=10, default=1,
-           help="예비신혼부부는 혼인으로 구성될 세대 기준입니다."),
+           help="예비신혼부부는 혼인으로 구성될 세대 기준입니다.", detail=HOUSEHOLD_DETAIL),
         _f("house_head_status", "세대주/세대원(등본 기준)", "select", BASIC, options=["세대주", "세대원"], unknown=True),
         _f("dual_income", "맞벌이(본인·배우자 모두 근로·사업소득)", "bool", BASIC, default=False),
         _f(MASTER + "home_self", "본인 주택 소유", "select", BASIC, options=["무주택", "주택보유"], unknown=True),
         _f(MASTER + "home_household", "세대 전원 주택 소유(세대원 중 한 명이라도 보유하면 '주택보유')", "select", BASIC,
-           options=["무주택", "주택보유"], unknown=True, help=OWNERSHIP_HELP),
+           options=["무주택", "주택보유"], unknown=True, help=OWNERSHIP_HELP, detail=HOME_DETAIL),
         _f(MASTER + "income_household", "세대 월평균소득 합계(원)", "amount", MONEY),
         _f(MASTER + "income_self", "본인 월평균소득(원)", "amount", MONEY,
            help="1인 가구면 세대 소득과 같으므로 비워 둬도 됩니다."),
-        _f(MASTER + "assets_household", "세대 총자산(원)", "amount", MONEY, help=ASSETS_HELP),
+        _f(MASTER + "assets_household", "세대 총자산(원)", "amount", MONEY, help=ASSETS_HELP, detail=ASSET_DETAIL),
         _f(MASTER + "assets_self", "본인 총자산(원)", "amount", MONEY),
-        _f(MASTER + "car_household", "세대 보유 자동차 중 가장 높은 차량가액(원, 없으면 0)", "amount", MONEY),
+        _f(MASTER + "car_household", "세대 보유 자동차 중 가장 높은 차량가액(원, 없으면 0)", "amount", MONEY,
+           detail=CAR_DETAIL),
         _f(MASTER + "car_self", "본인 자동차가액(원, 없으면 0)", "amount", MONEY),
         _f("has_subscription_account", "청약통장 가입(현재)", "bool", MONEY, default=False),
         *[_f(f, label, "int", MONEY, min=0, max=600, default=0, show_if={"field": "has_subscription_account", "in": [True]})
@@ -221,10 +263,11 @@ def master_form() -> Dict:
                for f in ("residence_area", "income_base_area", "school_area", "spouse_residence_area",
                          "spouse_income_base_area")]
     fields += [
-        _f("student_status", "재학 상태", "select", EXTRA, options=STUDENT + ["해당없음"], unknown=True, help=EXTRA_HELP),
+        _f("student_status", "재학 상태", "select", EXTRA, options=STUDENT + ["해당없음"], unknown=True, help=EXTRA_HELP,
+           detail=STUDENT_DETAIL),
         _f("grad_or_dropout_date", "대학·고등학교 졸업(중퇴)일", "date", EXTRA, nullable=True),
         yes_no("is_employed", C4_BOOLS["is_employed"]),
-        yes_no("is_social_rookie", "사회초년생(소득활동 5년 이내 등) 해당"),
+        yes_no("is_social_rookie", "사회초년생(소득활동 5년 이내 등) 해당", detail=ROOKIE_DETAIL),
         yes_no("owned_home_in_5y", C4_BOOLS["owned_home_in_5y"]),
         *[_f(f, label, "select", EXTRA, options=opts, unknown=True) for f, (label, opts) in C4_CHOICES.items()],
         yes_no("registered_with_parents", C4_BOOLS["registered_with_parents"]),
@@ -248,15 +291,38 @@ def master_form() -> Dict:
                                             "job_criterion_met", "has_earned_income")],
         *[_f(f, C4_AMOUNTS[f], "amount", EXTRA) for f in ("real_estate_value", "subscription_deposit")],
     ]
-    return {"announcement_date": None, "layer": None, "notes": [], "sections": [BASIC, MONEY, CHILDREN, REGION, EXTRA],
-            "section_titles": {EXTRA: "추가 정보(해당하는 것만) — 대학생·취업준비생, 복지 자격, 부모 정보, 주거약자, 특수 자격(영구임대 신분 포함)"},
-            "collapsed": [EXTRA], "region_options": region_options(),
+    fields += all_fact_fields()
+    return {"announcement_date": None, "layer": None, "notes": [], "sections": [BASIC, MONEY, CHILDREN, REGION, FACTS, EXTRA],
+            "section_titles": {EXTRA: "추가 정보(해당하는 것만) — 대학생·취업준비생, 복지 자격, 부모 정보, 주거약자, 특수 자격(영구임대 신분 포함)",
+                               FACTS: FACTS_TITLE_ALL},
+            "collapsed": [EXTRA], "all_none": {FACTS: ALL_NONE}, "region_options": region_options(),
             "region_groups": {g: list(names) for g, names in region_groups().items()}, "unknown": UNKNOWN,
             "fields": fields}
 
 
-def form_for(notice, layer: str) -> Dict:
-    """공고(NoticeRuleSet — 등록 공고 또는 자동 분석 초안)·계층 하나의 입력 양식."""
+FACTS = "추가 확인"
+FACT_PREFIX = "fact."
+ALL_NONE = "모두 해당 없음"
+
+
+FACTS_TITLE_ALL = "추가 확인 — 일부 공고에만 있는 제한입니다. 해당하지 않으면 '모두 해당 없음'을 누르세요(답하지 않으면 그 공고는 '확인 필요')"
+
+
+def all_fact_fields() -> List[Dict]:
+    """처음 조건 입력(흥신소·전체 조건·내 조건 등록)에서 한 번 받아 두는 추가 확인 사실 — 저장 파일의 facts."""
+    import extra_facts as XF
+    return [_f(FACT_PREFIX + f.id, f.question, "tri", FACTS, help=f.help) for f in XF.FACTS]
+
+
+def fact_fields(found, layer: str, inputs) -> List[Dict]:
+    """판정 전 추가 확인 사실(src/extra_facts) — 그 공고 원문에 그 문장이 있고 그 계층에 걸릴 때만. 이름은 'fact.<id>'(profile이 아니라
+    요청의 facts로 보낸다), 답하지 않으면 모름."""
+    import extra_facts as XF
+    return [_f(FACT_PREFIX + f.id, f.question, "tri", FACTS, help=f.help) for f in XF.for_layer(found or {}, layer, inputs)]
+
+
+def form_for(notice, layer: str, facts=None) -> Dict:
+    """공고(NoticeRuleSet — 등록 공고 또는 자동 분석 초안)·계층 하나의 입력 양식. facts = {추가 확인 사실 id: 쪽}(extra_facts.find)."""
     ls = notice.layers[layer]
     scope: Dict[str, List[str]] = {}
     for c in ls.conditions:
@@ -265,13 +331,15 @@ def form_for(notice, layer: str) -> Dict:
         for name in c.inputs:
             if c.note not in scope.setdefault(name, []):
                 scope[name].append(c.note)
-    fields = fields_for(ls.inputs)
+    fields = fields_for(ls.inputs) + fact_fields(facts, layer, ls.inputs)
     for f in fields:
         if scope.get(f["name"]):
             f["scope"] = scope[f["name"]]
     return {"announcement_date": notice.announcement_date.isoformat(), "layer": layer,
-            "notes": list(notice.meta.get("notes", [])), "sections": [BASIC, MONEY, REGION, LAYER_EXTRA, EXTRA],
-            "section_titles": {LAYER_EXTRA: f"{layer} 요건"}, "region_options": region_options(),
+            "notes": list(notice.meta.get("notes", [])), "sections": [BASIC, MONEY, REGION, LAYER_EXTRA, EXTRA, FACTS],
+            "section_titles": {LAYER_EXTRA: f"{layer} 요건",
+                               FACTS: "추가 확인 — 이 공고문에 있는 제한입니다(답하지 않으면 '모름'으로 보고 '확인 필요'로 표시)"},
+            "fact_prefix": FACT_PREFIX, "all_none": {FACTS: ALL_NONE}, "region_options": region_options(),
             "region_groups": {g: list(names) for g, names in region_groups().items()}, "unknown": UNKNOWN,
             "fields": fields}
 
@@ -287,7 +355,7 @@ FIND_KINDS = ["둘 다", "임대", "분양"]
 def basic_form() -> Dict:
     """'지금 지원 가능한 공고' 첫 화면 양식(GET /find/form). 나머지 항목은 목록의 추가 질문으로 묻는다."""
     full = master_form()
-    fields = [f for f in full["fields"] if f["name"] in BASIC_FIND]
+    fields = [f for f in full["fields"] if f["name"] in BASIC_FIND or f["section"] == FACTS]
     for f in fields:
         if f["name"] == "residence_area":
             f.update(label="거주지(주민등록상, 시·군)", section=BASIC, help="지역 거르기 기본값과 해당 지역 조건에 씁니다.")

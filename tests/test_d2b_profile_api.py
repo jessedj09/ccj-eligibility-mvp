@@ -116,7 +116,9 @@ def test_health_and_notices():
 def test_evaluate_matches_engine(nid, layer, kw):
     body = {k: v.isoformat() if isinstance(v, date) else [x.isoformat() for x in v] if isinstance(v, list) else v
             for k, v in kw.items()}
-    r = client.post("/evaluate", json={"notice_id": nid, "layer": layer, "profile": body})
+    import extra_facts
+    no = {f.id: False for f in extra_facts.FACTS}         # 추가 확인 사실은 모두 '아니오'(엔진 판정 그대로 — test_extra_facts가 따로)
+    r = client.post("/evaluate", json={"notice_id": nid, "layer": layer, "profile": body, "facts": no})
     assert r.status_code == 200, r.text
     direct = evaluate(HouseholdProfile(profile_id="api", **kw), ALL_NOTICES[nid], layer)
     assert r.json()["verdict"] == direct.verdict
@@ -166,7 +168,10 @@ def test_evaluate_errors():
 
 
 def test_match_equals_matcher_and_filters_by_schedule():
-    body = master_to_dict(NEWLYWED)
+    import dataclasses
+
+    import extra_facts
+    body = master_to_dict(dataclasses.replace(NEWLYWED, facts={f.id: False for f in extra_facts.FACTS}))   # 추가 확인 모두 '아니오'
     r = client.post("/match", json={"profile": body, "at": "2026-10-22T12:00:00"})
     assert r.status_code == 200
     got = [(m["notice_id"], m["layer"], m["verdict"]) for m in r.json()["matches"]]

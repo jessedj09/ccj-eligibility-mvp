@@ -69,6 +69,38 @@ test("등록 공고 PDF를 올리면 검증된 규칙으로 판정하고, 결과
   expect(saved.input.monthly_income).toBe(2500000);
 });
 
+test("추가 확인 사실은 그 공고에서만 묻고, '모두 해당 없음'이면 엔진 판정 그대로 — 입력 도움말 '자세히'(사용자 결정 12-02)", async ({ page, request }) => {
+  const profile = {
+    birth_date: "1999-05-01", marital_status: "미혼", home_ownership: "무주택", household_size: 1, dual_income: false,
+    children_birth_dates: [], monthly_income: 2500000, total_assets: 30000000, car_value: 0, has_subscription_account: false,
+  };
+  const ask = async (facts?: Record<string, boolean>) =>
+    (await request.post(`${API}/evaluate`, { data: { notice_id: "N12", layer: "청년", profile, ...(facts ? { facts } : {}) } })).json();
+  const unknown = await ask();
+  const none = await ask({ account_converting: false });
+  await page.goto("/");
+  await page.getByTestId("pdf-input").setInputFiles(sourcePdf("N12"));
+  await page.getByRole("button", { name: "청년", exact: true }).click();
+  const facts = page.locator('[data-section="추가 확인"]');
+  await expect(facts.locator('[data-field="fact.account_converting"]')).toBeVisible();
+  await expect(facts.locator('[data-field="fact.past_happy_housing"]')).toHaveCount(0);     // 행복주택 공고가 아님
+  // '자세히'는 접혀 있다가 펼치면 산정 규정이 보인다
+  const detail = page.getByTestId("detail-total_assets");
+  await expect(detail).not.toHaveAttribute("open", "");
+  await detail.locator("summary").click();
+  await expect(detail).toContainText("입출금 통장");
+  await page.getByRole("textbox", { name: "생년월일" }).fill("1999-05-01");
+  await fillAmount(page, "monthly_income", "2500000");
+  await fillAmount(page, "total_assets", "30000000");
+  await page.locator('[data-field="car_value"] input').first().fill("0");
+  await page.getByRole("button", { name: "판정하기" }).click();
+  await expect(page.getByTestId("result-title")).toContainText(GROUP[unknown.verdict]);
+  await page.getByTestId("all-none").click();
+  await expect(facts.locator('[data-field="fact.account_converting"] select')).toHaveValue("no");
+  await page.getByRole("button", { name: "판정하기" }).click();
+  await expect(page.getByTestId("result-title")).toContainText(GROUP[none.verdict]);
+});
+
 test("보류(정보 부족)면 모르는 항목만 다시 묻고, 답하면 바로 다시 판정한다(피드백 B1)", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "목록에서 고르기" }).click();

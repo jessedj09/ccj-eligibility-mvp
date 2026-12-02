@@ -99,6 +99,7 @@ class Draft:
     unclassified: List[tuple] = field(default_factory=list)  # 조항 장부의 미분류 문장 (쪽, 문장) — 규칙이 모르는 조건일 수 있음(v3 ②)
     first_come: bool = False                                 # 표지에 '선착순' — 판정하지 않고 확인 필요(2026-11-15, grading.judge)
     relaxed: str = ""                                        # 입주자격 완화 공고의 사유(쪽·문구) — 확인 필요(2026-11-15, grading.judge)
+    facts: Dict[str, int] = field(default_factory=dict)       # 추가 확인 사실(src/extra_facts) → 원문 쪽 — 그 사실을 묻는 공고(2026-12-02)
     resolved: List = field(default_factory=list)             # R-③ 해소로 미분류에서 뺀 문장(clause_resolution.Resolved) — 스냅샷에 넣지 않음(읽을 때 반영)
 
 
@@ -166,7 +167,8 @@ def make_draft(data: bytes, only=PASSING, pages: Optional[List[str]] = None, exc
     notice = build_notice(base["doc"])
     ids = X.held_condition_ids(base["doc"], g["missing"])
     held = {layer: X.affected_conditions(ls.conditions, ids) for layer, ls in notice.layers.items()}
-    return Draft(OK, "", notice=notice, held_conditions=held, first_come=_first_come(pages), **base)
+    import extra_facts
+    return Draft(OK, "", notice=notice, held_conditions=held, first_come=_first_come(pages), facts=extra_facts.find(pages), **base)
 
 
 def _first_come(pages: List[str]) -> bool:
@@ -220,7 +222,8 @@ def to_snapshot(d: Draft, sha256: str, source: str = "", created: str = "") -> D
             "announcement_date": d.announcement_date, "held_fields": d.held_fields,
             "held_conditions": {layer: sorted(ids) for layer, ids in d.held_conditions.items()},
             "restrictions": [list(r) for r in d.restrictions], "stale": d.stale, "missing": d.missing, "doc": d.doc,
-            "unclassified": [list(u) for u in d.unclassified], "first_come": d.first_come, "relaxed": d.relaxed}
+            "unclassified": [list(u) for u in d.unclassified], "first_come": d.first_come, "relaxed": d.relaxed,
+            "facts": dict(d.facts)}
 
 
 def from_snapshot(s: Dict) -> Draft:
@@ -232,4 +235,5 @@ def from_snapshot(s: Dict) -> Draft:
                  held_conditions={layer: set(ids) for layer, ids in s["held_conditions"].items()},
                  stale=s["stale"], restrictions=[tuple(r) for r in s["restrictions"]], held_fields=s["held_fields"],
                  missing=s["missing"], doc=s["doc"], unclassified=[tuple(u) for u in s.get("unclassified", [])],
-                 first_come=bool(s.get("first_come")), relaxed=s.get("relaxed") or "")
+                 first_come=bool(s.get("first_come")), relaxed=s.get("relaxed") or "",
+                 facts={k: int(v) for k, v in (s.get("facts") or {}).items()})

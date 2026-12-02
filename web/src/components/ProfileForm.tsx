@@ -49,13 +49,21 @@ export function visible(f: Field, values: Values): boolean {
 
 const digits = (s: string) => s.replace(/[^0-9]/g, "");
 
-/** 입력값 → 판정 API의 profile(HouseholdProfile 항목). 숨긴 항목·모름은 null(또는 뺀다). */
-export function toProfile(form: Form, values: Values): { profile: Record<string, unknown>; errors: string[] } {
+/** 입력값 → 판정 API의 profile(HouseholdProfile 항목). 숨긴 항목·모름은 null(또는 뺀다).
+ * 추가 확인 사실(form.fact_prefix로 시작하는 항목)은 profile이 아니라 facts로 — 모름은 null. */
+export function toProfile(form: Form, values: Values): {
+  profile: Record<string, unknown>; facts: Record<string, boolean | null>; errors: string[];
+} {
   const profile: Record<string, unknown> = {};
+  const facts: Record<string, boolean | null> = {};
   const errors: string[] = [];
   for (const f of form.fields) {
     if (!visible(f, values)) continue;
     const v = values[f.name];
+    if (form.fact_prefix && f.name.startsWith(form.fact_prefix)) {
+      facts[f.name.slice(form.fact_prefix.length)] = v === "yes" ? true : v === "no" ? false : null;
+      continue;
+    }
     switch (f.type) {
       case "age": {
         const a = v as AgeValue;
@@ -105,7 +113,7 @@ export function toProfile(form: Form, values: Values): { profile: Record<string,
         break;
     }
   }
-  return { profile, errors };
+  return { profile, facts, errors };
 }
 
 /** toProfile의 반대 — 항목 값(불러온 저장 파일 등) → 입력란 값. 없는 항목·null은 모름(또는 기본값). */
@@ -309,21 +317,40 @@ export default function ProfileForm({ form, values, onChange }: { form: Form; va
                   set={(v) => onChange({ ...values, [f.name]: v })} />
                 {f.scope && <p className="mt-1 text-xs text-blue-800">이 계층 기준: {f.scope.join(" / ")}</p>}
                 {f.help && <p className="mt-1 text-xs text-slate-500">{f.help}</p>}
+                {f.detail && f.detail.length > 0 && (
+                  <details className="mt-1 text-xs text-slate-600" data-testid={`detail-${f.name}`}>
+                    <summary className="cursor-pointer text-blue-700">자세히</summary>
+                    <ul className="mt-1 list-disc space-y-0.5 break-words pl-4">
+                      {f.detail.map((d) => <li key={d}>{d}</li>)}
+                    </ul>
+                  </details>
+                )}
               </div>
             ))}
           </div>
         );
+        const allNone = form.all_none?.[s];
+        const body = allNone ? (
+          <div className="space-y-3">
+            <button type="button" data-testid="all-none"
+              className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-800 hover:bg-slate-50"
+              onClick={() => onChange({ ...values, ...Object.fromEntries(bySection[s].map((f) => [f.name, "no"])) })}>
+              {allNone}
+            </button>
+            {grid}
+          </div>
+        ) : grid;
         const title = form.section_titles[s] ?? s;
         // 해당하는 사람만 답하는 구역은 접어 둔다(찾기 양식의 '추가 정보')
         return form.collapsed?.includes(s) ? (
           <details key={s} className="rounded-md border border-slate-200 p-3" data-section={s}>
             <summary className="cursor-pointer text-base font-semibold text-slate-800">{title}</summary>
-            <div className="mt-4">{grid}</div>
+            <div className="mt-4">{body}</div>
           </details>
         ) : (
           <section key={s} data-section={s}>
             <h3 className="mb-3 border-b border-slate-200 pb-1 text-base font-semibold text-slate-800">{title}</h3>
-            {grid}
+            {body}
           </section>
         );
       })}

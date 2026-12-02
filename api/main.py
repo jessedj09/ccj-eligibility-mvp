@@ -79,6 +79,7 @@ class EvaluateRequest(BaseModel):
     sha256: Optional[str] = None       # /upload로 올려 자동 분석한 공고
     layer: str
     profile: Dict[str, Any]
+    facts: Optional[Dict[str, Optional[bool]]] = None   # 추가 확인 사실(src/extra_facts) — 답 없음·null = 모름
 
 
 class MatchRequest(BaseModel):
@@ -376,8 +377,16 @@ def _target(notice_id: Optional[str], sha256: Optional[str], layer: str):
 def form(layer: str, notice_id: Optional[str] = None, sha256: Optional[str] = None):
     """공고·계층 하나를 판정할 때 묻는 입력 양식(src/form_spec.py) — 화면은 이대로 그린다."""
     import form_spec
-    notice, _ = _target(notice_id, sha256, layer)
-    return form_spec.form_for(notice, layer)
+    notice, d = _target(notice_id, sha256, layer)
+    return form_spec.form_for(notice, layer, _facts_found(notice_id, d))
+
+
+def _facts_found(notice_id: Optional[str], d) -> Dict[str, int]:
+    """그 공고에서 묻는 추가 확인 사실(src/extra_facts) → 원문 쪽. 자동 분석 공고는 분석 때 찾아 둔 것, 등록 공고는 원문 PDF에서."""
+    import extra_facts
+    if d is not None:
+        return dict(getattr(d, "facts", None) or {})
+    return extra_facts.for_registered(notice_id) if notice_id else {}
 
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -445,8 +454,13 @@ def _questions(result, notice, layer: str) -> list:
 
 @app.post("/evaluate")
 def evaluate_one(req: EvaluateRequest):
+    import extra_facts
     notice, d = _target(req.notice_id, req.sha256, req.layer)
     profile = _profile(req.profile, notice)
+    try:
+        answers = extra_facts.parse_answers(req.facts)
+    except ValueError as e:
+        raise HTTPException(422, str(e))
     resolved = []
     if d is not None:
         import grading
@@ -454,6 +468,9 @@ def evaluate_one(req: EvaluateRequest):
         resolved = grading.resolved_for(d, req.layer)      # R-③: 운영 검토로 확인할 곳에서 뺀 문장(확정 / 교차 확인 중)
     else:
         result, checks = evaluate(profile, notice, req.layer), []
+    # 추가 확인 사실(2026-12-02 사용자 결정): '예'·'모름'이면 '지원 가능'을 '확인 필요'로 — 엔진 판정 자체는 그대로
+    result, checks = extra_facts.apply(result, checks, _facts_found(req.notice_id, d), req.layer,
+                                       notice.layers[req.layer].inputs, answers)
     get_store().count("judged")
     return dict(_result_json(result, notice, checks), basis=_basis(req, notice, d),
                 questions=_questions(result, notice, req.layer), verification=_verification(notice, d), resolved=resolved)
@@ -505,9 +522,9 @@ def _window_json(w) -> Dict[str, Any]:
     return {"label": w.label, "start": w.start.isoformat(), "end": w.end.isoformat()}
 
 
-def _match_json(x, stat, sched) -> Dict[str, Any]:
+def _match_json(x, stat, sched, checks=()) -> Dict[str, Any]:
     n, nid = x.notice, x.notice.notice_id
-    shown = display_result(x.verdict, x.result.review_reasons, unknown=x.result.unknown)
+    shown = display_result(x.verdict, x.result.review_reasons, len(checks), {c.kind for c in checks}, x.result.unknown)
     s = sched.get(nid)
     return {"notice_id": nid, "title": n.title, "layer": x.layer, "verdict": x.verdict,
             "issuer": n.meta.get("issuer"), "program": n.meta.get("program"),
@@ -530,10 +547,17 @@ def _near_json(nm) -> Dict[str, Any]:
 def match(req: MatchRequest):
     """전 공고 판정. matches는 판정 순서(충족 → 수동 확인 → 정보 부족 → 불충족)·공고일 늦은 순 — 화면이 접수 상태로 다시 묶는다.
     near_misses: 지원 불가 중 걸린 조건이 하나뿐인 것(금액 한도가 있으면 그 한도, src/whatif.py)."""
+    import extra_facts
     master = _master(req.profile)
     at = _at(req.at)
     stat = statuses(list(ALL_NOTICES), at)
-    matches = _match_all(master)
+    # 추가 확인 사실(처음 입력에서 받은 답) — '예'·모름이면 그 공고의 '지원 가능'을 확인 필요로(2026-12-02)
+    pairs = [extra_facts.apply_match(x, extra_facts.for_registered(x.notice.notice_id), master.facts) for x in _match_all(master)]
+    from matcher import VERDICT_ORDER
+    pairs.sort(key=lambda p: (VERDICT_ORDER.index(p[0].verdict), -p[0].notice.announcement_date.toordinal(),
+                              p[0].notice.notice_id, p[0].layer))   # match_all과 같은 순서로 다시
+    matches = [x for x, _ in pairs]
+    checks = {id(x): c for x, c in pairs}
     if req.only_open:
         matches = [x for x in matches if stat[x.notice.notice_id].applicable]
     counts: Dict[str, int] = {}
@@ -543,7 +567,7 @@ def match(req: MatchRequest):
     return {"at": at.isoformat(), "only_open": req.only_open, "counts": counts, "notices_total": len(ALL_NOTICES),
             "schedule_counts": {c: sum(1 for s in stat.values() if s.code == c) for c in (OPEN, UPCOMING, CLOSED)},
             "missing_inputs": missing_inputs(matches), "missing_fields": missing_fields(matches), "common_note": COMMON_NOTE, "whatif_caveat": whatif.CAVEAT,
-            "matches": [_match_json(x, stat, sched) for x in matches],
+            "matches": [_match_json(x, stat, sched, checks.get(id(x), ())) for x in matches],
             "near_misses": [_near_json(nm) for nm in whatif.near_misses(master, matches)]}
 
 

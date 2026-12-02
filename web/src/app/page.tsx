@@ -180,7 +180,7 @@ export default function Home() {
 
   async function onJudge() {
     if (!picked || !form) return;
-    const { profile, errors } = toProfile(form, values);
+    const { profile, facts, errors } = toProfile(form, values);
     if (errors.length) {
       setError(errors.join(" "));
       return;
@@ -188,7 +188,7 @@ export default function Home() {
     setError("");
     setBusy("판정하는 중입니다…");
     try {
-      setResult(await evaluate(picked.target, layer, profile));
+      setResult(await evaluate(picked.target, layer, profile, facts));
       setJudgedProfile(profile);
     } catch (e) {
       setError((e as Error).message);

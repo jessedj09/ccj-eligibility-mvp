@@ -140,8 +140,11 @@ def schedule_of(row: Dict, today: date) -> Dict:
             "start": s.isoformat() if s else None, "end": e.isoformat() if e else None}
 
 
-def _confirmed_layers(m: MasterProfile, notice, judge: Optional[Callable] = None) -> Tuple[List[Dict], List[Match]]:
-    """그 공고문 기준 계층별 판정 — judge가 있으면(올린 공고 초안) grading.judge, 없으면 등록 공고 판정(evaluate_layer)."""
+def _confirmed_layers(m: MasterProfile, notice, judge: Optional[Callable] = None,
+                      facts: Optional[Dict[str, int]] = None) -> Tuple[List[Dict], List[Match]]:
+    """그 공고문 기준 계층별 판정 — judge가 있으면(올린 공고 초안) grading.judge, 없으면 등록 공고 판정(evaluate_layer).
+    facts = 그 공고의 추가 확인 사실(src/extra_facts → 쪽) — 처음 입력에서 받은 답(m.facts)이 '예'·모름이면 '지원 가능'을 확인 필요로."""
+    import extra_facts
     layers, matches = [], []
     for layer in notice.layers:
         if judge is None:
@@ -150,6 +153,7 @@ def _confirmed_layers(m: MasterProfile, notice, judge: Optional[Callable] = None
             r = judge(scoped_profile(m, notice, layer), layer)
         if r.verdict == "NOT_OFFERED":
             continue
+        r, _ = extra_facts.apply(r, [], facts or {}, layer, notice.layers[layer].inputs, m.facts)
         layers.append({"layer": layer, "result": VERDICT_GROUP.get(r.verdict, VERIFY), "verdict": r.verdict})
         matches.append(Match(notice, layer, r))
     return layers, matches
@@ -190,14 +194,16 @@ def judge_row(m: MasterProfile, row: Dict, today: date, analyzed: Optional[Calla
     if verify_note:
         pass                                   # 선착순·입주자격 완화 — 판정하지 않고 '실제 공고문 확인필요'(사유)
     elif rid and rid in ALL_NOTICES:
+        import extra_facts
         basis = CONFIRMED
-        layers, matches = _confirmed_layers(m, ALL_NOTICES[rid])
+        layers, matches = _confirmed_layers(m, ALL_NOTICES[rid], facts=extra_facts.for_registered(rid))
     elif row.get("template"):
         d = analyzed(row) if analyzed else None
         if d is not None and d.notice is not None:
             import grading
             basis = CONFIRMED
-            layers, matches = _confirmed_layers(m, d.notice, lambda p, layer: grading.judge(d, p, layer)[0])
+            layers, matches = _confirmed_layers(m, d.notice, lambda p, layer: grading.judge(d, p, layer)[0],
+                                                facts=getattr(d, "facts", None))
         else:
             regs, _ = registered()
             rep = J.pick_representative(row["template"], row.get("issuer"), row.get("program"), announced, regs)

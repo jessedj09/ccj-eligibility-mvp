@@ -43,6 +43,8 @@ export type Field = {
   min?: number;
   max?: number;
   help?: string;
+  /** 입력 도움말 '자세히' — 공고마다 되풀이되는 산정 규정(접힌 목록) */
+  detail?: string[];
   scope?: string[];
   show_if?: { field: string; in: (string | number)[] };
 };
@@ -58,6 +60,10 @@ export type Form = {
   region_groups: Record<string, string[]>;
   unknown: string;
   fields: Field[];
+  /** 추가 확인 사실 입력란 이름의 머리(예: "fact.") — 이 항목은 profile이 아니라 요청의 facts로 보낸다 */
+  fact_prefix?: string;
+  /** 구역 → '모두 해당 없음' 버튼 글 */
+  all_none?: Record<string, string>;
 };
 
 export type Reason = { rule_id: string; description: string; source_ref: string };
@@ -107,7 +113,11 @@ export type NoticeSummary = {
 export type Target = { notice_id: string } | { sha256: string };
 
 /** 내 조건 저장 파일(ccj-profile/1) — 판정 API /match·/whatif 요청 본문과 같은 형식. 서버는 저장하지 않는다. */
-export type ProfileFile = { schema: "ccj-profile/1"; master: Record<string, unknown>; common: Record<string, unknown> };
+export type ProfileFile = {
+  schema: "ccj-profile/1"; master: Record<string, unknown>; common: Record<string, unknown>;
+  /** 추가 확인 사실(예/아니오, 모름은 null) — 없으면 모두 모름 */
+  facts?: Record<string, boolean | null>;
+};
 
 export type ScheduleStatus = {
   code: "OPEN" | "UPCOMING" | "CLOSED" | "UNKNOWN";
@@ -246,11 +256,12 @@ export function getForm(target: Target, layer: string): Promise<Form> {
   return call(`/form?${q}`);
 }
 
-export function evaluate(target: Target, layer: string, profile: Record<string, unknown>): Promise<Result> {
+export function evaluate(target: Target, layer: string, profile: Record<string, unknown>,
+  facts?: Record<string, boolean | null>): Promise<Result> {
   return call("/evaluate", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ ...target, layer, profile }),
+    body: JSON.stringify({ ...target, layer, profile, ...(facts && Object.keys(facts).length ? { facts } : {}) }),
   });
 }
 

@@ -25,6 +25,9 @@ from fastapi.testclient import TestClient  # noqa: E402
 
 import api.main as api  # noqa: E402
 
+# 추가 확인 사실(src/extra_facts)은 모두 '아니오' — 이 파일은 엔진·분석 판정이 등록 판정과 같은지를 본다(사실은 test_extra_facts)
+import extra_facts  # noqa: E402
+NO_FACTS = {f.id: False for f in extra_facts.FACTS}
 client = TestClient(api.app)
 
 
@@ -77,7 +80,7 @@ def test_unregistered_is_not_judged_until_public(n12, unregistered, monkeypatch)
     assert "공개 전" in j["judge"]["reason"] and j["judge"]["auto_public"] is False
     assert "LH 청년매입임대" in j["judge"]["supported_programs"] and j["judge"]["registered"] == len(api.ALL_NOTICES)
     p = next(p for _, _, p in gc.cases(only=[("N12", "청년")]))
-    r = client.post("/evaluate", json={"sha256": j["sha256"], "layer": "청년", "profile": _body(p)})
+    r = client.post("/evaluate", json={"sha256": j["sha256"], "layer": "청년", "profile": _body(p), "facts": NO_FACTS})
     assert r.status_code == 403
 
 
@@ -93,7 +96,7 @@ def test_unregistered_upload_then_evaluate_equals_registered(n12, unregistered, 
         if want in seen:
             continue
         seen.add(want)
-        r = client.post("/evaluate", json={"sha256": j["sha256"], "layer": "청년", "profile": _body(p)})
+        r = client.post("/evaluate", json={"sha256": j["sha256"], "layer": "청년", "profile": _body(p), "facts": NO_FACTS})
         assert r.status_code == 200, r.text
         got = r.json()
         assert got["verdict"] == want and got["checks"] == [] and got["common_note"] == COMMON_NOTE
@@ -119,10 +122,10 @@ def test_evaluate_reads_analysis_from_store_after_restart(n12, unregistered, mon
 
     monkeypatch.setattr(api, "get_store", lambda: Saved())
     p = next(p for _, _, p in gc.cases(only=[("N12", "청년")]))
-    r = client.post("/evaluate", json={"sha256": sha, "layer": "청년", "profile": _body(p)})
+    r = client.post("/evaluate", json={"sha256": sha, "layer": "청년", "profile": _body(p), "facts": NO_FACTS})
     assert r.status_code == 200 and r.json()["verdict"] == evaluate(p, load_notice("N12"), "청년").verdict
-    assert client.post("/evaluate", json={"sha256": "0" * 64, "layer": "청년", "profile": _body(p)}).status_code == 404
-    assert client.post("/evaluate", json={"sha256": sha, "layer": "없음", "profile": _body(p)}).status_code == 404
+    assert client.post("/evaluate", json={"sha256": "0" * 64, "layer": "청년", "profile": _body(p), "facts": NO_FACTS}).status_code == 404
+    assert client.post("/evaluate", json={"sha256": sha, "layer": "없음", "profile": _body(p), "facts": NO_FACTS}).status_code == 404
 
 
 def test_evaluate_needs_exactly_one_target_and_shows_display():
@@ -143,7 +146,7 @@ def test_held_condition_check_reaches_the_api(n12, unregistered, monkeypatch):
     api._drafts[sha] = dataclasses.replace(d, held_conditions=dict(d.held_conditions, **{"청년": {home["id"]}}))
     reg = load_notice("N12")
     p = next(p for _, _, p in gc.cases(only=[("N12", "청년")]) if evaluate(p, reg, "청년").verdict == "ELIGIBLE")
-    j = client.post("/evaluate", json={"sha256": sha, "layer": "청년", "profile": _body(p)}).json()
+    j = client.post("/evaluate", json={"sha256": sha, "layer": "청년", "profile": _body(p), "facts": NO_FACTS}).json()
     assert j["verdict"] == "MANUAL_REVIEW" and j["display"]["title"].endswith("원문 확인 1건")
     assert j["checks"][0]["kind"] == "held" and j["checks"][0]["page"] == home["source"]["page"]
 
@@ -186,7 +189,7 @@ def test_paused_program_is_not_judged(n12, unregistered, monkeypatch):
     j = _post(n12).json()
     assert j["judge"]["by"] == "none" and "정확도 점검 중" in j["judge"]["reason"]
     p = next(p for _, _, p in gc.cases(only=[("N12", "청년")]))
-    r = client.post("/evaluate", json={"sha256": j["sha256"], "layer": "청년", "profile": _body(p)})
+    r = client.post("/evaluate", json={"sha256": j["sha256"], "layer": "청년", "profile": _body(p), "facts": NO_FACTS})
     assert r.status_code == 403 and "정확도 점검 중" in r.json()["detail"]
 
 
@@ -218,7 +221,7 @@ def test_store_outage_pauses_auto_judging_but_not_registered(n12, unregistered, 
     j = _post(n12).json()
     assert j["judge"]["by"] == "none" and "서버 점검 중" in j["judge"]["reason"]
     p = next(p for _, _, p in gc.cases(only=[("N12", "청년")]))
-    r = client.post("/evaluate", json={"sha256": j["sha256"], "layer": "청년", "profile": _body(p)})
+    r = client.post("/evaluate", json={"sha256": j["sha256"], "layer": "청년", "profile": _body(p), "facts": NO_FACTS})
     assert r.status_code == 403 and "서버 점검 중" in r.json()["detail"]
     # 등록 공고: fixture의 '미등록으로 보기'와 식별 캐시를 걷어 내고 같은 장애 상태에서 올린다
     monkeypatch.setattr(api, "identify_pdf", ni.identify_pdf)
@@ -227,7 +230,7 @@ def test_store_outage_pauses_auto_judging_but_not_registered(n12, unregistered, 
     monkeypatch.setattr(api, "get_store", lambda: down)
     reg = _post(n12).json()
     assert reg["judge"]["by"] == "registered"
-    assert client.post("/evaluate", json={"notice_id": "N12", "layer": "청년", "profile": _body(p)}).status_code == 200
+    assert client.post("/evaluate", json={"notice_id": "N12", "layer": "청년", "profile": _body(p), "facts": NO_FACTS}).status_code == 200
 
 
 def test_correction_by_file_name_is_analyzed_not_bound_to_old_rules(monkeypatch):

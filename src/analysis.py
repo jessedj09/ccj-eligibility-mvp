@@ -23,7 +23,7 @@ from store import get_store
 
 ROOT = Path(__file__).resolve().parent.parent
 CODE = ("src/draft.py", "src/grading.py", "src/rule_data.py", "tools/sheet_extract.py", "tools/templates.py",
-        "tools/clause_ledger.py", "src/pdf_tables.py")
+        "tools/clause_ledger.py", "src/pdf_tables.py", "src/extra_facts.py")
 KEEP_PDF = ("LH", "SH")
 
 

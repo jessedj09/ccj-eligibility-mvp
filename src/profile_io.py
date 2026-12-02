@@ -20,7 +20,7 @@ from rule_engine import HouseholdProfile
 
 SCHEMA = "ccj-profile/1"
 
-MASTER_FIELDS = tuple(f.name for f in dataclasses.fields(MasterProfile) if f.name != "common")
+MASTER_FIELDS = tuple(f.name for f in dataclasses.fields(MasterProfile) if f.name not in ("common", "facts"))
 HOUSEHOLD_FIELDS = tuple(f.name for f in dataclasses.fields(HouseholdProfile))
 # MasterProfile이 범위별로 따로 받거나 매처가 계층마다 계산하는 값 — common에 넣으면 모호하므로 거절한다
 DERIVED = ("home_ownership", "monthly_income", "total_assets", "car_value")
@@ -64,14 +64,17 @@ def master_to_dict(m: MasterProfile) -> Dict[str, Any]:
     master = {k: _dump(getattr(m, k)) for k in MASTER_FIELDS if getattr(m, k) is not None}
     # common은 모름(null)도 그대로 둔다 — 기본값이 None이 아닌 항목(가구원수 1, 맞벌이 False 등)과 섞이지 않게
     common = {k: _dump(v) for k, v in m.common.items()}
-    return {"schema": SCHEMA, "master": master, "common": common}
+    out = {"schema": SCHEMA, "master": master, "common": common}
+    if m.facts:                     # 추가 확인 사실(2026-12-02) — 답한 것만(모름은 null 그대로), 없으면 키를 두지 않는다(예전 파일과 같음)
+        out["facts"] = dict(m.facts)
+    return out
 
 
 def master_from_dict(d: Dict[str, Any]) -> MasterProfile:
     if not isinstance(d, dict) or d.get("schema") != SCHEMA:
         raise ProfileFormatError(f"프로필 파일 형식이 아닙니다(schema가 '{SCHEMA}'여야 함)")
     master, common = d.get("master") or {}, d.get("common") or {}
-    extra = set(d) - {"schema", "master", "common"}
+    extra = set(d) - {"schema", "master", "common", "facts"}
     if extra:
         raise ProfileFormatError(f"알 수 없는 항목: {sorted(extra)}")
     bad = set(master) - set(MASTER_FIELDS)
@@ -86,6 +89,11 @@ def master_from_dict(d: Dict[str, Any]) -> MasterProfile:
                                  "넣어야 합니다 — 계층마다 범위가 달라 매처가 계산합니다")
     kw = {k: _load(MasterProfile, k, v, "master") for k, v in master.items()}
     kw["common"] = {k: _load(HouseholdProfile, k, v, "common") for k, v in common.items()}
+    import extra_facts
+    try:
+        kw["facts"] = extra_facts.parse_answers(d.get("facts") or {})
+    except ValueError as e:
+        raise ProfileFormatError(f"facts: {e}") from None
     return MasterProfile(**kw)
 
 

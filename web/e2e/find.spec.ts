@@ -91,10 +91,26 @@ test("What-if: 조건 하나만 부족한 공고와 시나리오 비교가 API /
   if (want.gained.length) await expect(page.getByTestId("whatif-result")).toContainText(`새로 지원 가능 ${want.gained.length}건`);
 });
 
+test("추가 확인 사실은 처음 입력에서 한 번 받고, '모두 해당 없음'은 저장 파일 facts로 남는다(사용자 12-02)", async ({ page }) => {
+  await fillSingle(page);
+  const facts = page.locator('[data-section="추가 확인"]');
+  await expect(facts.locator('[data-field="fact.past_happy_housing"]')).toBeVisible();
+  let profile = await saved(page);
+  expect(profile.facts).toEqual({ past_happy_housing: null, account_converting: null, used_marriage_birth_special: null });
+  await facts.getByTestId("all-none").click();
+  profile = await saved(page);
+  expect(profile.facts).toEqual({ past_happy_housing: false, account_converting: false, used_marriage_birth_special: false });
+  await page.reload();
+  await page.getByTestId("profile-file").setInputFiles({
+    name: "내조건.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(profile)),
+  });
+  await expect(facts.locator('[data-field="fact.account_converting"] select')).toHaveValue("no");
+});
+
 test("추가 정보는 접혀 있고, 생년월일 없이 판정하면 안내한다", async ({ page }) => {
   await page.goto("/find/all");
   await expect(field(page, "student_status")).toBeHidden();
-  await page.locator('[data-section="추가 자격 정보"] summary').click();
+  await page.locator('[data-section="추가 자격 정보"] > summary').click();
   await expect(field(page, "student_status")).toBeVisible();
   await page.getByRole("button", { name: "전체 공고 판정" }).click();
   await expect(page.getByRole("alert").filter({ hasText: "생년월일" })).toBeVisible();

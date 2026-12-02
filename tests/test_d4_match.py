@@ -28,7 +28,7 @@ SINGLE = MasterProfile(home_self="무주택", home_household="무주택", income
 
 
 def test_master_form_asks_what_the_streamlit_find_page_asks():
-    names = [f["name"] for f in F.master_form()["fields"]]
+    names = [f["name"] for f in F.master_form()["fields"] if f["section"] != F.FACTS]   # 추가 확인 사실은 저장 파일의 facts(test_extra_facts)
     assert len(names) == len(set(names))
     assert set(names) == {n for _, n, _ in WIDGETS} | {"children_birth_dates"}
     for n in names:
@@ -46,7 +46,11 @@ def test_master_form_endpoint():
 
 
 def test_match_adds_display_schedule_and_near_misses():
-    j = client.post("/match", json={"profile": master_to_dict(SINGLE), "at": AT}).json()
+    import dataclasses
+
+    import extra_facts
+    no = dataclasses.replace(SINGLE, facts={f.id: False for f in extra_facts.FACTS})   # 추가 확인 사실 모두 '아니오' — 매처 그대로
+    j = client.post("/match", json={"profile": master_to_dict(no), "at": AT}).json()
     matches = match_all(SINGLE, ALL_NOTICES)
     assert [(m["notice_id"], m["layer"]) for m in j["matches"]] == [(x.notice.notice_id, x.layer) for x in matches]
     groups = {"ELIGIBLE": "지원 가능", "INELIGIBLE": "지원 불가", "NEEDS_INFO": "보류", "MANUAL_REVIEW": "보류"}

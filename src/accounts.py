@@ -118,8 +118,15 @@ def completeness(profile: Dict) -> Dict[str, int]:
     """입력 양식(form_spec.master_form) 항목 중 값이 있는 수 — 민감 항목은 세지 않는다('모름'이 B1 질문으로 이어진다)."""
     import form_spec
     names = [f["name"] for f in form_spec.master_form()["fields"] if f["name"] not in SENSITIVE]
-    master, common = profile.get("master") or {}, profile.get("common") or {}
-    filled = sum(1 for n in names if (master.get(n[7:]) if n.startswith("master.") else common.get(n)) not in (None, "", []))
+    master, common, facts = profile.get("master") or {}, profile.get("common") or {}, profile.get("facts") or {}
+
+    def value(n):
+        if n.startswith(form_spec.MASTER):
+            return master.get(n[len(form_spec.MASTER):])
+        if n.startswith(form_spec.FACT_PREFIX):
+            return facts.get(n[len(form_spec.FACT_PREFIX):])
+        return common.get(n)
+    filled = sum(1 for n in names if value(n) not in (None, "", []))
     return {"filled": filled, "total": len(names)}
 
 

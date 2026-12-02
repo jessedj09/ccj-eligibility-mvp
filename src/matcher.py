@@ -35,6 +35,7 @@ class MasterProfile:
     car_household: Any = None                 # 세대 보유 자동차 중 가장 높은 차량가액
     birth_date: Optional[date] = None         # 있으면 공고마다 공고일 기준 만 나이를 계산해 age로 쓴다
     common: Dict[str, Any] = field(default_factory=dict)   # 그 밖의 HouseholdProfile 필드(age, marital_status, …)
+    facts: Dict[str, Optional[bool]] = field(default_factory=dict)   # 추가 확인 사실(src/extra_facts) — 없으면 모름
 
 
 @lru_cache(maxsize=None)
