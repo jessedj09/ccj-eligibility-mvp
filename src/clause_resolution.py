@@ -226,7 +226,7 @@ def apply(d, sha256: str, rows: Iterable[Resolution], now: Optional[datetime] = 
         if (r.verdict == NOT_CONDITION and r.status == ACTIVE and r.sha256 != sha256 and template and r.template == template
                 and not DEICTIC.search(r.sentence)):
             by_key[sentence_key(r.sentence)] = r
-    keep, resolved, widening, linked = [], [], [], {}
+    keep, resolved, widening, linked, fact_lines = [], [], [], {}, []
     pending = list(getattr(d, "unclassified", None) or [])
     pending_ids = {sentence_id(sha256, p, t) for p, t in pending}
     for page, text in pending:
@@ -245,7 +245,7 @@ def apply(d, sha256: str, rows: Iterable[Resolution], now: Optional[datetime] = 
             elif verdicts == {NOT_CONDITION}:
                 resolved.append(Resolved(page, text, ACTIVE, "dual"))
             elif verdicts == {NEW_CONDITION}:
-                _place(page, text, v.values(), keep, widening, linked, resolved)
+                _place(page, text, v.values(), keep, widening, linked, fact_lines)
             else:
                 resolved.append(Resolved(page, text, DISPUTED, "dual"))
         elif sid in blocked_ids or key in blocked_keys:
@@ -267,25 +267,29 @@ def apply(d, sha256: str, rows: Iterable[Resolution], now: Optional[datetime] = 
             if sid in human_new or sentence_key(r.sentence) in human_new_keys:
                 keep.append((r.page, r.sentence))                       # 사람·정식 등록의 '새 조건'
             elif len(new) == len(v) == len(done):
-                _place(r.page, r.sentence, new, keep, widening, linked, resolved)   # 두 판정자 모두 찾음 — 방향·연결 사실대로
+                _place(r.page, r.sentence, new, keep, widening, linked, fact_lines)   # 두 판정자 모두 찾음 — 방향·연결 사실대로
             else:
                 resolved.append(Resolved(r.page, r.sentence, DISPUTED, "finding"))  # 한 명만 찾음·'새 조건'과 '조건 아님'으로 갈림(검토 2)
-    if not resolved and not widening and not linked and len(keep) == len(pending):
+    if not resolved and not widening and not linked and not fact_lines and len(keep) == len(pending):
         return d
     facts = dict(getattr(d, "facts", None) or {})
     for f, page in linked.items():
         facts.setdefault(f, page)                     # 원문 정규식이 못 건 질문은 판정자가 연결한 문장의 쪽으로 건다(J F2)
     return replace(d, unclassified=keep, resolved=list(getattr(d, "resolved", []) or []) + resolved,
-                   widening=list(getattr(d, "widening", []) or []) + widening, facts=facts)
+                   widening=list(getattr(d, "widening", []) or []) + widening, facts=facts,
+                   fact_lines=list(getattr(d, "fact_lines", []) or []) + fact_lines)
 
 
-def _place(page: int, text: str, new_rows, keep, widening, linked, resolved):
+def _place(page: int, text: str, new_rows, keep, widening, linked, fact_lines):
     """두 판정자가 모두 '새 조건'으로 본 문장 — 연결 사실이 같으면 그 질문이 대신(보류하지 않음), 모두 넓힘이면 '지원 가능'은 막지 않고
     지원 불가·정보 부족에만 확인 필요(widening), 그 밖(좁힘·계산 바꿈·모름·갈림)은 지금처럼 보류(사용자 결정 12-03)."""
     direction, fact = joint(new_rows)
     if fact:
+        # 질문은 extra_facts.for_layer가 거르는 계층에만 걸린다(특례 = 신혼부부) — 문장은 미분류에 두고, 질문이 걸리는 계층에서만
+        # 빼게 연결을 남긴다(grading.layer_clauses, 피드백 세션 12-03 K 검토: 다른 계층에서 보류도 질문도 없이 넘어가던 구멍)
         linked.setdefault(fact, page)
-        resolved.append(Resolved(page, text, ACTIVE, "fact"))
+        keep.append((page, text))
+        fact_lines.append((page, text, fact))
     elif direction == "widen":
         widening.append((page, text))
     else:

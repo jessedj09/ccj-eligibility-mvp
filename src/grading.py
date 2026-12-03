@@ -63,12 +63,26 @@ def layer_clauses(d, layer: str) -> List[Tuple[int, str]]:
     """그 계층에 걸리는 미분류 문장 — 문장의 쪽이 그 계층 조건들의 쪽 범위 안이면 그 계층, 어느 계층 범위에도 없으면 모든 계층
     (어디에 붙는 조건인지 모르면 모두에 건다)."""
     ranges = layer_pages(d.doc)
+    asked = _asked_lines(d, layer)
     out = []
     for page, text in d.unclassified:
+        if (page, text) in asked:
+            continue                          # 두 판정자가 연결한 추가 확인 질문이 이 계층에 걸림 — 질문이 대신(12-03)
         inside = [lay for lay, (a, b) in ranges.items() if a <= page <= b]
         if layer in inside or not inside:
             out.append((page, text))
     return out
+
+
+def _asked_lines(d, layer: str) -> set:
+    """연결 사실(clause_resolution.apply → Draft.fact_lines) 중 그 질문이 이 계층에 걸리는 문장 — extra_facts.for_layer와 같은 거르기."""
+    lines = getattr(d, "fact_lines", None) or []
+    if not lines or d.notice is None or layer not in d.notice.layers:
+        return set()
+    import extra_facts
+    inputs = d.notice.layers[layer].inputs
+    found = dict(getattr(d, "facts", None) or {})
+    return {(p, t) for p, t, f in lines if f in found and extra_facts.for_layer({f: found[f]}, layer, inputs)}
 
 
 LAYER_FIELDS = ("layers", "weak", "extra_layers")

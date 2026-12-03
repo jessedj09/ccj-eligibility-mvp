@@ -379,11 +379,15 @@ def test_split_direction_keeps_the_hold(d):
 
 def test_same_linked_fact_replaces_the_sentence_with_the_question(d):
     d2 = _both(d, {"fact": "past_happy_housing"}, {"fact": "past_happy_housing"})
-    assert d2.unclassified == [] and d2.facts.get("past_happy_housing") == 3
-    fact = [x for x in d2.resolved if x.via == "fact"]
-    assert [x.page for x in fact] == [3] and "추가 확인 질문" in fact[0].label
+    assert d2.facts.get("past_happy_housing") == 3 and d2.fact_lines == [(*IN_AREA, "past_happy_housing")]
+    assert grading.layer_clauses(d2, "청년") == []                               # 질문이 이 계층에 걸림 — 문장 대신 질문
     r, checks = grading.judge(d2, youth(), "청년")
     assert (r.verdict, checks) == ("ELIGIBLE", [])                                # 질문(extra_facts.apply)이 대신 — 답 없음이면 그쪽이 낮춘다
+    # 질문이 걸리지 않는 계층(특례 질문은 '신혼부부' 계층만)에서는 보류를 유지 — 피드백 세션 12-03 K 검토
+    d4 = _both(d, {"fact": "used_marriage_birth_special"}, {"fact": "used_marriage_birth_special"})
+    assert grading.layer_clauses(d4, "청년") == [IN_AREA]
+    r, checks = grading.judge(d4, youth(), "청년")
+    assert r.verdict == "MANUAL_REVIEW" and [c.page for c in checks] == [3]
     d3 = _both(d, {"fact": "past_happy_housing"}, {"fact": "account_converting"})
     assert d3.unclassified == [IN_AREA]                                           # 연결이 갈림 — 없음, 보류
 
