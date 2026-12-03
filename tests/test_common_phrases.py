@@ -119,3 +119,16 @@ def test_widened_finding_uses_what_the_judges_reported(d, monkeypatch):
         return _apply(s, d)
     assert run(common).unclassified == []                                   # 둘 다 사전 문구 그대로 옮김 — 뺀다
     assert [p for p, _ in run(other).unclassified] == [3]                   # 한 명은 이웃 문장(사전에 없음)을 봤다 — 남긴다
+
+
+def test_generalized_notation_and_reported_line_within_entry():
+    """12-03 K 후속(등록 공고 N49·N50 차이에서 고른 일반화): 쪽 번호 참조·낱말 사이 구분 기호·'(주택건설)지역(○○시)'만 일반화하고
+    숫자 값은 그대로. 넓힌 구간에 이웃 글이 붙어도 판정자가 옮겨 적은 줄이 글자 그대로의 사전 문구 안이면 맞음."""
+    assert CP.key("해당 주택건설지역(양주시) 15페이지 실종.가출") == CP.key("해당 주택건설지역(안산시) 실종·가출")
+    assert CP.key("해당 주택건설지역(양주시) 1년") != CP.key("해당 주택건설지역(양주시) 2년")
+    e = next(e for e in CP.entries() if e["key"] == "실종선고절차가진행중인사람")
+    line = "생애최초특별공급무주택세대구성원산정표" + e["text"]
+    assert CP.match(line) is None
+    assert CP.within(line, "실종선고 절차가 진행 중인 사람") == e             # 판정자는 사전 문구 부분을 적었다
+    assert CP.within(line, "실종선고 절차가 진행 중인") is None               # 너무 짧은 조각(12자 미만)은 받지 않음
+    assert CP.within(line, "생애최초 특별공급 무주택세대구성원 산정표 실종선고") is None   # 이웃 글까지 적었다 — 판정자에게

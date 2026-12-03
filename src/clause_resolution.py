@@ -466,9 +466,15 @@ def reported_of(r) -> str:
 def _program_finding(template: str, sentence: str, rows) -> str:
     """사업별 표준 문구 사전과 같은 추가 발견의 처리 — 'widen' / 'out'(세지 않음) / ''(사전 밖). 넓힌 구간 자체, 또는 기록한 판정자들이
     옮겨 적은 원래 줄이 모두 사전 문구일 때. 하나라도 넓힘 문구면 넓힘."""
+    import common_phrases as CP
     import program_phrases as PP
     hit = PP.match(template, sentence, part=True)          # 넓힌 구간 — 사전 문구의 일부여도
-    hits = [hit] if hit else [PP.match(template, reported_of(r)) if reported_of(r) else None for r in rows]
+    pool = PP.entries(template)
+
+    def one(r):
+        said = reported_of(r)
+        return (PP.match(template, said) or CP.within(sentence, said, pool)) if said else None
+    hits = [hit] if hit else [one(r) for r in rows]
     if not hits or not all(hits):
         return ""
     return "widen" if any(h["handling"] == "widen" for h in hits) else "out"
@@ -480,7 +486,7 @@ def _common_finding(sentence: str, rows) -> bool:
     if CP.match(sentence):
         return True
     said = [reported_of(r) for r in rows]
-    return bool(said) and all(t and CP.match(t) for t in said)
+    return bool(said) and all(t and (CP.match(t) or CP.within(sentence, t)) for t in said)
 
 
 def pending_rounds(store) -> List[Tuple[Dict, int, Dict]]:

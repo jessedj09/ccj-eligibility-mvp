@@ -33,7 +33,7 @@ def problems():
             out.append(f"{e['id']}: 조건일 수 있는 꼴 '{m.group(0)}'")
         nid, page = e["source"].split(" p.")
         pages = sv.pdf_pages(nid)
-        if e["key"] not in CP.norm(pages[int(page) - 1]):
+        if e["key"] not in CP.generalize(CP.norm(pages[int(page) - 1])):
             out.append(f"{e['id']}: 출처 {e['source']}에 문구가 없음")
     return out
 
