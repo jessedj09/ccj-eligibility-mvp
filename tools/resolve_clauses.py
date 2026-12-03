@@ -26,6 +26,7 @@ sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tools")]
 import analysis  # noqa: E402
 import clause_resolution as CR  # noqa: E402
 import draft  # noqa: E402
+import extra_facts as XF  # noqa: E402
 import judge_context as JC  # noqa: E402
 import source_verify as sv  # noqa: E402
 import store as S  # noqa: E402
@@ -107,10 +108,16 @@ def cmd_import(s, a):
 
 # ------------------------------------------------------------------ 문장 판정 운영 1단계(2026-11-30 사용자 결정 (4))
 GUIDELINE = ROOT / "docs" / "r3-judge-guideline.md"
-ANSWER_HELP = """답 형식(JSON): {"sha256": "...", "verdicts": [{"sentence_id": "...", "verdict": "새 조건" | "조건 아님", "reason": "지침 번호 + 이유 한 줄"}],
- "findings": [{"page": 쪽, "text": "장부가 고르지 않은 줄 원문(옮겨 적기)", "rule": "지침 번호", "reason": "이유"}], "done": true}
+ANSWER_HELP = """답 형식(JSON): {"sha256": "...", "verdicts": [{"sentence_id": "...", "verdict": "새 조건" | "조건 아님", "reason": "지침 번호 + 이유 한 줄",
+   "direction": "좁힘" | "넓힘" | "계산 바꿈", "fact": "확인 사실 id 또는 null"}],
+ "findings": [{"page": 쪽, "text": "장부가 고르지 않은 줄 원문(옮겨 적기)", "rule": "지침 번호", "reason": "이유",
+   "direction": "좁힘" | "넓힘" | "계산 바꿈", "fact": "확인 사실 id 또는 null"}], "done": true}
 - verdicts: sentences의 문장마다 하나. 빠지거나 형식이 틀린 문장은 판정 안 한 것(보류 유지).
 - findings: 공고 전체(full_text)를 훑어 sentences에 없는 줄 가운데 지침상 '새 조건'인 줄. 없으면 [].
+- direction('새 조건'만): 좁힘 = 판정 틀이 통과시킬 사람을 막음 / 넓힘 = 판정 틀이 떨어뜨릴 사람을 들임 / 계산 바꿈 = 값을 세는 방법이
+  바뀜(어느 쪽이든). 모르거나 빠지면 좁힘으로 본다. 두 판정자가 모두 '넓힘'이면 그 문장은 '지원 가능'을 막지 않는다.
+- fact('새 조건'만): 이 문장이 판정 전 추가 확인 질문(facts 목록) 하나로 대신되면 그 id. 두 판정자가 같은 id를 적으면 그 질문이 문장을
+  대신한다(보류하지 않음). 질문과 딱 맞지 않으면 null.
 - done: 대기열 문장 판정과 전체 훑기를 모두 끝냈으면 true."""
 
 
@@ -136,6 +143,7 @@ def packet(s, sha):
     return {
         "format": "r3-judge-packet/1", "sha256": sha, "title": title, "template": d.template,
         "guideline": GUIDELINE.read_text(encoding="utf-8"), "answer_format": ANSWER_HELP,
+        "facts": [{"id": f.id, "question": f.question, "help": f.help} for f in XF.FACTS],
         "basis": JC.basis(d.doc, d.notice),
         "sentences": [{"sentence_id": q.sentence_id, "page": q.page, "sentence": q.sentence, "tier": q.tier, "layers": list(q.layers),
                        "context": JC.page_context(pages, q.page, q.sentence).__dict__} for q in items],
@@ -152,6 +160,18 @@ def cmd_packet(s, a):
     print(f"{out} — 문장 {len(p['sentences'])}개, 전체 {len(p['full_text'])}쪽")
 
 
+def _direction_fact(item):
+    """답의 direction·fact → (방향 코드, 확인 사실 id). 방향이 없으면 빈칸(좁힘으로 침), 형식이 틀리면 ValueError(그 항목 거부)."""
+    raw = (item.get("direction") or "").strip()
+    direction = CR.DIRECTION_WORDS.get(raw) if raw else ""
+    if direction is None:
+        raise ValueError(f"방향 값 형식: {raw!r}(좁힘·넓힘·계산 바꿈)")
+    fact = item.get("fact") or ""
+    if fact and fact not in XF.BY_ID:
+        raise ValueError(f"모르는 확인 사실: {fact!r}")
+    return direction, fact
+
+
 def answer(s, ans, judge):
     """판정자 한 명의 답을 기록 — 문장 판정(세션), 추가 발견(원문에 붙여 줄 맞춤), 완료 표시. → 요약(이 판정자 것만)."""
     sha = ans["sha256"]
@@ -165,8 +185,13 @@ def answer(s, ans, judge):
         if sid not in pending or verdict is None:
             got["rejected"].append({"item": v, "why": "모르는 문장 id" if sid not in pending else "판정 값 형식"})
             continue
+        try:
+            direction, fact = _direction_fact(v)
+        except ValueError as e:
+            got["rejected"].append({"item": v, "why": str(e)})
+            continue
         page, text = pending[sid]
-        CR.record(s, d, sha, page, text, verdict, "session", judge, (v.get("reason") or "")[:500])
+        CR.record(s, d, sha, page, text, verdict, "session", judge, (v.get("reason") or "")[:500], direction, fact)
         seen.add(sid)
         got["verdicts"] += 1
     got["missing"] = len(set(pending) - seen)
@@ -177,7 +202,8 @@ def answer(s, ans, judge):
         for f in findings:
             try:
                 reason = " ".join(x for x in ((f.get("rule") or ""), (f.get("reason") or "")) if x)[:500]
-                CR.record_finding(s, d, sha, pages or [], int(f["page"]), f["text"], judge, reason)
+                direction, fact = _direction_fact(f)
+                CR.record_finding(s, d, sha, pages or [], int(f["page"]), f["text"], judge, reason, direction, fact)
                 got["findings"] += 1
             except (ValueError, KeyError, TypeError) as e:
                 got["rejected"].append({"item": f, "why": str(e)})

@@ -51,6 +51,8 @@ COMMON_NOTE = "판정 근거는 조건별로 표시한 공고문 원문입니다
 ONLY_SENTENCES = frozenset({"unclassified", "restriction"})
 ONLY_SENTENCES_TODO = ("이 문장 말고는 확인한 조건을 모두 충족합니다. 아래 문장이 본인에게 해당하는 제한인지 공고문 해당 쪽에서 확인하세요 — "
                        "해당하지 않으면 지원 가능입니다.")
+WIDEN_TODO = ("확인한 조건으로는 지원 불가입니다. 다만 아래 문장(신청 자격을 넓히는 규정)에 해당하면 신청할 수 있으니 공고문 해당 쪽을 "
+              "확인하세요.")
 FACT_TODO = ("확인한 조건은 모두 충족합니다. 아래 사실에 해당하지 않으면 입력란의 '추가 확인'에서 '아니오'(또는 '모두 해당 없음')로 답하고 "
              "다시 판정하세요. 해당하면 표시한 공고문 쪽에서 신청할 수 있는지 확인하세요.")
 
@@ -58,6 +60,8 @@ FACT_TODO = ("확인한 조건은 모두 충족합니다. 아래 사실에 해�
 def display_checks(n: int, kinds=()) -> Display:
     """자동 분석 공고에서 그 사용자의 결론이 확실하지 않은 곳에 따라 갈릴 때(v3 사용자 단위 확정, src/grading.py).
     확인할 곳이 규칙에 없는 문장뿐이면(엔진은 '지원 가능') 그 문장 말고는 모두 충족했다고 알린다(R-③ 보완 B, 2026-11-15)."""
+    if kinds and set(kinds) <= {"widen"}:    # 넓힘 새 조건만(12-03) — 확인한 조건으로는 지원 불가, 그 문장에 해당하면 신청 가능
+        return Display(HOLD_GROUP, "🔍", f"확인 필요 {n}건", WIDEN_TODO, kind=SOURCE)
     if kinds and set(kinds) <= {"fact"}:     # 추가 확인 사실만 남음(src/extra_facts, 2026-12-02) — 답하면 풀린다
         return Display(HOLD_GROUP, "🔍", f"확인 필요 {n}건", FACT_TODO, kind=INPUT)
     if kinds and set(kinds) <= ONLY_SENTENCES:
@@ -98,7 +102,7 @@ def display_result(verdict: str, review_reasons=None, checks: int = 0, check_kin
     if "relaxed" in check_kinds:             # 입주자격 완화 공고(같은 날 사용자 결정) — 같은 방식
         from live_notices import RELAXED_NOTE
         return Display(HOLD_GROUP, "🔍", "확인 필요 — 입주자격 완화 공고", RELAXED_NOTE, kind=SOURCE)
-    if checks:
+    if checks and not (verdict == "NEEDS_INFO" and set(check_kinds) <= {"widen"}):
         return display_checks(checks, check_kinds)
     if verdict == "NEEDS_INFO":
         return Display(HOLD_GROUP, "⚠️", "입력하면 판정",

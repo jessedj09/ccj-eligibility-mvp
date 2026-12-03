@@ -121,7 +121,9 @@ CREATE TABLE IF NOT EXISTS clause_resolutions (            -- R-③ 공고 단�
     normalize_version int NOT NULL,
     created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now()
 );
-ALTER TABLE clause_resolutions ADD COLUMN IF NOT EXISTS units_version int NOT NULL DEFAULT 4;   -- 장부 문장 자르기 판(src/ledger_units — 지금 판만 읽음)
+ALTER TABLE clause_resolutions ADD COLUMN IF NOT EXISTS units_version int NOT NULL DEFAULT 4;
+ALTER TABLE clause_resolutions ADD COLUMN IF NOT EXISTS direction text NOT NULL DEFAULT '';   -- '새 조건'의 방향(narrow/widen/compute, 12-03)
+ALTER TABLE clause_resolutions ADD COLUMN IF NOT EXISTS fact text NOT NULL DEFAULT '';        -- 연결 확인 사실(src/extra_facts id)   -- 장부 문장 자르기 판(src/ledger_units — 지금 판만 읽음)
 CREATE INDEX IF NOT EXISTS clause_resolutions_sha ON clause_resolutions (sha256);
 CREATE INDEX IF NOT EXISTS clause_resolutions_key ON clause_resolutions (template, sentence_key);
 CREATE TABLE IF NOT EXISTS judge_rounds (                  -- 문장 판정 운영 1단계: 판정자가 그 공고를 다 판정했는가(대기열 + 공고 전체 훑기)
@@ -593,14 +595,14 @@ class Store(NullStore):
         import clause_resolution as CR
         row = self._run(lambda c: c.execute(
             """INSERT INTO clause_resolutions (sha256, sentence_id, page, sentence, template, sentence_key, verdict, tier, source,
-                                               judge, reason, status, normalize_version, units_version)
-               VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING id""",
+                                               judge, reason, status, normalize_version, units_version, direction, fact)
+               VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING id""",
             (r.sha256, r.sentence_id, r.page, r.sentence, r.template, CR.sentence_key(r.sentence), r.verdict, r.tier, r.source,
-             r.judge, r.reason, r.status, r.normalize_version, r.units_version)).fetchone())
+             r.judge, r.reason, r.status, r.normalize_version, r.units_version, r.direction, r.fact)).fetchone())
         return row[0]
 
     _RES_COLS = ("id", "sha256", "sentence_id", "page", "sentence", "template", "verdict", "tier", "source", "judge", "reason",
-                 "status", "normalize_version", "units_version", "created_at")
+                 "status", "normalize_version", "units_version", "direction", "fact", "created_at")
 
     def _resolutions(self, rows):
         import clause_resolution as CR

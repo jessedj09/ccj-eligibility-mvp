@@ -64,7 +64,20 @@ LABEL = {ACTIVE: "운영 검토로 조건 아님 확인", PROVISIONAL: "운영 �
          DISPUTED: "직접 확인 필요 — 운영 검토에서 판단이 갈린 문장입니다. 공고문 이 쪽에서 직접 확인하세요"}
 VIA_NOTE = {"dictionary": " — 같은 사업의 다른 공고에서 판정한 같은 문장",
             "finding": " (규칙이 고르지 않았지만 검토자 한 명이 조건으로 본 문장)",
-            "common": " — 전국 공통 산정 규정(입력 안내 '자세히'에 반영)"}
+            "common": " — 전국 공통 산정 규정(입력 안내 '자세히'에 반영)",
+            "fact": " — 판정 전 추가 확인 질문으로 묻는 문장"}
+DIRECTIONS = ("narrow", "widen", "compute")
+DIRECTION_WORDS = {"좁힘": "narrow", "넓힘": "widen", "계산 바꿈": "compute", "계산바꿈": "compute",
+                   "narrow": "narrow", "widen": "widen", "compute": "compute"}
+
+
+def joint(new_rows) -> Tuple[str, str]:
+    """두(이상) 판정자가 모두 '새 조건'으로 본 문장의 (방향, 연결 사실) — 방향은 모두 '넓힘'일 때만 넓힘, 하나라도 좁힘·계산 바꿈·모름이면
+    좁힘(보수적). 연결 사실은 모두 같은 사실을 연결했을 때만(갈리거나 한쪽만 연결하면 없음). 사용자 결정 12-03."""
+    rows = list(new_rows)
+    direction = "widen" if rows and all(r.direction == "widen" for r in rows) else "narrow"
+    facts = {r.fact for r in rows}
+    return direction, (facts.pop() if len(facts) == 1 and "" not in facts else "")
 
 
 def sentence_key(text: str) -> str:
@@ -92,6 +105,10 @@ class Resolution:
     template: str = ""
     normalize_version: int = NORMALIZE_VERSION
     units_version: int = UNITS_VERSION
+    # 사용자 결정 12-03(방향 반영): '새 조건'의 방향(narrow 좁힘 / widen 넓힘 / compute 계산 바꿈, 빈칸 = 모름 → 좁힘으로 침)과
+    # 연결 확인 사실(src/extra_facts id — 그 질문이 이 문장을 대신함, 빈칸 = 없음)
+    direction: str = ""
+    fact: str = ""
     id: Optional[int] = None
     created_at: Optional[str] = None
 
@@ -145,13 +162,22 @@ def due(rows: Iterable["Resolution"], now: Optional[datetime] = None) -> List["R
     return sorted(out, key=lambda r: r.created_at or "")
 
 
-def make(d, sha256: str, page: int, sentence: str, verdict: str, source: str, judge: str, reason: str = "") -> Resolution:
-    """초안의 미분류 문장 하나에 대한 새 판정 기록(상태는 initial_status)."""
+def make(d, sha256: str, page: int, sentence: str, verdict: str, source: str, judge: str, reason: str = "",
+         direction: str = "", fact: str = "") -> Resolution:
+    """초안의 미분류 문장 하나에 대한 새 판정 기록(상태는 initial_status). direction·fact는 '새 조건'일 때만 남긴다."""
     if verdict not in (NOT_CONDITION, NEW_CONDITION):
         raise ValueError(f"판정은 not_condition / new_condition: {verdict}")
+    if direction and direction not in DIRECTIONS:
+        raise ValueError(f"방향은 {DIRECTIONS} 중 하나: {direction}")
+    if fact:
+        import extra_facts
+        if fact not in extra_facts.BY_ID:
+            raise ValueError(f"알 수 없는 확인 사실: {fact}")
+    if verdict != NEW_CONDITION:
+        direction, fact = "", ""
     t = tier(getattr(d, "doc", None), page, sentence)
     return Resolution(sha256, sentence_id(sha256, page, sentence), page, sentence, verdict, t, source, judge, reason,
-                      initial_status(source, verdict, t), getattr(d, "template", "") or "")
+                      initial_status(source, verdict, t), getattr(d, "template", "") or "", direction=direction, fact=fact)
 
 
 @dataclass(frozen=True)
@@ -200,7 +226,7 @@ def apply(d, sha256: str, rows: Iterable[Resolution], now: Optional[datetime] = 
         if (r.verdict == NOT_CONDITION and r.status == ACTIVE and r.sha256 != sha256 and template and r.template == template
                 and not DEICTIC.search(r.sentence)):
             by_key[sentence_key(r.sentence)] = r
-    keep, resolved = [], []
+    keep, resolved, widening, linked = [], [], [], {}
     pending = list(getattr(d, "unclassified", None) or [])
     pending_ids = {sentence_id(sha256, p, t) for p, t in pending}
     for page, text in pending:
@@ -219,7 +245,7 @@ def apply(d, sha256: str, rows: Iterable[Resolution], now: Optional[datetime] = 
             elif verdicts == {NOT_CONDITION}:
                 resolved.append(Resolved(page, text, ACTIVE, "dual"))
             elif verdicts == {NEW_CONDITION}:
-                keep.append((page, text))
+                _place(page, text, v.values(), keep, widening, linked, resolved)
             else:
                 resolved.append(Resolved(page, text, DISPUTED, "dual"))
         elif sid in blocked_ids or key in blocked_keys:
@@ -241,19 +267,37 @@ def apply(d, sha256: str, rows: Iterable[Resolution], now: Optional[datetime] = 
             if sid in human_new or sentence_key(r.sentence) in human_new_keys:
                 keep.append((r.page, r.sentence))                       # 사람·정식 등록의 '새 조건'
             elif len(new) == len(v) == len(done):
-                keep.append((r.page, r.sentence))                       # 두 판정자 모두 찾음 — 그 줄이 걸린 계층 보류(grading.layer_clauses)
+                _place(r.page, r.sentence, new, keep, widening, linked, resolved)   # 두 판정자 모두 찾음 — 방향·연결 사실대로
             else:
                 resolved.append(Resolved(r.page, r.sentence, DISPUTED, "finding"))  # 한 명만 찾음·'새 조건'과 '조건 아님'으로 갈림(검토 2)
-    if not resolved and len(keep) == len(pending):
+    if not resolved and not widening and not linked and len(keep) == len(pending):
         return d
-    return replace(d, unclassified=keep, resolved=list(getattr(d, "resolved", []) or []) + resolved)
+    facts = dict(getattr(d, "facts", None) or {})
+    for f, page in linked.items():
+        facts.setdefault(f, page)                     # 원문 정규식이 못 건 질문은 판정자가 연결한 문장의 쪽으로 건다(J F2)
+    return replace(d, unclassified=keep, resolved=list(getattr(d, "resolved", []) or []) + resolved,
+                   widening=list(getattr(d, "widening", []) or []) + widening, facts=facts)
 
 
-def record(store, d, sha256: str, page: int, sentence: str, verdict: str, source: str, judge: str, reason: str = ""):
+def _place(page: int, text: str, new_rows, keep, widening, linked, resolved):
+    """두 판정자가 모두 '새 조건'으로 본 문장 — 연결 사실이 같으면 그 질문이 대신(보류하지 않음), 모두 넓힘이면 '지원 가능'은 막지 않고
+    지원 불가·정보 부족에만 확인 필요(widening), 그 밖(좁힘·계산 바꿈·모름·갈림)은 지금처럼 보류(사용자 결정 12-03)."""
+    direction, fact = joint(new_rows)
+    if fact:
+        linked.setdefault(fact, page)
+        resolved.append(Resolved(page, text, ACTIVE, "fact"))
+    elif direction == "widen":
+        widening.append((page, text))
+    else:
+        keep.append((page, text))
+
+
+def record(store, d, sha256: str, page: int, sentence: str, verdict: str, source: str, judge: str, reason: str = "",
+           direction: str = "", fact: str = ""):
     """판정 하나를 기록한다. 같은 문장에 다른 판정자의 잠정 기록(또는 시험 전 세션의 필수 문장 초안)이 있으면 교차 확인 —
     '조건 아님'이면 둘 다 확정, '새 조건'이면 그 기록을 취소한다(새 조건 기록이 남아 보류 유지). → 새 기록.
     시험 전 출처(LLM·위치 자동)의 초안은 교차 확인 대상이 아니고, 그 출처의 판정으로 교차 확인하지도 않는다."""
-    r = make(d, sha256, page, sentence, verdict, source, judge, reason)
+    r = make(d, sha256, page, sentence, verdict, source, judge, reason, direction, fact)
     if GATED.get(source) is not False:
         for old in store.resolutions_for(sha256, r.template):
             pending = old.status == PROVISIONAL or (old.status == PROPOSED and old.source == "session")
@@ -307,7 +351,8 @@ def _overlap(a: Tuple[int, int], b: Tuple[int, int]) -> bool:
     return a[0] < b[1] and b[0] < a[1]
 
 
-def record_finding(store, d, sha256: str, pages: Sequence[str], page: int, reported: str, judge: str, reason: str = ""):
+def record_finding(store, d, sha256: str, pages: Sequence[str], page: int, reported: str, judge: str, reason: str = "",
+                   direction: str = "", fact: str = ""):
     """공고 전체 훑기의 추가 발견 하나 — 세션 '새 조건' 기록(들). 원문에서 못 찾으면 ValueError."""
     if not 1 <= page <= len(pages or []):
         raise ValueError(f"쪽 번호가 PDF 범위 밖입니다: p.{page}")
@@ -328,7 +373,7 @@ def record_finding(store, d, sha256: str, pages: Sequence[str], page: int, repor
         targets = {"": text[span[0]:span[1]]}
     # 판정자가 옮겨 적은 원래 줄을 사유 끝에 남긴다 — 넓힌 구간에 이웃 문장이 붙어도 공통 문구 사전이 원래 줄로 판단하게(피드백 세션 12-03)
     note = f"{reason} {REPORTED}{reported}".strip()
-    return [record(store, d, sha256, page, u, NEW_CONDITION, "session", judge, note) for u in targets.values()]
+    return [record(store, d, sha256, page, u, NEW_CONDITION, "session", judge, note, direction, fact) for u in targets.values()]
 
 
 REPORTED = "[보고] "

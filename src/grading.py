@@ -128,6 +128,22 @@ def checks_for(d, layer: str, held_ids) -> List[Check]:
     return out
 
 
+def widening_for(d, layer: str) -> List[Tuple[int, str]]:
+    """그 계층에 걸리는 '넓힘' 새 조건(두 판정자 모두 넓힘, clause_resolution.apply) — layer_clauses와 같은 쪽 범위 규칙."""
+    ranges = layer_pages(d.doc) if d.doc else {}
+    out = []
+    for page, text in getattr(d, "widening", None) or []:
+        inside = [lay for lay, (a, b) in ranges.items() if a <= page <= b]
+        if layer in inside or not inside:
+            out.append((page, text))
+    return out
+
+
+def widening_checks(d, layer: str) -> List[Check]:
+    return [Check("widen", p, f"p.{p} \"{t[:60]}{'…' if len(t) > 60 else ''}\" — 이 문장에 해당하면 신청할 수 있을 수 있습니다")
+            for p, t in widening_for(d, layer)]
+
+
 def judge(d, profile, layer: str):
     """→ (엔진 결과 — 판정만 바꾼 복사본, 원문에서 확인할 곳). 결론이 갈리지 않는 사용자는 확인할 곳 없이 확정."""
     if d.notice is None:
@@ -144,10 +160,16 @@ def judge(d, profile, layer: str):
         m = re.search(r"p\.(\d+)", d.relaxed)
         return dataclasses.replace(r, verdict="MANUAL_REVIEW"), [Check("relaxed", int(m.group(1)) if m else None, d.relaxed)]
     g = grades(d)[layer]
+    # 넓힘 새 조건(사용자 결정 12-03): '지원 가능'을 틀리게 만들 수 없으니 막지 않고, 지원 불가·정보 부족에만 확인할 곳으로 더한다
+    widen = widening_checks(d, layer)
+    if widen and r.verdict == "INELIGIBLE" and not (g.held and set(r.failed) <= set(g.held)):
+        return dataclasses.replace(r, verdict="MANUAL_REVIEW"), widen
+    if widen and r.verdict == "NEEDS_INFO":
+        return r, widen                     # 정보 부족은 그대로(입력하면 판정) — 확인할 곳만 덧붙임
     if r.verdict == "ELIGIBLE" and (g.held or g.clauses):
         checks = checks_for(d, layer, g.held)
     elif r.verdict == "INELIGIBLE" and g.held and set(r.failed) <= set(g.held):
-        checks = [_held_check(d, layer, cid) for cid in sorted(set(r.failed))]
+        checks = [_held_check(d, layer, cid) for cid in sorted(set(r.failed))] + widen
     else:
         return r, []
     return dataclasses.replace(r, verdict="MANUAL_REVIEW"), checks

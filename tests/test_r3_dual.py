@@ -324,3 +324,93 @@ def test_db_judge_rounds_round_trip():
     finally:
         s._run(lambda c: c.execute(f'DROP SCHEMA "{schema}" CASCADE'))
         s.close()
+
+
+# ------------------------------------------------------------------ 방향·연결 사실(사용자 결정 12-03 '방향 반영')
+def _vote_dir(s, d, sent, judge, direction="", fact=""):
+    return CR.record(s, d, SHA, *sent, CR.NEW_CONDITION, "session", judge, "", direction, fact)
+
+
+def _both(d, a_kw, b_kw):
+    s = DualStore()
+    _vote_dir(s, d, IN_AREA, A, **a_kw)
+    _vote_dir(s, d, IN_AREA, B, **b_kw)
+    for j in (A, B):
+        _vote(s, d, OUTSIDE, CR.NOT_CONDITION, j)
+        s.mark_judged(SHA, j)
+    return _apply(s, d)
+
+
+def test_joint_direction_is_conservative_and_fact_needs_agreement():
+    R = lambda direction="", fact="": CR.Resolution(SHA, "x", 1, "s", CR.NEW_CONDITION, CR.REQUIRED, "session", "j",  # noqa: E731
+                                                    direction=direction, fact=fact)
+    assert CR.joint([R("widen"), R("widen")]) == ("widen", "")
+    assert CR.joint([R("widen"), R("compute")]) == ("narrow", "")
+    assert CR.joint([R("widen"), R("")]) == ("narrow", "")                      # 모름은 좁힘
+    assert CR.joint([R(fact="past_happy_housing"), R(fact="past_happy_housing")]) == ("narrow", "past_happy_housing")
+    assert CR.joint([R(fact="past_happy_housing"), R()])[1] == ""                # 한쪽만 연결 — 없음
+    with pytest.raises(ValueError):
+        CR.make(None, SHA, 3, "문장", CR.NEW_CONDITION, "session", A, direction="sideways")
+
+
+def test_both_widen_does_not_block_eligible_but_flags_ineligible(d):
+    d2 = _both(d, {"direction": "widen"}, {"direction": "widen"})
+    assert d2.unclassified == [] and d2.widening == [IN_AREA]
+    r, checks = grading.judge(d2, youth(), "청년")
+    assert (r.verdict, checks) == ("ELIGIBLE", [])                                # 넓힘은 '지원 가능'을 막지 않는다
+    r, checks = grading.judge(d2, dataclasses.replace(youth(), home_ownership="주택보유"), "청년")
+    assert r.verdict == "MANUAL_REVIEW" and [c.kind for c in checks] == ["widen"] and checks[0].page == 3
+    from display_status import display_result
+    shown = display_result(r.verdict, r.review_reasons, len(checks), {c.kind for c in checks}, r.unknown)
+    assert shown.group == "보류" and "확인 필요" in shown.title and "넓히는" in shown.todo
+    # 정보 부족은 그대로(입력하면 판정) — 확인할 곳만 덧붙임
+    r, checks = grading.judge(d2, dataclasses.replace(youth(), monthly_income=None), "청년")
+    if r.verdict == "NEEDS_INFO":
+        assert [c.kind for c in checks] == ["widen"]
+        assert display_result(r.verdict, r.review_reasons, 1, {"widen"}, r.unknown).kind == "input"
+
+
+def test_split_direction_keeps_the_hold(d):
+    d2 = _both(d, {"direction": "widen"}, {"direction": "narrow"})
+    assert d2.unclassified == [IN_AREA] and not d2.widening
+    r, _ = grading.judge(d2, youth(), "청년")
+    assert r.verdict == "MANUAL_REVIEW"
+
+
+def test_same_linked_fact_replaces_the_sentence_with_the_question(d):
+    d2 = _both(d, {"fact": "past_happy_housing"}, {"fact": "past_happy_housing"})
+    assert d2.unclassified == [] and d2.facts.get("past_happy_housing") == 3
+    fact = [x for x in d2.resolved if x.via == "fact"]
+    assert [x.page for x in fact] == [3] and "추가 확인 질문" in fact[0].label
+    r, checks = grading.judge(d2, youth(), "청년")
+    assert (r.verdict, checks) == ("ELIGIBLE", [])                                # 질문(extra_facts.apply)이 대신 — 답 없음이면 그쪽이 낮춘다
+    d3 = _both(d, {"fact": "past_happy_housing"}, {"fact": "account_converting"})
+    assert d3.unclassified == [IN_AREA]                                           # 연결이 갈림 — 없음, 보류
+
+
+def test_answer_takes_direction_and_fact_and_rejects_bad_values(d):
+    import resolve_clauses as RC
+    s = ToolStore(d)
+    sid = CR.sentence_id(SHA, *IN_AREA)
+    ans = {"sha256": SHA, "verdicts": [
+        {"sentence_id": sid, "verdict": "새 조건", "direction": "넓힘", "fact": None},
+        {"sentence_id": CR.sentence_id(SHA, *OUTSIDE), "verdict": "새 조건", "direction": "옆으로"},
+        {"sentence_id": CR.sentence_id(SHA, *OUTSIDE), "verdict": "새 조건", "fact": "없는_사실"}], "findings": []}
+    got = RC.answer(s, ans, A)
+    assert got["verdicts"] == 1 and len(got["rejected"]) == 2
+    r = next(r for r in s.rows if r.sentence_id == sid)
+    assert (r.direction, r.fact) == ("widen", "")
+    packet_facts = [f.id for f in __import__("extra_facts").FACTS]
+    assert "past_happy_housing" in packet_facts and "fact" in RC.ANSWER_HELP
+
+
+def test_full_scan_finding_both_widen_goes_to_widening(d, pages, monkeypatch):
+    monkeypatch.setattr(CR, "FULL_SCAN", True)
+    s = DualStore()
+    for j in (A, B):
+        for sent in (IN_AREA, OUTSIDE):
+            _vote(s, d, sent, CR.NOT_CONDITION, j)
+        CR.record_finding(s, d, SHA, pages, 3, LINE1, j, "", "widen")
+        s.mark_judged(SHA, j)
+    d2 = _apply(s, d)
+    assert d2.unclassified == [] and [p for p, _ in d2.widening] == [3]

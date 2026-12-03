@@ -103,7 +103,8 @@ def test_resolution_releases_hold_for_every_user_and_is_shown(d):
     assert any("교차 확인 중" in x["label"] for x in shown)
     # 개인정보 없음(기준 5): 기록 필드는 공고 문장·판정자·사유뿐
     assert set(dataclasses.asdict(rows[0])) == {"sha256", "sentence_id", "page", "sentence", "verdict", "tier", "source", "judge",
-                                                "reason", "status", "template", "normalize_version", "units_version", "id", "created_at"}
+                                                "reason", "status", "template", "normalize_version", "units_version", "direction", "fact",
+                                                "id", "created_at"}
 
 
 def test_new_condition_and_proposed_keep_the_hold(d):
@@ -228,6 +229,10 @@ def test_db_resolutions_round_trip(d):
         assert c.units_version == CR.UNITS_VERSION and any(r.id == c.id for r in s.resolutions_for(SHA))
         s._run(lambda cur: cur.execute("UPDATE clause_resolutions SET units_version = %s WHERE id = %s", (CR.UNITS_VERSION - 1, c.id)))
         assert not any(r.id == c.id for r in s.resolutions_for(SHA)) and any(r.id == c.id for r in s.list_resolutions())
+        # 방향·연결 사실(12-03) — 저장·읽기
+        w = CR.record(s, d, SHA, *IN_AREA, CR.NEW_CONDITION, "session", "세션D", "", "widen", "past_happy_housing")
+        got = next(r for r in s.resolutions_for(SHA) if r.id == w.id)
+        assert (got.direction, got.fact) == ("widen", "past_happy_housing")
     finally:
         s._run(lambda c: c.execute(f'DROP SCHEMA "{schema}" CASCADE'))
         s.close()
