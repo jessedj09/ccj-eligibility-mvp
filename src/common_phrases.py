@@ -39,8 +39,19 @@ def norm(text: str) -> str:
     return sv.normalize(text or "").translate(DOTS)
 
 
+# 공고마다 달라지지만 조건이 아닌 표기만 일반화한다(2026-12-03 — 등록 공고 N49·N50의 같은 문장 차이에서 고름, 시험 공고는 보지 않음):
+# 쪽 번호 참조('15페이지'), 낱말 사이 구분 기호('·'·'.'·','), '(주택건설)지역(○○시)' 괄호 속 지명. 숫자 값·그 밖의 지명은 그대로(조건일 수 있음).
+PAGE_REF = re.compile(r"\d+페이지")
+SEP = re.compile(r"(?<=[가-힣])[.,ㆍ·](?=[가-힣])")
+PLACE = re.compile(r"((?:주택건설)?지역)\([가-힣]{1,10}(?:특별시|광역시|특별자치시|특별자치도|시|군|구|도)\)")
+
+
+def generalize(normed: str) -> str:
+    return PLACE.sub(r"\1(◇)", SEP.sub("·", PAGE_REF.sub("", normed)))
+
+
 def key(text: str) -> str:
-    return LEAD.sub("", norm(text))
+    return generalize(LEAD.sub("", norm(text))).lstrip(".,·")      # 맨 앞 구분 기호(앞 낱말과 붙으면 '·'가 되는 '.건설…')도 뗀다
 
 
 @lru_cache(maxsize=1)
@@ -83,3 +94,13 @@ def match(text: str) -> Optional[Dict]:
     if not used or len(left) > LEFTOVER or NEG.search(left) or QUAL.search(left):
         return None                    # 남은 글자에 부정어·한정어('만해당'·'제외')가 있으면 사전 문구가 아니다
     return used[0]
+
+
+def within(line: str, reported: str, pool=None) -> Optional[Dict]:
+    """넓힌 구간(line)에 사전 문구가 글자 그대로 들어 있고, 판정자가 옮겨 적은 줄(reported)이 그 문구 안에 있으면 그 항목 —
+    구간에 표 글·이웃 문장이 붙어도 판정자가 본 것이 표준 문구라는 뜻(피드백 세션 12-03 K 후속 ③). 바뀐 곳이 이웃 쪽에 있으면
+    판정자가 그 부분을 적었을 것이라 문구 안에 들지 않는다."""
+    k, r = key(line), key(reported)
+    if len(r) < MIN_LEN:
+        return None
+    return next((e for e in (pool if pool is not None else entries()) if e["key"] and e["key"] in k and r in e["key"]), None)

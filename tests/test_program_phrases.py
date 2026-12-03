@@ -32,7 +32,7 @@ def test_dictionary_shape_and_sources():
         assert not [e for e in es if labels.get(e["fp"], {}).get("handling") == "narrow"]       # 좁힘은 사전 밖(판정 틀 후보)
         for e in es[:40]:
             nid, page = e["source"].split(" p.")
-            assert CP.key(e["text"]) in CP.norm(sv.pdf_pages(nid)[int(page) - 1]), e["fp"]
+            assert CP.key(e["text"]) in CP.generalize(CP.norm(sv.pdf_pages(nid)[int(page) - 1])), e["fp"]
     assert any(e["handling"] == "widen" for t in PROGRAMS for e in doc["programs"][t])
 
 
