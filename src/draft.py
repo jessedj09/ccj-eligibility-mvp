@@ -101,6 +101,7 @@ class Draft:
     relaxed: str = ""                                        # 입주자격 완화 공고의 사유(쪽·문구) — 확인 필요(2026-11-15, grading.judge)
     facts: Dict[str, int] = field(default_factory=dict)       # 추가 확인 사실(src/extra_facts) → 원문 쪽 — 그 사실을 묻는 공고(2026-12-02)
     resolved: List = field(default_factory=list)             # R-③ 해소로 미분류에서 뺀 문장(clause_resolution.Resolved) — 스냅샷에 넣지 않음(읽을 때 반영)
+    fact_lines: List[tuple] = field(default_factory=list)    # 두 판정자가 같은 추가 확인 사실에 연결한 미분류 문장 (쪽, 문장, 사실) — 그 질문이 걸리는 계층에서만 미분류에서 뺀다(12-03)
     widening: List[tuple] = field(default_factory=list)      # 두 판정자가 '넓힘'으로 본 새 조건 (쪽, 문장) — '지원 가능'은 막지 않고 지원 불가·정보 부족에만 확인 필요(12-03, 읽을 때 반영)
 
 
