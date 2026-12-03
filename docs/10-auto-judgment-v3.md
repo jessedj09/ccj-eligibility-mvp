@@ -592,7 +592,8 @@ N20·N26 순위 정의 문장(신생아 가구 1순위·자치구 거주 1·2순
   PDF를 보관하지 않은 업로드 공고는 다시 올릴 때까지) 흥신소 확정 카드가 '예비'로 돌아가던 것 — 지금 판 분석이 없으면 그 공고의 가장 최근
   ok 분석(이전 판, `store.latest_analysis_any`)을 임시로 쓴다(api `_stale_analysis`, 프로세스에는 5분만 — 다시 분석되면 곧바로 새 판).
   판정 근거 `basis.analysis_version`에 실제로 쓴 판. 흥신소 잇기 대상도 판과 상관없이 분석된 공고. 판 변경이 안전 관련 수정이면
-  `analysis.NO_STALE_BEFORE`에 배포 시각을 적어 그 이전 분석은 잇지 않음(지금처럼 예비). 끄기 `analysis.STALE_OK = False`.
+  `analysis.NO_STALE_BEFORE`에 배포 시각을 적어 그 이전 분석은 잇지 않음(지금처럼 예비) — 처음 값 2026-12-02 08:15(장부 수정판 3309d48
+  배포 + 1시간, 사용자 12-03). 끄기 `analysis.STALE_OK = False`.
 - **방향·연결 사실(2026-12-03 사용자 결정 '방향 반영 + 사업별 사전' ①)**: 판정 답의 '새 조건'마다 `direction`(좁힘/넓힘/계산 바꿈 →
   narrow/widen/compute, 빠지면 좁힘)과 `fact`(판정 전 추가 확인 사실 id) — 기록 표 `clause_resolutions.direction·fact`(배포 때 열 추가),
   요청 묶음에 `facts` 목록. 두 판정자가 모두 '새 조건'일 때(미분류 문장·전체 훑기 추가 발견 같음, `clause_resolution.joint`):

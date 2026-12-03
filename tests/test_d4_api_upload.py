@@ -264,7 +264,7 @@ def test_previous_engine_analysis_is_used_until_reanalyzed(n12, unregistered, mo
     monkeypatch.setenv(api.PUBLIC_ENV, "1")
     sha = _post(n12).json()["sha256"]
     snap = draft.to_snapshot(api._drafts[sha], sha)
-    made = datetime(2026, 12, 1, 12, 0, tzinfo=timezone.utc)
+    made = datetime(2026, 12, 2, 12, 0, tzinfo=timezone.utc)        # 장부 수정판 배포(NO_STALE_BEFORE 기본값) 뒤
     api._drafts.clear()
     api._stale.clear()
 
@@ -287,8 +287,13 @@ def test_previous_engine_analysis_is_used_until_reanalyzed(n12, unregistered, mo
     assert api._drafts.get(sha) is None                           # 프로세스 기억에는 넣지 않음 — 다시 분석되면 바로 새 판
     # 안전 관련 판 변경: 그 이전에 만든 분석은 잇지 않음
     api._stale.clear()
-    monkeypatch.setattr(analysis, "NO_STALE_BEFORE", "2026-12-02T00:00:00+09:00")
+    monkeypatch.setattr(analysis, "NO_STALE_BEFORE", "2026-12-03T00:00:00+09:00")
     assert client.post("/evaluate", json=body).status_code == 404
+    monkeypatch.undo()
+    assert not analysis.stale_usable(datetime(2026, 12, 1, 12, 0, tzinfo=timezone.utc))   # 기본값: 장부 수정판 전 분석은 잇지 않음
+    assert analysis.stale_usable(made)
+    monkeypatch.setenv(api.PUBLIC_ENV, "1")
+    monkeypatch.setattr(api, "get_store", lambda: Old())
     api._stale.clear()
     monkeypatch.setattr(analysis, "NO_STALE_BEFORE", None)
     monkeypatch.setattr(analysis, "STALE_OK", False)

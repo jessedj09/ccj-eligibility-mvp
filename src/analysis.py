@@ -46,7 +46,8 @@ def analysis_version() -> str:
 # (basis.analysis_version)에는 실제로 쓴 판이 남는다. 판 변경이 안전과 관련된 수정이면(예: 놓치던 조건을 새로 잡음) NO_STALE_BEFORE에
 # 그 배포 시각을 적어, 그보다 먼저 만든 분석은 잇지 않게 한다(지금처럼 예비로 돌아감).
 STALE_OK = True
-NO_STALE_BEFORE: Optional[str] = None      # ISO 시각(한국 시간 '2026-12-03T00:00:00+09:00' 꼴) — 이보다 먼저 만든 분석은 잇지 않음
+# 2026-12-02 장부 수정판(3309d48 — 놓치던 새 조건을 더 잡음, 안전 관련) master 07:15 + 배포 여유 1시간 — 그 이전 분석은 잇지 않음(사용자 12-03)
+NO_STALE_BEFORE: Optional[str] = "2026-12-02T08:15:00+09:00"   # ISO 시각 — 이보다 먼저 만든 분석은 잇지 않음(None = 모두 이음)
 
 
 def stale_usable(created_at) -> bool:
