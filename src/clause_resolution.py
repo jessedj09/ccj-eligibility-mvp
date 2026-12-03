@@ -65,7 +65,8 @@ LABEL = {ACTIVE: "운영 검토로 조건 아님 확인", PROVISIONAL: "운영 �
 VIA_NOTE = {"dictionary": " — 같은 사업의 다른 공고에서 판정한 같은 문장",
             "finding": " (규칙이 고르지 않았지만 검토자 한 명이 조건으로 본 문장)",
             "common": " — 전국 공통 산정 규정(입력 안내 '자세히'에 반영)",
-            "fact": " — 판정 전 추가 확인 질문으로 묻는 문장"}
+            "fact": " — 판정 전 추가 확인 질문으로 묻는 문장",
+            "program": " — 이 사업 공고에 되풀이되는 표준 문구(판정 틀·입력 안내가 다룸)"}
 DIRECTIONS = ("narrow", "widen", "compute")
 DIRECTION_WORDS = {"좁힘": "narrow", "넓힘": "widen", "계산 바꿈": "compute", "계산바꿈": "compute",
                    "narrow": "narrow", "widen": "widen", "compute": "compute"}
@@ -206,8 +207,9 @@ def apply(d, sha256: str, rows: Iterable[Resolution], now: Optional[datetime] = 
     만료된 잠정 기록은 반영하지 않는다. done = 이 공고를 '판정 완료'한 판정자(store.judged_by) — 세션 판정자 둘 이상이 완료했으면
     두 판정자 규칙(DUAL_JUDGES)으로 계산하고, 갈린 문장은 미분류에서 빼되 d.resolved에 '직접 확인 필요'(DISPUTED)로 남긴다."""
     import common_phrases as CP
+    import program_phrases as PP
     rows = list(rows)
-    if not rows and not CP.ENABLED:
+    if not rows and not CP.ENABLED and not PP.ENABLED:
         return d
     done = frozenset(done)
     votes = _votes(rows, sha256, done) if len(done) >= DUAL_JUDGES else {}
@@ -238,6 +240,11 @@ def apply(d, sha256: str, rows: Iterable[Resolution], now: Optional[datetime] = 
             resolved.append(Resolved(page, text, human_not[sid].status, "direct"))
         elif CP.ENABLED and CP.match(text):                             # 전국 공통 문구 사전(B-4) — 판정자 목록에서 자동 제외
             resolved.append(Resolved(page, text, ACTIVE, "common"))
+        elif PP.ENABLED and PP.match(template, text):                   # 사업별 표준 문구 사전(12-03 ②) — 처리 표시대로
+            if PP.match(template, text)["handling"] == "widen":
+                widening.append((page, text))
+            else:
+                resolved.append(Resolved(page, text, ACTIVE, "program"))
         elif v:                                                         # 두 판정자 규칙(완료한 판정자의 판정이 하나라도 있음)
             verdicts = {r.verdict for r in v.values()}
             if len(v) < len(done):
@@ -264,6 +271,11 @@ def apply(d, sha256: str, rows: Iterable[Resolution], now: Optional[datetime] = 
             r = new[0]
             if CP.ENABLED and _common_finding(r.sentence, new) and not (sid in human_new or sentence_key(r.sentence) in human_new_keys):
                 continue                                                # 전국 공통 문구 사전과 거의 같은 줄 — 세지 않음(B-4)
+            program = PP.ENABLED and _program_finding(template, r.sentence, new)
+            if program and not (sid in human_new or sentence_key(r.sentence) in human_new_keys):
+                if program == "widen":
+                    widening.append((r.page, r.sentence))               # 사업별 표준 문구 — 넓힘 전용
+                continue                                                # 사업별 표준 문구 — 판정 틀·입력 안내가 다룸(세지 않음)
             if sid in human_new or sentence_key(r.sentence) in human_new_keys:
                 keep.append((r.page, r.sentence))                       # 사람·정식 등록의 '새 조건'
             elif len(new) == len(v) == len(done):
@@ -386,6 +398,17 @@ REPORTED = "[보고] "
 def reported_of(r) -> str:
     """추가 발견 기록에서 판정자가 옮겨 적은 원래 줄(없으면 빈 글)."""
     return (r.reason or "").split(REPORTED, 1)[1] if REPORTED in (r.reason or "") else ""
+
+
+def _program_finding(template: str, sentence: str, rows) -> str:
+    """사업별 표준 문구 사전과 같은 추가 발견의 처리 — 'widen' / 'out'(세지 않음) / ''(사전 밖). 넓힌 구간 자체, 또는 기록한 판정자들이
+    옮겨 적은 원래 줄이 모두 사전 문구일 때. 하나라도 넓힘 문구면 넓힘."""
+    import program_phrases as PP
+    hit = PP.match(template, sentence, part=True)          # 넓힌 구간 — 사전 문구의 일부여도
+    hits = [hit] if hit else [PP.match(template, reported_of(r)) if reported_of(r) else None for r in rows]
+    if not hits or not all(hits):
+        return ""
+    return "widen" if any(h["handling"] == "widen" for h in hits) else "out"
 
 
 def _common_finding(sentence: str, rows) -> bool:
