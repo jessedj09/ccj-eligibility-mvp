@@ -163,9 +163,38 @@ def _analysis_for(sha: str):
     import draft
     snap = get_store().latest_analysis(sha, analysis.analysis_version())
     if snap is None:
-        return None
+        return _stale_analysis(sha)
     d = draft.from_snapshot(snap)
     _remember(sha, d)
+    _used_version.pop(sha, None)
+    return d
+
+
+STALE_TTL = 300              # 이전 판 분석을 프로세스에 두는 시간(초) — 다시 분석되면 이 안에 새 판으로 바뀐다
+_stale: Dict[str, Any] = {}
+_used_version: Dict[str, str] = {}   # 이전 판 분석으로 판정한 공고 → 그 판(판정 근거 basis에 남김)
+
+
+def _stale_analysis(sha: str):
+    """직전 판 분석으로 잇기(analysis.STALE_OK, 2026-12-03 사용자 결정) — 지금 판 분석이 아직 없으면 가장 최근 분석을 임시로 쓴다.
+    프로세스 기억(_drafts)에는 넣지 않는다(다시 분석되면 바로 새 판을 쓰게) — 짧게(STALE_TTL)만 둔다."""
+    import analysis
+    import draft
+    if not analysis.STALE_OK:
+        return None
+    now = time.monotonic()
+    hit = _stale.get(sha)
+    if hit is not None and now - hit[0] < STALE_TTL:
+        return hit[1]
+    got = get_store().latest_analysis_any(sha)
+    d = None
+    if got is not None and analysis.stale_usable(got[2]):
+        try:
+            d = draft.from_snapshot(got[0])
+            _used_version[sha] = got[1]
+        except (KeyError, TypeError, ValueError):    # 예전 스냅샷 형식이 맞지 않으면 잇지 않는다(예비 판정으로)
+            d = None
+    _stale[sha] = (now, d)
     return d
 
 
@@ -421,7 +450,8 @@ def _basis(req: "EvaluateRequest", notice, d) -> Dict[str, Any]:
                    source_sha256=notice.meta.get("source", {}).get("sha256"))
     else:
         import analysis
-        out.update(by="analysis", sha256=req.sha256, program=d.program, analysis_version=analysis.analysis_version())
+        out.update(by="analysis", sha256=req.sha256, program=d.program,
+                   analysis_version=_used_version.get(req.sha256) or analysis.analysis_version())
     return out
 
 
@@ -609,7 +639,8 @@ def _live_rows():
             r["last_seen"] = datetime.fromisoformat(r["last_seen"]) if r.get("last_seen") else None
         rows, ok = find.relink(rows), True
     import analysis
-    analyzed = store.analyzed_notices(version=analysis.analysis_version()) if ok else []   # 지금 판의 분석만(_draft_for와 같은 기준)
+    # 지금 판의 분석만(_draft_for와 같은 기준) — 직전 판 분석으로 잇기가 켜져 있으면 판과 상관없이 분석된 공고(_stale_analysis가 고른다)
+    analyzed = store.analyzed_notices(version=None if analysis.STALE_OK else analysis.analysis_version()) if ok else []
     stopped = store.preview_stopped() if ok else frozenset()      # 예비 판정 감시가 '어려움'을 멈춘 판정 틀
     import live_notices as LN
     # 업로드 분석을 '같은 날 같은 사업 공고가 하나뿐'으로 잇는 규칙(find.match_analyzed 3)의 비교 대상 — 마감된 공고까지 센다

@@ -146,6 +146,9 @@ def test_db_analysis_round_trip(db, n12_bytes):
     snap = db.latest_analysis(sha, analysis.analysis_version())
     assert snap and snap["sha256"] == sha and draft.from_snapshot(snap).doc == d.doc
     assert db.latest_analysis(sha, "다른 판") is None
+    got = db.latest_analysis_any(sha)                                     # 직전 판 분석으로 잇기 — 판과 상관없이 가장 최근 ok 분석
+    assert got and got[0]["sha256"] == sha and got[1] == analysis.analysis_version() and got[2] is not None
+    assert db.latest_analysis_any("0" * 64) is None
     assert db.migrate()                                                  # 두 번 불러도 그대로
 
 

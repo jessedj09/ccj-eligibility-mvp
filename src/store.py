@@ -173,6 +173,7 @@ class NullStore:
     def save_notice(self, sha, **meta): return False
     def save_analysis(self, sha, version, snapshot, grade=None, by="engine"): return None
     def latest_analysis(self, sha, version): return None
+    def latest_analysis_any(self, sha): return None
     def enqueue(self, sha, kind, priority=0): return False
     def claim(self, kind): return None
     def finish(self, job_id, ok, error=""): return False
@@ -321,6 +322,14 @@ class Store(NullStore):
             "SELECT snapshot FROM analyses WHERE sha256 = %s AND engine_version = %s ORDER BY id DESC LIMIT 1",
             (sha, version)).fetchone())
         return row[0] if row else None
+
+    @_safe(None)
+    def latest_analysis_any(self, sha):
+        """판과 상관없이 가장 최근의 판정 가능한(ok) 분석 → (스냅샷, 엔진 판, 만든 시각) — 직전 판 분석으로 잇기(analysis.STALE_OK)."""
+        row = self._run(lambda c: c.execute(
+            "SELECT snapshot, engine_version, created_at FROM analyses WHERE sha256 = %s AND status = 'ok' ORDER BY id DESC LIMIT 1",
+            (sha,)).fetchone())
+        return (row[0], row[1], row[2]) if row else None
 
     @_safe(False)
     def enqueue(self, sha, kind, priority=0) -> bool:

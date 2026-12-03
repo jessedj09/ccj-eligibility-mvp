@@ -251,3 +251,46 @@ def test_correction_by_file_name_is_analyzed_not_bound_to_old_rules(monkeypatch)
     fixed = client.post("/upload", files={"file": ("정정)청년매입.pdf", data, "application/pdf")}).json()
     assert fixed["identification"]["status"] == ni.UNREGISTERED and fixed["identification"]["corrects"] == "N12"
     assert "정정 공고" in fixed["identification"]["reason"] and fixed["judge"]["by"] in ("analysis", "none")
+
+
+def test_previous_engine_analysis_is_used_until_reanalyzed(n12, unregistered, monkeypatch):
+    """직전 판 분석으로 잇기(2026-12-03 사용자 결정): 분석 판이 바뀐 뒤 다시 분석되기 전까지 가장 최근 분석(이전 판)으로 판정하고,
+    판정 근거에 쓴 판을 남긴다. 안전 관련 판 변경이면 NO_STALE_BEFORE로 그 이전 분석은 잇지 않는다(지금처럼)."""
+    from datetime import datetime, timezone
+
+    import analysis
+    import draft
+
+    monkeypatch.setenv(api.PUBLIC_ENV, "1")
+    sha = _post(n12).json()["sha256"]
+    snap = draft.to_snapshot(api._drafts[sha], sha)
+    made = datetime(2026, 12, 1, 12, 0, tzinfo=timezone.utc)
+    api._drafts.clear()
+    api._stale.clear()
+
+    class Old(NullStore):
+        def latest_analysis(self, s, version):
+            return None                                             # 지금 판 분석은 아직 없음
+
+        def latest_analysis_any(self, s):
+            return (snap, "v3-old000000", made) if s == sha else None
+
+        def count(self, *a, **k):
+            return True
+
+    monkeypatch.setattr(api, "get_store", lambda: Old())
+    p = next(p for _, _, p in gc.cases(only=[("N12", "청년")]))
+    body = {"sha256": sha, "layer": "청년", "profile": _body(p), "facts": NO_FACTS}
+    r = client.post("/evaluate", json=body)
+    assert r.status_code == 200 and r.json()["verdict"] == evaluate(p, load_notice("N12"), "청년").verdict
+    assert r.json()["basis"]["analysis_version"] == "v3-old000000"
+    assert api._drafts.get(sha) is None                           # 프로세스 기억에는 넣지 않음 — 다시 분석되면 바로 새 판
+    # 안전 관련 판 변경: 그 이전에 만든 분석은 잇지 않음
+    api._stale.clear()
+    monkeypatch.setattr(analysis, "NO_STALE_BEFORE", "2026-12-02T00:00:00+09:00")
+    assert client.post("/evaluate", json=body).status_code == 404
+    api._stale.clear()
+    monkeypatch.setattr(analysis, "NO_STALE_BEFORE", None)
+    monkeypatch.setattr(analysis, "STALE_OK", False)
+    assert client.post("/evaluate", json=body).status_code == 404
+    api._stale.clear()

@@ -41,6 +41,27 @@ def analysis_version() -> str:
     return "v3-" + h.hexdigest()[:12]
 
 
+# 직전 판 분석으로 잇기(2026-12-03 사용자 결정): 분석 판이 바뀐 뒤 다시 분석되기 전까지(수집 작업 매시 16건, PDF가 없는 업로드
+# 공고는 다시 올릴 때까지) 그 공고의 가장 최근 분석(이전 판)을 임시로 쓴다 — 흥신소 확정 카드가 '예비'로 돌아가지 않게. 판정 근거
+# (basis.analysis_version)에는 실제로 쓴 판이 남는다. 판 변경이 안전과 관련된 수정이면(예: 놓치던 조건을 새로 잡음) NO_STALE_BEFORE에
+# 그 배포 시각을 적어, 그보다 먼저 만든 분석은 잇지 않게 한다(지금처럼 예비로 돌아감).
+STALE_OK = True
+NO_STALE_BEFORE: Optional[str] = None      # ISO 시각(한국 시간 '2026-12-03T00:00:00+09:00' 꼴) — 이보다 먼저 만든 분석은 잇지 않음
+
+
+def stale_usable(created_at) -> bool:
+    """이전 판 분석을 이어 써도 되는가(STALE_OK이고 NO_STALE_BEFORE 이후에 만든 것)."""
+    if not STALE_OK:
+        return False
+    if not NO_STALE_BEFORE:
+        return True
+    from datetime import datetime
+    if created_at is None:
+        return False
+    at = created_at if isinstance(created_at, datetime) else datetime.fromisoformat(str(created_at))
+    return at >= datetime.fromisoformat(NO_STALE_BEFORE)
+
+
 def overall_grade(d: draft.Draft) -> Optional[str]:
     """공고 전체 등급 — 모든 계층이 자동 확정이면 auto, 하나라도 일부 확인이면 partial. 판정할 수 없는 초안이면 None."""
     if d.status != draft.OK:
