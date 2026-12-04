@@ -5661,7 +5661,7 @@
    "field": "age",
    "required": true,
    "source_ref": "공고문 p.1",
-   "note": "만 19세 이상인지",
+   "note": "성년(만 19세 이상)인지 — 미성년자는 자녀를 양육하거나 형제자매를 부양하는 세대주 등 예외에 해당할 때만 신청 가능",
    "timing": "NOW"
   }
  ],
@@ -5687,7 +5687,7 @@
    "field": "age",
    "required": true,
    "source_ref": "공고문 p.1",
-   "note": "만 19세 이상인지",
+   "note": "성년(만 19세 이상)인지 — 미성년자는 자녀를 양육하거나 형제자매를 부양하는 세대주 등 예외에 해당할 때만 신청 가능",
    "timing": "NOW"
   }
  ],
@@ -5721,7 +5721,7 @@
    "field": "age",
    "required": true,
    "source_ref": "공고문 p.1",
-   "note": "만 19세 이상인지",
+   "note": "성년(만 19세 이상)인지 — 미성년자는 자녀를 양육하거나 형제자매를 부양하는 세대주 등 예외에 해당할 때만 신청 가능",
    "timing": "NOW"
   }
  ],
@@ -5756,6 +5756,14 @@
    "required": true,
    "source_ref": "공고문 p.11",
    "note": "공고일 현재 수도권(서울특별시·인천광역시·경기도)에 주민등록이 되어 있는지",
+   "timing": "NOW"
+  },
+  {
+   "id": "N46-NM-adult",
+   "field": "age",
+   "required": true,
+   "source_ref": "공고문 p.6",
+   "note": "성년(만 19세 이상)인지 — 미성년자는 자녀를 양육하거나 형제자매를 부양하는 세대주 등 예외에 해당할 때만 신청 가능",
    "timing": "NOW"
   },
   {
@@ -5822,6 +5830,14 @@
    "required": true,
    "source_ref": "공고문 p.11",
    "note": "공고일 현재 수도권(서울특별시·인천광역시·경기도)에 주민등록이 되어 있는지",
+   "timing": "NOW"
+  },
+  {
+   "id": "N46-NP-adult",
+   "field": "age",
+   "required": true,
+   "source_ref": "공고문 p.6",
+   "note": "성년(만 19세 이상)인지 — 미성년자는 자녀를 양육하거나 형제자매를 부양하는 세대주 등 예외에 해당할 때만 신청 가능",
    "timing": "NOW"
   },
   {
@@ -5899,6 +5915,14 @@
    "timing": "NOW"
   },
   {
+   "id": "N46-NS-adult",
+   "field": "age",
+   "required": true,
+   "source_ref": "공고문 p.6",
+   "note": "성년(만 19세 이상)인지 — 미성년자는 자녀를 양육하거나 형제자매를 부양하는 세대주 등 예외에 해당할 때만 신청 가능",
+   "timing": "NOW"
+  },
+  {
    "id": "N46-NS-account",
    "field": "has_subscription_account/subscription_months/subscription_payment_count",
    "required": true,
@@ -5969,7 +5993,7 @@
    "field": "age",
    "required": true,
    "source_ref": "공고문 p.1",
-   "note": "만 19세 이상인지",
+   "note": "성년(만 19세 이상)인지 — 미성년자는 자녀를 양육하거나 형제자매를 부양하는 세대주 등 예외에 해당할 때만 신청 가능",
    "timing": "NOW"
   }
  ],
@@ -5995,7 +6019,7 @@
    "field": "age",
    "required": true,
    "source_ref": "공고문 p.1",
-   "note": "만 19세 이상인지",
+   "note": "성년(만 19세 이상)인지 — 미성년자는 자녀를 양육하거나 형제자매를 부양하는 세대주 등 예외에 해당할 때만 신청 가능",
    "timing": "NOW"
   }
  ],
@@ -6029,7 +6053,7 @@
    "field": "age",
    "required": true,
    "source_ref": "공고문 p.1",
-   "note": "만 19세 이상인지",
+   "note": "성년(만 19세 이상)인지 — 미성년자는 자녀를 양육하거나 형제자매를 부양하는 세대주 등 예외에 해당할 때만 신청 가능",
    "timing": "NOW"
   }
  ],
@@ -6064,6 +6088,14 @@
    "required": true,
    "source_ref": "공고문 p.16",
    "note": "공고일 현재 수도권(서울특별시·인천광역시·경기도)에 주민등록이 되어 있는지",
+   "timing": "NOW"
+  },
+  {
+   "id": "N48-NM-adult",
+   "field": "age",
+   "required": true,
+   "source_ref": "공고문 p.11",
+   "note": "성년(만 19세 이상)인지 — 미성년자는 자녀를 양육하거나 형제자매를 부양하는 세대주 등 예외에 해당할 때만 신청 가능",
    "timing": "NOW"
   },
   {
@@ -6130,6 +6162,14 @@
    "required": true,
    "source_ref": "공고문 p.17",
    "note": "공고일 현재 수도권(서울특별시·인천광역시·경기도)에 주민등록이 되어 있는지",
+   "timing": "NOW"
+  },
+  {
+   "id": "N48-NP-adult",
+   "field": "age",
+   "required": true,
+   "source_ref": "공고문 p.11",
+   "note": "성년(만 19세 이상)인지 — 미성년자는 자녀를 양육하거나 형제자매를 부양하는 세대주 등 예외에 해당할 때만 신청 가능",
    "timing": "NOW"
   },
   {
@@ -6207,6 +6247,14 @@
    "timing": "NOW"
   },
   {
+   "id": "N48-NS-adult",
+   "field": "age",
+   "required": true,
+   "source_ref": "공고문 p.11",
+   "note": "성년(만 19세 이상)인지 — 미성년자는 자녀를 양육하거나 형제자매를 부양하는 세대주 등 예외에 해당할 때만 신청 가능",
+   "timing": "NOW"
+  },
+  {
    "id": "N48-NS-account",
    "field": "has_subscription_account/subscription_months/subscription_payment_count",
    "required": true,
@@ -6262,6 +6310,14 @@
    "required": true,
    "source_ref": "공고문 p.20",
    "note": "공고일 현재 수도권(서울특별시·경기도·인천광역시)에 주민등록이 되어 있는지",
+   "timing": "NOW"
+  },
+  {
+   "id": "N49-S0-adult",
+   "field": "age",
+   "required": true,
+   "source_ref": "공고문 p.13",
+   "note": "성년(만 19세 이상)인지 — 미성년자는 자녀를 양육하거나 형제자매를 부양하는 세대주 등 예외에 해당할 때만 신청 가능",
    "timing": "NOW"
   },
   {
@@ -6336,6 +6392,14 @@
    "required": true,
    "source_ref": "공고문 p.20",
    "note": "공고일 현재 수도권(서울특별시·경기도·인천광역시)에 주민등록이 되어 있는지",
+   "timing": "NOW"
+  },
+  {
+   "id": "N49-S1-adult",
+   "field": "age",
+   "required": true,
+   "source_ref": "공고문 p.13",
+   "note": "성년(만 19세 이상)인지 — 미성년자는 자녀를 양육하거나 형제자매를 부양하는 세대주 등 예외에 해당할 때만 신청 가능",
    "timing": "NOW"
   },
   {
@@ -6418,6 +6482,14 @@
    "required": true,
    "source_ref": "공고문 p.20",
    "note": "공고일 현재 수도권(서울특별시·경기도·인천광역시)에 주민등록이 되어 있는지",
+   "timing": "NOW"
+  },
+  {
+   "id": "N49-S2-adult",
+   "field": "age",
+   "required": true,
+   "source_ref": "공고문 p.13",
+   "note": "성년(만 19세 이상)인지 — 미성년자는 자녀를 양육하거나 형제자매를 부양하는 세대주 등 예외에 해당할 때만 신청 가능",
    "timing": "NOW"
   },
   {
@@ -6519,6 +6591,14 @@
    "timing": "NOW"
   },
   {
+   "id": "N49-S3-adult",
+   "field": "age",
+   "required": true,
+   "source_ref": "공고문 p.13",
+   "note": "성년(만 19세 이상)인지 — 미성년자는 자녀를 양육하거나 형제자매를 부양하는 세대주 등 예외에 해당할 때만 신청 가능",
+   "timing": "NOW"
+  },
+  {
    "id": "N49-S3-rewin",
    "field": "rewin_restricted",
    "required": true,
@@ -6590,6 +6670,14 @@
    "required": true,
    "source_ref": "공고문 p.20",
    "note": "공고일 현재 수도권(서울특별시·경기도·인천광역시)에 주민등록이 되어 있는지",
+   "timing": "NOW"
+  },
+  {
+   "id": "N49-S4-adult",
+   "field": "age",
+   "required": true,
+   "source_ref": "공고문 p.13",
+   "note": "성년(만 19세 이상)인지 — 미성년자는 자녀를 양육하거나 형제자매를 부양하는 세대주 등 예외에 해당할 때만 신청 가능",
    "timing": "NOW"
   },
   {
@@ -6667,6 +6755,14 @@
    "timing": "NOW"
   },
   {
+   "id": "N49-S5-adult",
+   "field": "age",
+   "required": true,
+   "source_ref": "공고문 p.13",
+   "note": "성년(만 19세 이상)인지 — 미성년자는 자녀를 양육하거나 형제자매를 부양하는 세대주 등 예외에 해당할 때만 신청 가능",
+   "timing": "NOW"
+  },
+  {
    "id": "N49-S5-rewin",
    "field": "rewin_restricted",
    "required": true,
@@ -6725,6 +6821,14 @@
    "timing": "NOW"
   },
   {
+   "id": "N49-S6-adult",
+   "field": "age",
+   "required": true,
+   "source_ref": "공고문 p.13",
+   "note": "성년(만 19세 이상)인지 — 미성년자는 자녀를 양육하거나 형제자매를 부양하는 세대주 등 예외에 해당할 때만 신청 가능",
+   "timing": "NOW"
+  },
+  {
    "id": "N49-S6-rewin",
    "field": "rewin_restricted",
    "required": true,
@@ -6756,6 +6860,14 @@
    "required": true,
    "source_ref": "공고문 p.27",
    "note": "공고일 현재 수도권(서울특별시·경기도·인천광역시)에 주민등록이 되어 있는지",
+   "timing": "NOW"
+  },
+  {
+   "id": "N50-S0-adult",
+   "field": "age",
+   "required": true,
+   "source_ref": "공고문 p.21",
+   "note": "성년(만 19세 이상)인지 — 미성년자는 자녀를 양육하거나 형제자매를 부양하는 세대주 등 예외에 해당할 때만 신청 가능",
    "timing": "NOW"
   },
   {
@@ -6830,6 +6942,14 @@
    "required": true,
    "source_ref": "공고문 p.27",
    "note": "공고일 현재 수도권(서울특별시·경기도·인천광역시)에 주민등록이 되어 있는지",
+   "timing": "NOW"
+  },
+  {
+   "id": "N50-S1-adult",
+   "field": "age",
+   "required": true,
+   "source_ref": "공고문 p.21",
+   "note": "성년(만 19세 이상)인지 — 미성년자는 자녀를 양육하거나 형제자매를 부양하는 세대주 등 예외에 해당할 때만 신청 가능",
    "timing": "NOW"
   },
   {
@@ -6912,6 +7032,14 @@
    "required": true,
    "source_ref": "공고문 p.27",
    "note": "공고일 현재 수도권(서울특별시·경기도·인천광역시)에 주민등록이 되어 있는지",
+   "timing": "NOW"
+  },
+  {
+   "id": "N50-S2-adult",
+   "field": "age",
+   "required": true,
+   "source_ref": "공고문 p.21",
+   "note": "성년(만 19세 이상)인지 — 미성년자는 자녀를 양육하거나 형제자매를 부양하는 세대주 등 예외에 해당할 때만 신청 가능",
    "timing": "NOW"
   },
   {
@@ -7013,6 +7141,14 @@
    "timing": "NOW"
   },
   {
+   "id": "N50-S3-adult",
+   "field": "age",
+   "required": true,
+   "source_ref": "공고문 p.21",
+   "note": "성년(만 19세 이상)인지 — 미성년자는 자녀를 양육하거나 형제자매를 부양하는 세대주 등 예외에 해당할 때만 신청 가능",
+   "timing": "NOW"
+  },
+  {
    "id": "N50-S3-rewin",
    "field": "rewin_restricted",
    "required": true,
@@ -7087,6 +7223,14 @@
    "timing": "NOW"
   },
   {
+   "id": "N50-S4-adult",
+   "field": "age",
+   "required": true,
+   "source_ref": "공고문 p.21",
+   "note": "성년(만 19세 이상)인지 — 미성년자는 자녀를 양육하거나 형제자매를 부양하는 세대주 등 예외에 해당할 때만 신청 가능",
+   "timing": "NOW"
+  },
+  {
    "id": "N50-S4-rewin",
    "field": "rewin_restricted",
    "required": true,
@@ -7158,6 +7302,14 @@
    "required": true,
    "source_ref": "공고문 p.27",
    "note": "공고일 현재 수도권(서울특별시·경기도·인천광역시)에 주민등록이 되어 있는지",
+   "timing": "NOW"
+  },
+  {
+   "id": "N50-S5-adult",
+   "field": "age",
+   "required": true,
+   "source_ref": "공고문 p.21",
+   "note": "성년(만 19세 이상)인지 — 미성년자는 자녀를 양육하거나 형제자매를 부양하는 세대주 등 예외에 해당할 때만 신청 가능",
    "timing": "NOW"
   },
   {
@@ -7277,6 +7429,14 @@
    "timing": "NOW"
   },
   {
+   "id": "N51-H1-adult",
+   "field": "age",
+   "required": true,
+   "source_ref": "공고문 p.18",
+   "note": "성년(만 19세 이상)인지 — 미성년자는 자녀를 양육하거나 형제자매를 부양하는 세대주 등 예외에 해당할 때만 신청 가능",
+   "timing": "NOW"
+  },
+  {
    "id": "N51-H1-rewin",
    "field": "rewin_restricted",
    "required": true,
@@ -7340,6 +7500,14 @@
    "required": true,
    "source_ref": "공고문 p.28",
    "note": "공고일 현재 서울특별시·인천광역시·경기도에 주민등록이 되어 있는지",
+   "timing": "NOW"
+  },
+  {
+   "id": "N51-H2-adult",
+   "field": "age",
+   "required": true,
+   "source_ref": "공고문 p.18",
+   "note": "성년(만 19세 이상)인지 — 미성년자는 자녀를 양육하거나 형제자매를 부양하는 세대주 등 예외에 해당할 때만 신청 가능",
    "timing": "NOW"
   },
   {
@@ -7449,6 +7617,14 @@
    "timing": "NOW"
   },
   {
+   "id": "N51-H3-adult",
+   "field": "age",
+   "required": true,
+   "source_ref": "공고문 p.18",
+   "note": "성년(만 19세 이상)인지 — 미성년자는 자녀를 양육하거나 형제자매를 부양하는 세대주 등 예외에 해당할 때만 신청 가능",
+   "timing": "NOW"
+  },
+  {
    "id": "N51-H3-rewin",
    "field": "rewin_restricted",
    "required": true,
@@ -7512,6 +7688,14 @@
    "required": true,
    "source_ref": "공고문 p.28",
    "note": "공고일 현재 서울특별시·인천광역시·경기도에 주민등록이 되어 있는지",
+   "timing": "NOW"
+  },
+  {
+   "id": "N51-H4-adult",
+   "field": "age",
+   "required": true,
+   "source_ref": "공고문 p.18",
+   "note": "성년(만 19세 이상)인지 — 미성년자는 자녀를 양육하거나 형제자매를 부양하는 세대주 등 예외에 해당할 때만 신청 가능",
    "timing": "NOW"
   },
   {
@@ -7647,6 +7831,14 @@
    "timing": "NOW"
   },
   {
+   "id": "N52-H1-adult",
+   "field": "age",
+   "required": true,
+   "source_ref": "공고문 p.84",
+   "note": "성년(만 19세 이상)인지 — 미성년자는 자녀를 양육하거나 형제자매를 부양하는 세대주 등 예외에 해당할 때만 신청 가능",
+   "timing": "NOW"
+  },
+  {
    "id": "N52-H1-rewin",
    "field": "rewin_restricted",
    "required": true,
@@ -7710,6 +7902,14 @@
    "required": true,
    "source_ref": "공고문 p.94",
    "note": "공고일 현재 서울특별시·인천광역시·경기도에 주민등록이 되어 있는지",
+   "timing": "NOW"
+  },
+  {
+   "id": "N52-H2-adult",
+   "field": "age",
+   "required": true,
+   "source_ref": "공고문 p.84",
+   "note": "성년(만 19세 이상)인지 — 미성년자는 자녀를 양육하거나 형제자매를 부양하는 세대주 등 예외에 해당할 때만 신청 가능",
    "timing": "NOW"
   },
   {
@@ -7819,6 +8019,14 @@
    "timing": "NOW"
   },
   {
+   "id": "N52-H3-adult",
+   "field": "age",
+   "required": true,
+   "source_ref": "공고문 p.84",
+   "note": "성년(만 19세 이상)인지 — 미성년자는 자녀를 양육하거나 형제자매를 부양하는 세대주 등 예외에 해당할 때만 신청 가능",
+   "timing": "NOW"
+  },
+  {
    "id": "N52-H3-rewin",
    "field": "rewin_restricted",
    "required": true,
@@ -7882,6 +8090,14 @@
    "required": true,
    "source_ref": "공고문 p.94",
    "note": "공고일 현재 서울특별시·인천광역시·경기도에 주민등록이 되어 있는지",
+   "timing": "NOW"
+  },
+  {
+   "id": "N52-H4-adult",
+   "field": "age",
+   "required": true,
+   "source_ref": "공고문 p.84",
+   "note": "성년(만 19세 이상)인지 — 미성년자는 자녀를 양육하거나 형제자매를 부양하는 세대주 등 예외에 해당할 때만 신청 가능",
    "timing": "NOW"
   },
   {
@@ -8185,6 +8401,14 @@
    "timing": "NOW"
   },
   {
+   "id": "N56-N1-adult",
+   "field": "age",
+   "required": true,
+   "source_ref": "공고문 p.6",
+   "note": "성년(만 19세 이상)인지 — 미성년자는 자녀를 양육하거나 형제자매를 부양하는 세대주 등 예외에 해당할 때만 신청 가능",
+   "timing": "NOW"
+  },
+  {
    "id": "N56-N1-rewin",
    "field": "rewin_restricted",
    "required": true,
@@ -8248,6 +8472,14 @@
    "required": true,
    "source_ref": "공고문 p.9",
    "note": "공고일 현재 서울특별시·인천광역시·경기도에 주민등록이 되어 있는지",
+   "timing": "NOW"
+  },
+  {
+   "id": "N56-N2-adult",
+   "field": "age",
+   "required": true,
+   "source_ref": "공고문 p.6",
+   "note": "성년(만 19세 이상)인지 — 미성년자는 자녀를 양육하거나 형제자매를 부양하는 세대주 등 예외에 해당할 때만 신청 가능",
    "timing": "NOW"
   },
   {
@@ -8338,6 +8570,14 @@
    "required": true,
    "source_ref": "공고문 p.9",
    "note": "공고일 현재 서울특별시·인천광역시·경기도에 주민등록이 되어 있는지",
+   "timing": "NOW"
+  },
+  {
+   "id": "N56-N3-adult",
+   "field": "age",
+   "required": true,
+   "source_ref": "공고문 p.6",
+   "note": "성년(만 19세 이상)인지 — 미성년자는 자녀를 양육하거나 형제자매를 부양하는 세대주 등 예외에 해당할 때만 신청 가능",
    "timing": "NOW"
   },
   {
@@ -8473,6 +8713,14 @@
    "timing": "NOW"
   },
   {
+   "id": "N57-L1-adult",
+   "field": "age",
+   "required": true,
+   "source_ref": "공고문 p.7",
+   "note": "성년(만 19세 이상)인지 — 미성년자는 자녀를 양육하거나 형제자매를 부양하는 세대주 등 예외에 해당할 때만 신청 가능",
+   "timing": "NOW"
+  },
+  {
    "id": "N57-L1-rewin",
    "field": "rewin_restricted",
    "required": true,
@@ -8536,6 +8784,14 @@
    "required": true,
    "source_ref": "공고문 p.11",
    "note": "공고일 현재 서울특별시·인천광역시·경기도에 주민등록이 되어 있는지",
+   "timing": "NOW"
+  },
+  {
+   "id": "N57-L2-adult",
+   "field": "age",
+   "required": true,
+   "source_ref": "공고문 p.7",
+   "note": "성년(만 19세 이상)인지 — 미성년자는 자녀를 양육하거나 형제자매를 부양하는 세대주 등 예외에 해당할 때만 신청 가능",
    "timing": "NOW"
   },
   {
@@ -8610,6 +8866,14 @@
    "required": true,
    "source_ref": "공고문 p.11",
    "note": "공고일 현재 서울특별시·인천광역시·경기도에 주민등록이 되어 있는지",
+   "timing": "NOW"
+  },
+  {
+   "id": "N57-L3-adult",
+   "field": "age",
+   "required": true,
+   "source_ref": "공고문 p.7",
+   "note": "성년(만 19세 이상)인지 — 미성년자는 자녀를 양육하거나 형제자매를 부양하는 세대주 등 예외에 해당할 때만 신청 가능",
    "timing": "NOW"
   },
   {
@@ -8703,6 +8967,14 @@
    "timing": "NOW"
   },
   {
+   "id": "N57-L4-adult",
+   "field": "age",
+   "required": true,
+   "source_ref": "공고문 p.7",
+   "note": "성년(만 19세 이상)인지 — 미성년자는 자녀를 양육하거나 형제자매를 부양하는 세대주 등 예외에 해당할 때만 신청 가능",
+   "timing": "NOW"
+  },
+  {
    "id": "N57-L4-rewin",
    "field": "rewin_restricted",
    "required": true,
@@ -8766,6 +9038,14 @@
    "required": true,
    "source_ref": "공고문 p.16",
    "note": "공고일 현재 서울특별시·인천광역시·경기도에 주민등록이 되어 있는지",
+   "timing": "NOW"
+  },
+  {
+   "id": "N57-L5-adult",
+   "field": "age",
+   "required": true,
+   "source_ref": "공고문 p.7",
+   "note": "성년(만 19세 이상)인지 — 미성년자는 자녀를 양육하거나 형제자매를 부양하는 세대주 등 예외에 해당할 때만 신청 가능",
    "timing": "NOW"
   },
   {
@@ -9353,6 +9633,14 @@
    "timing": "NOW"
   },
   {
+   "id": "N63-H1-adult",
+   "field": "age",
+   "required": true,
+   "source_ref": "공고문 p.16",
+   "note": "성년(만 19세 이상)인지 — 미성년자는 자녀를 양육하거나 형제자매를 부양하는 세대주 등 예외에 해당할 때만 신청 가능",
+   "timing": "NOW"
+  },
+  {
    "id": "N63-H1-rewin",
    "field": "rewin_restricted",
    "required": true,
@@ -9416,6 +9704,14 @@
    "required": true,
    "source_ref": "공고문 p.23",
    "note": "공고일 현재 서울특별시·인천광역시·경기도에 주민등록이 되어 있는지",
+   "timing": "NOW"
+  },
+  {
+   "id": "N63-H2-adult",
+   "field": "age",
+   "required": true,
+   "source_ref": "공고문 p.16",
+   "note": "성년(만 19세 이상)인지 — 미성년자는 자녀를 양육하거나 형제자매를 부양하는 세대주 등 예외에 해당할 때만 신청 가능",
    "timing": "NOW"
   },
   {
@@ -9509,6 +9805,14 @@
    "timing": "NOW"
   },
   {
+   "id": "N63-H3-adult",
+   "field": "age",
+   "required": true,
+   "source_ref": "공고문 p.16",
+   "note": "성년(만 19세 이상)인지 — 미성년자는 자녀를 양육하거나 형제자매를 부양하는 세대주 등 예외에 해당할 때만 신청 가능",
+   "timing": "NOW"
+  },
+  {
    "id": "N63-H3-rewin",
    "field": "rewin_restricted",
    "required": true,
@@ -9572,6 +9876,14 @@
    "required": true,
    "source_ref": "공고문 p.23",
    "note": "공고일 현재 서울특별시·인천광역시·경기도에 주민등록이 되어 있는지",
+   "timing": "NOW"
+  },
+  {
+   "id": "N63-H4-adult",
+   "field": "age",
+   "required": true,
+   "source_ref": "공고문 p.16",
+   "note": "성년(만 19세 이상)인지 — 미성년자는 자녀를 양육하거나 형제자매를 부양하는 세대주 등 예외에 해당할 때만 신청 가능",
    "timing": "NOW"
   },
   {
@@ -9707,6 +10019,14 @@
    "timing": "NOW"
   },
   {
+   "id": "N64-S0-adult",
+   "field": "age",
+   "required": true,
+   "source_ref": "공고문 p.7",
+   "note": "성년(만 19세 이상)인지 — 미성년자는 자녀를 양육하거나 형제자매를 부양하는 세대주 등 예외에 해당할 때만 신청 가능",
+   "timing": "NOW"
+  },
+  {
    "id": "N64-S0-rewin",
    "field": "rewin_restricted",
    "required": true,
@@ -9770,6 +10090,14 @@
    "required": true,
    "source_ref": "공고문 p.14",
    "note": "공고일 현재 수도권(서울특별시·경기도·인천광역시)에 주민등록이 되어 있는지",
+   "timing": "NOW"
+  },
+  {
+   "id": "N64-S1-adult",
+   "field": "age",
+   "required": true,
+   "source_ref": "공고문 p.7",
+   "note": "성년(만 19세 이상)인지 — 미성년자는 자녀를 양육하거나 형제자매를 부양하는 세대주 등 예외에 해당할 때만 신청 가능",
    "timing": "NOW"
   },
   {
@@ -9844,6 +10172,14 @@
    "required": true,
    "source_ref": "공고문 p.14",
    "note": "공고일 현재 수도권(서울특별시·경기도·인천광역시)에 주민등록이 되어 있는지",
+   "timing": "NOW"
+  },
+  {
+   "id": "N64-S2-adult",
+   "field": "age",
+   "required": true,
+   "source_ref": "공고문 p.7",
+   "note": "성년(만 19세 이상)인지 — 미성년자는 자녀를 양육하거나 형제자매를 부양하는 세대주 등 예외에 해당할 때만 신청 가능",
    "timing": "NOW"
   },
   {
@@ -9937,6 +10273,14 @@
    "timing": "NOW"
   },
   {
+   "id": "N64-S3-adult",
+   "field": "age",
+   "required": true,
+   "source_ref": "공고문 p.7",
+   "note": "성년(만 19세 이상)인지 — 미성년자는 자녀를 양육하거나 형제자매를 부양하는 세대주 등 예외에 해당할 때만 신청 가능",
+   "timing": "NOW"
+  },
+  {
    "id": "N64-S3-rewin",
    "field": "rewin_restricted",
    "required": true,
@@ -10003,6 +10347,14 @@
    "timing": "NOW"
   },
   {
+   "id": "N64-S4-adult",
+   "field": "age",
+   "required": true,
+   "source_ref": "공고문 p.7",
+   "note": "성년(만 19세 이상)인지 — 미성년자는 자녀를 양육하거나 형제자매를 부양하는 세대주 등 예외에 해당할 때만 신청 가능",
+   "timing": "NOW"
+  },
+  {
    "id": "N64-S4-rewin",
    "field": "rewin_restricted",
    "required": true,
@@ -10066,6 +10418,14 @@
    "required": true,
    "source_ref": "공고문 p.14",
    "note": "공고일 현재 수도권(서울특별시·경기도·인천광역시)에 주민등록이 되어 있는지",
+   "timing": "NOW"
+  },
+  {
+   "id": "N64-S5-adult",
+   "field": "age",
+   "required": true,
+   "source_ref": "공고문 p.7",
+   "note": "성년(만 19세 이상)인지 — 미성년자는 자녀를 양육하거나 형제자매를 부양하는 세대주 등 예외에 해당할 때만 신청 가능",
    "timing": "NOW"
   },
   {
