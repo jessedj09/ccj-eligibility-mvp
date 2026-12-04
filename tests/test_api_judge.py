@@ -341,6 +341,10 @@ def test_run_judges_pending_records_only_with_flag_and_skips_when_done(d, tmp_pa
     args = ["run", "--judge", "claude-opus-5-5:high", "--judge", "claude-sonnet-5-5:high", "--out", str(tmp_path)]
     assert [r["sha256"] for r, _ in AJ.pending_for(s, [OPUS, SONNET])] == [SHA]
     assert AJ.main(args) == 0 and s.resolutions_for(SHA) == []                   # --record 없음 = 답 파일만
+    pk = json.loads((tmp_path / f"{SHA[:12]}.packet.json").read_text(encoding="utf-8"))   # 보낸 묶음 그대로 답 옆에(표본 대조용)
+    ans = json.loads((tmp_path / f"{SHA[:12]}.{OPUS.name}.json").read_text(encoding="utf-8"))
+    assert pk["format"] == AJ.PACKET_FORMAT and "full_text" not in pk
+    assert [x["sentence_id"] for x in pk["sentences"]] == [v["sentence_id"] for v in ans["verdicts"]]
     assert AJ.main(args + ["--record"]) == 0 and s.judged_by(SHA) == {OPUS.name, SONNET.name}
     assert AJ.pending_for(s, [OPUS, SONNET]) == []                               # 다 끝난 공고는 다시 안 함
 
@@ -353,6 +357,8 @@ def test_run_failure_exits_nonzero_and_records_nothing(d, tmp_path, monkeypatch)
     monkeypatch.setattr(AJ, "client_from_env", lambda: FakeClient({OPUS.model: lambda kw: _msg(_echo(kw)), SONNET.model: _msg({}, stop="refusal")}))
     args = ["run", "--judge", "claude-opus-5-5:high", "--judge", "claude-sonnet-5-5:high", "--out", str(tmp_path), "--record"]
     assert AJ.main(args) == 1 and s.resolutions_for(SHA) == [] and s.judged_by(SHA) == frozenset()
+    assert (tmp_path / f"{SHA[:12]}.packet.json").exists()                       # 실패해도 보낸 묶음은 남김
+    assert not (tmp_path / f"{SHA[:12]}.{SONNET.name}.json").exists()            # 실패한 답은 파일 없음
 
 
 def _echo(kw):

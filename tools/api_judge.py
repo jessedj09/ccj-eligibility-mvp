@@ -397,6 +397,12 @@ def _judges(a) -> List[Judge]:
     return js
 
 
+def _write_packet(out: Path, packet: Dict[str, Any]) -> None:
+    """판정자에게 보낸 묶음 그대로(공고 원문 내용뿐 — 키·DB 주소·개인정보 없음)를 답 파일 옆에 — 검토 세션 주간 표본 대조용(12-05)."""
+    f = out / f"{packet['sha256'][:12]}.packet.json"
+    f.write_text(json.dumps(packet, ensure_ascii=False, indent=1, default=str), encoding="utf-8")
+
+
 def _write_answers(out: Path, packet: Dict[str, Any], results: Sequence[JudgeResult]) -> None:
     for r in results:
         if r.ok:
@@ -446,6 +452,7 @@ def cmd_notice(a) -> int:
         print("판정할 대기열 문장이 없습니다")
         return 0
     out.mkdir(parents=True, exist_ok=True)
+    _write_packet(out, p)
     results = judge_packet(client_from_env(), p, judges)
     _write_answers(out, p, results)
     rec = record_pair(s, p, results) if a.record else {"recorded": False, "why": "--record 없음(답 파일만)"}
@@ -530,6 +537,7 @@ def cmd_run(a) -> int:
         p = operational_packet(s, row["sha256"])
         if not p["sentences"]:
             continue
+        _write_packet(out, p)
         results = judge_packet(client, p, judges)
         _write_answers(out, p, results)
         rec = record_pair(s, p, results) if a.record else {"recorded": False, "why": "--record 없음"}
