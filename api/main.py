@@ -211,9 +211,10 @@ def _with_resolutions(d, sha: str):
     hit = _resolutions.get(key)
     if hit is None or now - hit[0] > RESOLUTION_TTL:
         s = get_store()
-        hit = (now, s.resolutions_for(sha, d.template or ""), s.judged_by(sha))      # 판정 완료한 판정자 — 두 판정자 규칙(운영 1단계)
+        # 판정 완료한 판정자 — 두 판정자 규칙(운영 1단계) + 공고별 완료 판정자 — 문장 사전은 완료한 판정자 기록만(12-05)
+        hit = (now, s.resolutions_for(sha, d.template or ""), s.judged_by(sha), s.judge_rounds())
         _resolutions[key] = hit
-    return CR.apply(d, sha, hit[1], done=hit[2])
+    return CR.apply(d, sha, hit[1], done=hit[2], rounds=hit[3])
 
 
 def _ident_json(ident) -> Dict[str, Any]:

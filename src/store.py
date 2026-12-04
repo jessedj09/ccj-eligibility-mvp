@@ -210,6 +210,8 @@ class NullStore:
     def list_resolutions(self, status=None, limit=500): return []
     def set_resolution_status(self, rid, status): return False
     def revoke_judge(self, judge): return 0
+    def judge_partners(self, judge): return []
+    def revoke_judge_cascade(self, judge, demote): return {"demoted": 0, "revoked": 0, "rounds": 0}
     def mark_judged(self, sha, judge): return False
     def judged_by(self, sha): return frozenset()
     def judge_rounds(self): return {}
@@ -653,6 +655,37 @@ class Store(NullStore):
         cur = self._run(lambda c: c.execute(
             "UPDATE clause_resolutions SET status = 'revoked', updated_at = now() WHERE judge = %s AND status <> 'revoked'", (judge,)))
         return cur.rowcount
+
+    @_safe(None)
+    def judge_partners(self, judge) -> Optional[list]:
+        """그 판정자의 세션 '조건 아님'과 같은 공고·같은 문장에 남은 다른 세션 판정자의 '조건 아님' 기록(판 무관) — 실패하면 None
+        (빈 목록과 구별 — clause_resolution.revoke_judge가 멈춘다)."""
+        cols = ', '.join('o.' + c for c in self._RES_COLS)
+        rows = self._run(lambda c: c.execute(
+            f"""SELECT {cols} FROM clause_resolutions o
+                WHERE o.source = 'session' AND o.judge <> %s AND o.verdict = 'not_condition' AND o.status <> 'revoked'
+                  AND EXISTS (SELECT 1 FROM clause_resolutions m WHERE m.judge = %s AND m.source = 'session'
+                              AND m.verdict = 'not_condition' AND m.status <> 'revoked'
+                              AND m.sha256 = o.sha256 AND m.sentence_id = o.sentence_id)
+                ORDER BY o.id""", (judge, judge)).fetchall())
+        return self._resolutions(rows)
+
+    @_safe(None)
+    def revoke_judge_cascade(self, judge, demote) -> Optional[dict]:
+        """판정자 되돌리기 한 트랜잭션: 짝 기록 상태 되돌림(demote = [(id, 상태)]) → 그 판정자 기록 취소 → 판정 완료 표시 지움.
+        실패하면 None(아무것도 바뀌지 않음)."""
+        import clause_resolution as CR
+
+        def go(c):
+            with c.transaction():
+                for rid, status in demote:
+                    assert status in (CR.PROPOSED, CR.PROVISIONAL), status
+                    c.execute("UPDATE clause_resolutions SET status = %s, updated_at = now() WHERE id = %s", (status, rid))
+                revoked = c.execute("UPDATE clause_resolutions SET status = 'revoked', updated_at = now() "
+                                    "WHERE judge = %s AND status <> 'revoked'", (judge,)).rowcount
+                rounds = c.execute("DELETE FROM judge_rounds WHERE judge = %s", (judge,)).rowcount
+            return {"demoted": len(demote), "revoked": revoked, "rounds": rounds}
+        return self._run(go)
 
     @_safe(False)
     def mark_judged(self, sha, judge) -> bool:
