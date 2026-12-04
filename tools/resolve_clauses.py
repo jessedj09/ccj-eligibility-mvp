@@ -36,12 +36,14 @@ RECENT_DAYS = 45          # 최근 공고(접수 중·예정일 가능성이 큼
 
 def _drafts(s):
     version = analysis.analysis_version()
+    rounds = s.judge_rounds()
     for row in s.analyzed_notices(version=version):
         snap = s.latest_analysis(row["sha256"], version)
         if snap is None:
             continue
         d = draft.from_snapshot(snap)
-        yield row, CR.apply(d, row["sha256"], s.resolutions_for(row["sha256"], d.template or ""), done=s.judged_by(row["sha256"]))
+        yield row, CR.apply(d, row["sha256"], s.resolutions_for(row["sha256"], d.template or ""), done=s.judged_by(row["sha256"]),
+                            rounds=rounds)
 
 
 def _pages(s, sha, cache):

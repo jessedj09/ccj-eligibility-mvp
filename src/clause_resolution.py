@@ -24,7 +24,7 @@
   참고 문장은 판정자 하나로도 그 공고에서 확정되지만, 그것이 같은 사업 다른 공고로 퍼지지 않게). 대상 공고에서 필수인 문장은 원래 공고에서도
   필수로 판정된 기록만 옮긴다(참고로 본 판정을 필수 자리에 쓰지 않음).
 - 판정자 단위 되돌리기(revoke_judge, 12-04 빈틈 ② — 운영 중 판정 모델 교체 절차): 그 판정자의 동의로 확정된 다른 세션 판정자의 필수 문장
-  기록을 처음 상태로 되돌리고 → 그 판정자 기록 취소 → 판정 완료 표시를 지운다(중간에 실패해도 더 보류되는 쪽 순서).
+  기록을 처음 상태로 되돌리고 → 그 판정자 기록 취소 → 판정 완료 표시를 지운다(한 트랜잭션 — 실패하면 아무것도 바뀌지 않음).
 - 해소 기록은 그 사업의 '독립 검증 완료' 근거가 아니다(src/verification.py와 무관). 멈춘 사업은 해소와 관계없이 판정하지 않는다(api _paused).
 - 개인정보 없음 — 공고 원문 문장과 판정자 이름만.
 """
@@ -210,11 +210,14 @@ def _votes(rows: Iterable[Resolution], sha256: str, done: frozenset) -> Dict[str
     return out
 
 
-def _dictionary(rows: Iterable[Resolution], sha256: str, template: str, tiers=(REQUIRED, REFERENCE)) -> Dict[str, Resolution]:
+def _dictionary(rows: Iterable[Resolution], sha256: str, template: str, tiers=(REQUIRED, REFERENCE),
+                rounds: Optional[Dict[str, Iterable[str]]] = None) -> Dict[str, Resolution]:
     """문장 사전 — 같은 판정 틀 다른 공고의 '조건 아님'(지시어 문장 제외) {문장 지문: 기록}. 사람·정식 등록 등 세션 밖 출처는 확정 기록 하나로,
     세션 판정은 서로 다른 판정자 DUAL_JUDGES명 이상이 '조건 아님'으로 본(두 판정자 규칙 — 상태 무관, 취소 제외) 공고가
     SESSION_DICT_MIN_NOTICES건 이상일 때만(12-04 빈틈 ①). 그 문장에 '새 조건'이 하나라도 있으면 apply가 먼저 막는다(blocked_keys).
-    tiers = 원래 공고에서 그 문장의 등급 — 대상 공고에서 필수인 문장은 (REQUIRED,)로 만든 사전만 쓴다."""
+    tiers = 원래 공고에서 그 문장의 등급 — 대상 공고에서 필수인 문장은 (REQUIRED,)로 만든 사전만 쓴다.
+    rounds = {공고: 판정 완료한 판정자} — 세션 판정은 그 공고를 '판정 완료'한 판정자의 기록만 센다(중간에 끊긴 실행의 일부 기록 제외,
+    피드백 세션 12-05 검토). 없으면(None) 세션 판정은 옮기지 않는다."""
     if not template:
         return {}
     out: Dict[str, Resolution] = {}
@@ -225,7 +228,8 @@ def _dictionary(rows: Iterable[Resolution], sha256: str, template: str, tiers=(R
             continue
         key = sentence_key(r.sentence)
         if r.source == "session":
-            agreed.setdefault(key, {}).setdefault(r.sha256, {}).setdefault(r.judge, r)
+            if r.judge in ((rounds or {}).get(r.sha256) or ()):
+                agreed.setdefault(key, {}).setdefault(r.sha256, {}).setdefault(r.judge, r)
         elif r.status == ACTIVE:
             out[key] = r
     for key, notices in agreed.items():
@@ -235,7 +239,8 @@ def _dictionary(rows: Iterable[Resolution], sha256: str, template: str, tiers=(R
     return out
 
 
-def apply(d, sha256: str, rows: Iterable[Resolution], now: Optional[datetime] = None, done: Iterable[str] = ()):
+def apply(d, sha256: str, rows: Iterable[Resolution], now: Optional[datetime] = None, done: Iterable[str] = (),
+          rounds: Optional[Dict[str, Iterable[str]]] = None):
     """해소 기록을 초안에 반영한 복사본 — '조건 아님'(확정·잠정) 문장을 미분류에서 빼고 d.resolved에 남긴다. 기록이 없으면 그대로.
     만료된 잠정 기록은 반영하지 않는다. done = 이 공고를 '판정 완료'한 판정자(store.judged_by) — 세션 판정자 둘 이상이 완료했으면
     두 판정자 규칙(DUAL_JUDGES)으로 계산하고, 갈린 문장은 미분류에서 빼되 d.resolved에 '직접 확인 필요'(DISPUTED)로 남긴다."""
@@ -257,8 +262,8 @@ def apply(d, sha256: str, rows: Iterable[Resolution], now: Optional[datetime] = 
     blocked_keys = {sentence_key(r.sentence) for r in live if r.verdict == NEW_CONDITION and r.template == template}
     direct = {r.sentence_id: r for r in live if r.verdict == NOT_CONDITION and r.sha256 == sha256}
     usable = [r for r in rows if r.status != REVOKED and not expired(r, now)]
-    by_key = _dictionary(usable, sha256, template)
-    by_key_required = _dictionary(usable, sha256, template, tiers=(REQUIRED,))
+    by_key = _dictionary(usable, sha256, template, rounds=rounds)
+    by_key_required = _dictionary(usable, sha256, template, tiers=(REQUIRED,), rounds=rounds)
     keep, resolved, widening, linked, fact_lines = [], [], [], {}, []
     pending = list(getattr(d, "unclassified", None) or [])
     pending_ids = {sentence_id(sha256, p, t) for p, t in pending}
@@ -363,23 +368,27 @@ def record(store, d, sha256: str, page: int, sentence: str, verdict: str, source
 def revoke_judge(store, judge: str) -> Dict[str, int]:
     """판정자 단위 되돌리기(12-04 빈틈 ② — 운영 중 판정 모델 교체 절차). {demoted, revoked, rounds}.
     ① 이 판정자의 '조건 아님'에 동의해 확정된 다른 세션 판정자의 필수 문장 기록을 처음 상태(initial_status)로 — 남은 판정자 중 둘 이상이 같은
-       판단이면 그대로 ② 이 판정자 기록 취소(store.revoke_judge) ③ 이 판정자의 판정 완료 표시 지움(store.unmark_judge — 남은 판정자만으로
-       '완료'를 세고, 새 판정자가 들어오면 그와 두 판정자 규칙). ①이 ③보다 먼저라 중간에 실패해도 더 보류되는 쪽이다(③ 전에는 완료한 판정자의
-       판정이 빠진 문장으로 보류)."""
-    demoted = 0
-    mine = [r for r in store.judge_resolutions(judge) if r.source == "session" and r.verdict == NOT_CONDITION]
-    for sha, sid in {(r.sha256, r.sentence_id) for r in mine}:
-        others = [o for o in store.resolutions_for(sha) if o.sha256 == sha and o.sentence_id == sid and o.source == "session"
-                  and o.judge != judge and o.verdict == NOT_CONDITION and o.status != REVOKED]
+       판단이면 그대로 ② 이 판정자 기록 취소 ③ 이 판정자의 판정 완료 표시 지움(남은 판정자만으로 '완료'를 세고, 새 판정자가 들어오면 그와 두
+       판정자 규칙). ①~③은 한 트랜잭션(store.revoke_judge_cascade) — 저장소가 실패하면 아무것도 바뀌지 않고 RuntimeError(일부만 바뀌어
+       판정자 하나로 필수 문장이 풀리는 중간 상태가 없게, 피드백 세션 12-05 검토)."""
+    partners = store.judge_partners(judge)
+    if partners is None:
+        raise RuntimeError(f"저장소에서 짝 기록을 읽지 못해 되돌리기를 멈췄습니다 — 아무것도 바꾸지 않았습니다({judge})")
+    groups: Dict[Tuple[str, str], List[Resolution]] = {}
+    for o in partners:
+        groups.setdefault((o.sha256, o.sentence_id), []).append(o)
+    demote = []
+    for others in groups.values():
         if len({o.judge for o in others}) >= DUAL_JUDGES:
             continue                                         # 남은 판정자 둘 이상이 같은 판단 — 확정 유지
         for o in others:
             back = initial_status(o.source, o.verdict, o.tier)
-            if o.status == ACTIVE and back != ACTIVE and store.set_resolution_status(o.id, back):
-                demoted += 1
-    revoked = store.revoke_judge(judge)
-    rounds = store.unmark_judge(judge)
-    return {"demoted": demoted, "revoked": revoked, "rounds": rounds}
+            if o.status == ACTIVE and back != ACTIVE:
+                demote.append((o.id, back))
+    n = store.revoke_judge_cascade(judge, demote)
+    if n is None:
+        raise RuntimeError(f"되돌리기가 저장소에서 실패했습니다 — 한 트랜잭션이라 아무것도 바뀌지 않았습니다({judge})")
+    return n
 
 
 # ------------------------------------------------------------------ 공고 전체 훑기의 추가 발견(운영 1단계 — 피드백 세션 11-30 경계 권고)

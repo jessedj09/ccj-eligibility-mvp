@@ -55,11 +55,23 @@ class DualStore(MemStore):
     def judged_by(self, sha):
         return frozenset(self.done.get(sha, ()))
 
-    def unmark_judge(self, judge):
-        n = sum(1 for js in self.done.values() if judge in js)
+    def judge_rounds(self):
+        return {sha: {j: None for j in js} for sha, js in self.done.items()}
+
+    def judge_partners(self, judge):
+        mine = {(r.sha256, r.sentence_id) for r in self.rows if r.judge == judge and r.source == "session"
+                and r.verdict == CR.NOT_CONDITION and r.status != CR.REVOKED}
+        return [r for r in self.rows if r.source == "session" and r.judge != judge and r.verdict == CR.NOT_CONDITION
+                and r.status != CR.REVOKED and (r.sha256, r.sentence_id) in mine]
+
+    def revoke_judge_cascade(self, judge, demote):
+        for rid, status in demote:
+            self.set_resolution_status(rid, status)
+        revoked = self.revoke_judge(judge)
+        rounds = sum(1 for js in self.done.values() if judge in js)
         for js in self.done.values():
             js.discard(judge)
-        return n
+        return {"demoted": len(demote), "revoked": revoked, "rounds": rounds}
 
 
 def _vote(s, d, sent, verdict, judge):
@@ -67,7 +79,7 @@ def _vote(s, d, sent, verdict, judge):
 
 
 def _apply(s, d):
-    return CR.apply(d, SHA, s.resolutions_for(SHA, d.template), done=s.judged_by(SHA))
+    return CR.apply(d, SHA, s.resolutions_for(SHA, d.template), done=s.judged_by(SHA), rounds=s.judge_rounds())
 
 
 def test_both_not_condition_releases_both_new_keeps_and_split_annotates(d):
@@ -326,8 +338,6 @@ def test_db_judge_rounds_round_trip():
         assert s.judged_by(SHA) == frozenset()
         assert s.mark_judged(SHA, A) and s.mark_judged(SHA, A) and s.mark_judged(SHA, B)
         assert s.judged_by(SHA) == BOTH and set(s.judge_rounds()[SHA]) == BOTH
-        assert s.mark_judged(OTHER, A) and s.unmark_judge(A) == 2 and s.judged_by(SHA) == frozenset({B})   # 판정자 되돌리기(12-04)
-        assert s.unmark_judge(A) == 0 and s.judge_resolutions(A) == []
         assert s.migrate()
     finally:
         s._run(lambda c: c.execute(f'DROP SCHEMA "{schema}" CASCADE'))
@@ -433,8 +443,11 @@ THIRD = "c" * 64
 C = "api-c"
 
 
-def _vote_at(s, d, sha, sent, verdict, judge):
-    return CR.record(s, d, sha, *sent, verdict, "session", judge)
+def _vote_at(s, d, sha, sent, verdict, judge, done=True):
+    r = CR.record(s, d, sha, *sent, verdict, "session", judge)
+    if done:
+        s.mark_judged(sha, judge)                          # 그 공고를 판정 완료(문장 사전은 완료한 판정자 기록만 — 12-05)
+    return r
 
 
 def test_session_dictionary_needs_two_judges_on_enough_notices(d):
@@ -554,3 +567,63 @@ def test_revoking_one_judge_brings_the_hold_back_on_other_notices_too(d):
     assert _apply(s, d).unclassified == [IN_AREA]
     CR.revoke_judge(s, B)
     assert _apply(s, d).unclassified == d.unclassified
+
+
+def test_dictionary_counts_only_judges_who_finished_that_notice(d):
+    """피드백 세션 12-05 검토 ②: 중간에 끊긴 실행(기록 일부만 있고 판정 완료 표시 없음)의 판정은 문장 사전의 일치로 세지 않는다."""
+    s = DualStore()
+    for sha in (OTHER, THIRD):
+        _vote_at(s, d, sha, OUTSIDE, CR.NOT_CONDITION, A)
+        _vote_at(s, d, sha, OUTSIDE, CR.NOT_CONDITION, B, done=(sha == OTHER))     # THIRD에서 B는 완료 표시 없음
+    assert _apply(s, d).unclassified == d.unclassified
+    s.mark_judged(THIRD, B)
+    assert _apply(s, d).unclassified == [IN_AREA]
+    assert CR.apply(d, SHA, s.resolutions_for(SHA, d.template)).unclassified == d.unclassified   # 완료 정보가 없으면 세션 판정은 옮기지 않음
+
+
+class Failing(DualStore):
+    """저장소 실패를 흉내 — 읽기 실패(None) 또는 되돌리기 트랜잭션 실패(None)."""
+
+    def __init__(self, partners_fail=False, cascade_fail=False):
+        super().__init__()
+        self.partners_fail, self.cascade_fail = partners_fail, cascade_fail
+
+    def judge_partners(self, judge):
+        return None if self.partners_fail else super().judge_partners(judge)
+
+    def revoke_judge_cascade(self, judge, demote):
+        return None if self.cascade_fail else super().revoke_judge_cascade(judge, demote)
+
+
+@pytest.mark.parametrize("fail", ["partners", "cascade"])
+def test_revoke_judge_fails_closed_and_changes_nothing(d, fail):
+    """피드백 세션 12-05 검토 ①: 저장소가 중간에 실패해도 '판정자 하나로 필수 문장이 풀리는' 중간 상태가 생기지 않는다 — 오류로 멈추고 그대로."""
+    s = Failing(partners_fail=fail == "partners", cascade_fail=fail == "cascade")
+    for j in (A, B):
+        _vote(s, d, IN_AREA, CR.NOT_CONDITION, j)
+        s.mark_judged(SHA, j)
+    before = (list(s.rows), s.judged_by(SHA))
+    with pytest.raises(RuntimeError, match="아무것도"):
+        CR.revoke_judge(s, A)
+    assert (s.rows, s.judged_by(SHA)) == before
+
+
+@pytest.mark.skipif(not TEST_URL, reason="TEST_DATABASE_URL 없음 — 실제 DB 시험은 CI(postgres 서비스)에서")
+def test_db_revoke_judge_cascade_round_trip(d):
+    schema = "t_" + uuid.uuid4().hex[:10]
+    s = S.Store(TEST_URL, schema=schema)
+    try:
+        assert s.migrate()
+        for j in (A, B):
+            CR.record(s, d, SHA, *IN_AREA, CR.NOT_CONDITION, "session", j)
+            CR.record(s, d, SHA, *OUTSIDE, CR.NOT_CONDITION, "session", j)
+            s.mark_judged(SHA, j)
+        assert {(r.judge, r.page) for r in s.judge_partners(A)} == {(B, IN_AREA[0]), (B, OUTSIDE[0])}
+        assert CR.revoke_judge(s, A) == {"demoted": 1, "revoked": 2, "rounds": 1}
+        left = s.resolutions_for(SHA)
+        assert {(r.judge, r.page, r.status) for r in left} == {(B, IN_AREA[0], CR.PROPOSED), (B, OUTSIDE[0], CR.ACTIVE)}
+        assert s.judged_by(SHA) == frozenset({B}) and s.judge_partners(A) == []
+        assert CR.apply(d, SHA, left, done=s.judged_by(SHA), rounds=s.judge_rounds()).unclassified == [IN_AREA]
+    finally:
+        s._run(lambda c: c.execute(f'DROP SCHEMA "{schema}" CASCADE'))
+        s.close()
