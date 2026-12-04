@@ -1,3 +1,4 @@
 # 2단계 API 판정자(tools/api_judge.py, docs/14) 전용 — API 서버 이미지(requirements-api.txt)·화면 배포와 분리.
 # 2026-12-04 로컬 가짜 서버로 이 판의 messages.stream(output_config·system cache_control)·get_final_message 경로 확인.
 anthropic==2.16.0
+opentelemetry-api<1.46   # anthropic가 의존 — 검증·첫 운영 실행은 1.45.3. 1.46.0은 fastapi 텔레메트리와 충돌(2026-12-05) — requirements-api.txt와 같이 풀 것
