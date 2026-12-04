@@ -640,6 +640,8 @@ def lh_share_sale(nid, residence="수도권", youth_income_quote="청년도시�
                               ["[서울특별시,경기도,인천광역시](공급규칙제4조제3항에따른지역을말함)에거주"],
                               "공고일 현재 서울특별시·인천광역시·경기도에 주민등록이 되어 있는지",
                               {"in": [{"var": "residence_area"}, capital_areas()]}))
+        if layer != "청년":                                  # 청년은 19~39세 조건이 이미 있음
+            conds.append(sale_adult(p))
         conds.append(cond(f"{p}-rewin", "rewin_restricted", ["재당첨제한기간내에있는"],
                           "본인·세대원이 재당첨 제한 기간 중이 아닌지(부적격 당첨 후 1년 이내도 신청 불가)",
                           {"eq": [{"var": "rewin_restricted"}, False]}))
@@ -865,6 +867,8 @@ def lh_select_rental(nid, residence="수도권", youth_income_quote="청년특�
                               ["[서울특별시,경기도,인천광역시](공급규칙제4조제3항에따른지역을말함)에거"] if layer == "청년" else [head],
                               "공고일 현재 서울특별시·인천광역시·경기도에 주민등록이 되어 있는지",
                               {"in": [{"var": "residence_area"}, capital_areas()]}))
+        if layer != "청년":                                  # 청년은 19~39세 조건이 이미 있음
+            conds.append(sale_adult(p))
         conds.append(cond(f"{p}-rewin", "rewin_restricted", ["재당첨제한기간내에있는"],
                           "본인·세대원이 재당첨 제한 기간 중이 아닌지(부적격 당첨 후 1년 이내도 신청 불가)",
                           {"eq": [{"var": "rewin_restricted"}, False]}))
@@ -1231,6 +1235,23 @@ NH_CHILD6 = {"if": [{"is": [{"var": "has_children"}, False]}, False,
                     {"gte": [{"var": "youngest_child_birth_date"}, {"fn": "young_child_cutoff"}]}]}
 NH_DURATION = {"any": [{"gte": [{"var": "marriage_date"}, {"fn": "marriage_cutoff"}]}, NH_CHILD6]}
 NH_PREFIX = {"신혼부부": "M", "예비신혼부부": "P", "한부모": "S"}
+# 분양(신혼희망타운·LH 공공분양·SH 토지임대부)의 성년 요건 — 「주택공급에 관한 규칙」 '성년자' = 민법상 성년 + 자녀를 양육하거나 형제자매를
+# 부양하는 미성년 세대주. 원문 예외 문장(공고마다 같은 표준 문장)을 근거로, 19세 이상 충족 · 18세 이하 수동 확인(예외는 묻지 않음) ·
+# 모르면 정보 부족(2026-12-05 사용자 결정 — 성인 판정은 그대로, 미성년을 '지원 불가'로 단정하지 않음).
+# 인용은 두 표현('부양해야하거나,자녀를부양하여야하는' / '부양하거나,자녀를양육하는' — 2024 사전청약)에 공통인 앞부분만
+SALE_MINOR_Q = "미성년자는직계존속의사망,실종선고및행방불명등으로형제자매를부양"
+SALE_ADULT = {"any": [{"gte": [{"var": "age"}, 19]},
+                      {"lte": [{"var": "age"}, 18],
+                       "review_if_true": {"code": "AMBIGUOUS_SOURCE",
+                                          "detail": "미성년자는 부모의 사망·실종 등으로 형제자매를 부양하거나 자녀를 양육하는 세대주(자녀·형제자매가 "
+                                                    "같은 등본에 있어야 함) 등 예외에 해당할 때만 신청할 수 있습니다. 예외 해당 여부는 이 화면이 "
+                                                    "묻지 않으니 공고문 원문을 확인하세요."}}]}
+
+
+def sale_adult(p, quotes=()):
+    return cond(f"{p}-adult", "age", list(quotes) + [SALE_MINOR_Q],
+                "성년(만 19세 이상)인지 — 미성년자는 자녀를 양육하거나 형제자매를 부양하는 세대주 등 예외에 해당할 때만 신청 가능",
+                SALE_ADULT)
 
 
 def newlywed_town_sale(nid, open_quote=None, eligibility_quote=None, residence=None, layer_quotes=None):
@@ -1259,9 +1280,8 @@ def newlywed_town_sale(nid, open_quote=None, eligibility_quote=None, residence=N
             conds.append(cond(f"{p}-region", "residence_area", [head],
                               "공고일 현재 수도권(서울특별시·인천광역시·경기도)에 주민등록이 되어 있는지",
                               {"in": [{"var": "residence_area"}, capital_areas()]}))
-        if open_quote:
-            conds.append(cond(f"{p}-adult", "age", [head], "만 19세 이상인지", {"gte": [{"var": "age"}, 19]}))
-        else:
+        conds.append(sale_adult(p, [head] if open_quote else ()))
+        if not open_quote:
             table = "nhtown_single" if layer == "한부모" else "nhtown_terms"
             conds += [
                 cond(f"{p}-account", "has_subscription_account/subscription_months/subscription_payment_count",
@@ -1341,6 +1361,7 @@ def public_sale(nid, residence=None, small=True, large=True):
             conds.append(cond(f"{p}-region", "residence_area", ["에거주하면서아래조건"],
                               "공고일 현재 수도권(서울특별시·경기도·인천광역시)에 주민등록이 되어 있는지",
                               {"in": [{"var": "residence_area"}, capital_areas()]}))
+        conds.append(sale_adult(p))
         conds.append(cond(f"{p}-rewin", "rewin_restricted", ["재당첨제한기간내에있는분및그세대에속한분"],
                           "본인·세대원이 재당첨 제한 기간 중이 아닌지(부적격 당첨 후 1년 이내도 신청 불가)",
                           {"eq": [{"var": "rewin_restricted"}, False]}))
@@ -1464,6 +1485,8 @@ def sh_land_sale(nid, residence=None, overheated=True):
             conds.append(cond(f"{p}-region", "residence_area", ["에거주하면서아래조건"],
                               "공고일 현재 서울특별시·인천광역시·경기도에 주민등록이 되어 있는지",
                               {"in": [{"var": "residence_area"}, capital_areas()]}))
+        if layer != "청년":                                  # 청년은 19~39세 조건이 이미 있음
+            conds.append(sale_adult(p))
         conds.append(cond(f"{p}-rewin", "rewin_restricted", ["재당첨제한기간내에있는분"],
                           "본인·세대원이 재당첨 제한 기간 중이 아닌지(부적격 당첨 후 1년 이내도 신청 불가)",
                           {"eq": [{"var": "rewin_restricted"}, False]}))

@@ -75,7 +75,7 @@ def test_open_remaining_units_ignore_savings_income_assets(nid):
                 rewin_restricted=None, past_special_supply=None, residence_area="부산광역시")
     for layer in ("신혼부부", "예비신혼부부", "한부모"):
         assert v(nid, layer, **rich) == "ELIGIBLE"
-    assert v(nid, age=18) == "INELIGIBLE"
+    assert v(nid, age=18) == "MANUAL_REVIEW"       # 미성년 세대주 예외(원문 p.2) — 지원 불가로 단정하지 않음(2026-12-05)
     assert v(nid, home_ownership="주택보유") == "INELIGIBLE"
     assert v(nid, marriage_date=date(2010, 1, 1), household_size=2) == "INELIGIBLE"
 
