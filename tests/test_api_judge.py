@@ -278,9 +278,58 @@ def test_offline_run_writes_answers_and_run_log(tmp_path, monkeypatch):
 
 
 # ------------------------------------------------------------------ 판정 대기 공고 차례로(run — Actions용)
+def _live(sha=SHA, start="2026-12-01", end="2099-12-31", status="접수중", title="시험 행복주택", **kw):
+    """수집 공고 행 — 수집 작업이 그 공고문을 직접 내려받아 분석했다(detail_key.auto = 그 지문)."""
+    row = {"source": "lh", "external_id": f"x-{(sha or 'none')[:6]}-{title}", "title": title, "issuer": "LH", "kind": "행복주택",
+           "region": "서울", "announced": "2026-11-20", "window_start": start, "window_end": end, "status": status,
+           "url": "", "detail_key": {"auto": {"sha": sha}} if sha else {}, "program": None, "template": None,
+           "registered_id": None, "route": None}
+    row.update(kw)
+    return row
+
+
 class RoundStore(ToolStore):
+    def __init__(self, d, live=None):
+        super().__init__(d)
+        self.live = [_live()] if live is None else live
+
     def judge_rounds(self):
         return {sha: {j: "t" for j in js} for sha, js in self.done.items()}
+
+    def live_notices(self, open_only=True, limit=500):
+        return list(self.live)          # 시험에서는 open_only로 거르지 않는다 — 마감 걸러내기는 api_judge가 직접 하는지 본다
+
+
+TODAY = __import__("datetime").date(2026, 12, 5)
+
+
+@pytest.mark.parametrize("row, picked", [
+    (_live(), "open"),                                                        # 접수 중
+    (_live(start="2026-12-08", end="2026-12-12"), "upcoming"),                # 접수 예정
+    (_live(start=None, end=None, status="공고중"), "unknown"),                # 날짜 못 읽음 + 모집 상태
+    (_live(start=None, end=None, status="정정공고중"), None),                 # 날짜 못 읽음 + 그 밖 상태 — 빼기
+    (_live(start="2026-11-20", end="2026-12-04"), None),                      # 어제 마감
+    (_live(start=None, end=None, status="접수마감"), None),                   # 마감 상태
+    (_live(sha=None), None),                                                  # 수집 목록에 안 이어진 분석(업로드 등)
+])
+def test_scope_keeps_open_and_upcoming_only(d, row, picked):
+    s = RoundStore(d, live=[row])
+    got = AJ.pending_for(s, [OPUS, SONNET], today=TODAY)
+    assert [r["schedule"]["code"] for r, _ in got] == ([picked] if picked else [])
+
+
+def test_scope_orders_by_deadline_and_uses_earliest_row(d, monkeypatch):
+    other = "b" * 64
+    s = RoundStore(d, live=[_live(other, end="2026-12-20"), _live(SHA, end="2026-12-15", title="가"),
+                            _live(SHA, end="2026-12-07", title="나"), _live(other, start=None, end=None, status="모집중", title="다")])
+    monkeypatch.setattr(s, "analyzed_notices", lambda days=120, version=None: [{"sha256": SHA}, {"sha256": other}])
+    monkeypatch.setattr(CR, "pending_rounds", lambda store: [({"sha256": other}, 3, {}), ({"sha256": SHA}, 2, {})])
+    got = AJ.pending_for(s, [OPUS, SONNET], today=TODAY)
+    assert [(r["sha256"], r["schedule"]["end"]) for r, _ in got] == [(SHA, "2026-12-07"), (other, "2026-12-20")]
+
+
+def test_scope_empty_without_live_rows(d):
+    assert AJ.pending_for(RoundStore(d, live=[]), [OPUS, SONNET], today=TODAY) == []
 
 
 def test_run_judges_pending_records_only_with_flag_and_skips_when_done(d, tmp_path, monkeypatch):

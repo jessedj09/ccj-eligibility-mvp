@@ -1,5 +1,5 @@
 # 2단계 API 판정자(docs/14) — 판정 대기 공고의 미분류 문장을 Claude API 모델 둘이 따로 판정. **꺼 둔 초안**:
-# 예약 실행(schedule) 없음, 손으로 시작(workflow_dispatch)해도 저장소 변수 CCJ_API_JUDGE_ENABLED가 'true'일 때만 돈다.
+# 판정 대상 = 접수 중·예정 공고(마감 임박 순, docs/14 13절). 예약 실행(schedule) 없음, 손으로 시작(workflow_dispatch)해도 저장소 변수 CCJ_API_JUDGE_ENABLED가 'true'일 때만 돈다.
 # 켜기·예약 추가·운영 DB 기록(record)은 각각 사용자 승인(docs/14 9절). 판정자 모델은 저장소 변수 CCJ_JUDGE_A·CCJ_JUDGE_B
 # (예: claude-opus-5-5:high) — 운영 중에는 바꾸지 않는다(판정자 이름이 바뀌면 이전 완료 기록과 섞여 보류가 늘어남).
 # 비밀값: CCJ_ANTHROPIC_API_KEY(Console 워크스페이스 키 — ANTHROPIC_API_KEY라는 이름은 쓰지 않음), LIVE_DATABASE_URL(수집 작업과 같은 운영 DB).

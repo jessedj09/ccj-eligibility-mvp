@@ -455,12 +455,59 @@ def cmd_notice(a) -> int:
     return 0 if (rec["recorded"] or not a.record) else 1
 
 
-def pending_for(store, judges: Sequence[Judge]) -> List[Tuple[Dict[str, Any], int]]:
-    """판정할 공고 — 지금 판 분석에 미분류 문장이 있고, 이 판정자들이 아직 다 완료하지 않은 공고(clause_resolution.pending_rounds 기준).
-    접수 중·예정만 고를지는 사용자 결정 대기(docs/14 2절) — 지금은 거르지 않는다."""
+OPEN_STATUS = ("모집중", "공고중", "접수중")    # 접수기간을 못 읽은 수집 공고는 이 상태일 때만(find.schedule_of 'unknown' 문구와 같은 기준)
+
+
+def _today():
+    from schedule import KST
+    return datetime.now(KST).date()
+
+
+def live_scope(store, today=None) -> Dict[str, Dict[str, Any]]:
+    """판정 대상 공고(2026-12-05 사용자 결정) — 수집 목록(흥신소와 같은 연결: find.relink + match_analyzed, 마감 포함 peers)에 이어진
+    분석 공고 중 접수 중·접수 예정인 것. 접수기간을 못 읽은 공고는 수집 상태가 모집중·공고중·접수중이고 마감 상태가 아닐 때만.
+    마감 공고·수집 목록에 안 이어진 업로드는 뺀다. → {sha256: {code, end, start, status}} (같은 분석에 수집 행이 여럿이면 마감이 이른 것)."""
+    import analysis
+    import find
+    import live_notices as LN
+    today = today or _today()
+    rows = find.relink(store.live_notices(open_only=True, limit=1000))
+    if not rows:
+        return {}
+    analyzed = store.analyzed_notices(version=analysis.analysis_version())
+    peers = LN.merge_duplicates(store.live_notices(open_only=False, limit=5000))
+    out: Dict[str, Dict[str, Any]] = {}
+    for row in rows:
+        if not find._is_open(row, today):
+            continue
+        sha = find.match_analyzed(row, analyzed, peers)
+        if not sha:
+            continue
+        sc = find.schedule_of(row, today)
+        if sc["code"] == "unknown" and row.get("status") not in OPEN_STATUS:
+            continue
+        cur = {"code": sc["code"], "end": sc["end"], "start": sc["start"], "status": row.get("status")}
+        if sha not in out or _deadline(cur) < _deadline(out[sha]):
+            out[sha] = cur
+    return out
+
+
+def _deadline(sc: Dict[str, Any]) -> str:
+    """마감 임박 순 정렬 키 — 마감일, 없으면 시작일, 둘 다 모르면 맨 뒤."""
+    return sc.get("end") or sc.get("start") or "9999-12-31"
+
+
+def pending_for(store, judges: Sequence[Judge], today=None) -> List[Tuple[Dict[str, Any], int]]:
+    """판정할 공고 — 지금 판 분석에 미분류 문장이 있고(clause_resolution.pending_rounds) 이 판정자들이 아직 다 완료하지 않았으며,
+    접수 중·예정인 공고(live_scope). 마감 임박 순."""
     import clause_resolution as CR
     names = {j.name for j in judges}
-    return [(row, n) for row, n, done in CR.pending_rounds(store) if not names <= set(done)]
+    todo = [(row, n) for row, n, done in CR.pending_rounds(store) if not names <= set(done)]
+    if not todo:
+        return []
+    scope = live_scope(store, today)
+    todo = [(dict(row, schedule=scope[row["sha256"]]), n) for row, n in todo if row["sha256"] in scope]
+    return sorted(todo, key=lambda t: _deadline(t[0]["schedule"]))
 
 
 def cmd_run(a) -> int:
@@ -490,7 +537,8 @@ def cmd_run(a) -> int:
         for r in results:
             spent += r.cost_usd
             append_jsonl(out / "runs.jsonl", run_row(p, r, pair_ok(results), rec["recorded"]))
-        print(f"{row['sha256'][:12]} 문장 {len(p['sentences'])}개 — "
+        sc = row.get("schedule") or {}
+        print(f"{row['sha256'][:12]} {sc.get('code', '')} 마감 {sc.get('end') or '모름'} 문장 {len(p['sentences'])}개 — "
               + " · ".join(f"{r.judge.name} {'성공' if r.ok else '실패'}" for r in results)
               + f" — {'기록' if rec['recorded'] else rec['why']} — 누적 ${spent:.4f}")
     return 1 if failed else 0
