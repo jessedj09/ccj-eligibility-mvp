@@ -210,6 +210,8 @@ class NullStore:
     def list_resolutions(self, status=None, limit=500): return []
     def set_resolution_status(self, rid, status): return False
     def revoke_judge(self, judge): return 0
+    def judge_resolutions(self, judge): return []
+    def unmark_judge(self, judge): return 0
     def mark_judged(self, sha, judge): return False
     def judged_by(self, sha): return frozenset()
     def judge_rounds(self): return {}
@@ -652,6 +654,20 @@ class Store(NullStore):
         """판정자 단위 되돌리기 — 그 판정자의 기록을 모두 취소(되돌린 문장은 다시 보류)."""
         cur = self._run(lambda c: c.execute(
             "UPDATE clause_resolutions SET status = 'revoked', updated_at = now() WHERE judge = %s AND status <> 'revoked'", (judge,)))
+        return cur.rowcount
+
+    @_safe([])
+    def judge_resolutions(self, judge) -> list:
+        """그 판정자의 취소 안 된 기록 전부(판 무관) — clause_resolution.revoke_judge가 동의로 확정된 짝 기록을 찾는 데."""
+        rows = self._run(lambda c: c.execute(
+            f"""SELECT {', '.join(self._RES_COLS)} FROM clause_resolutions WHERE judge = %s AND status <> 'revoked'
+                ORDER BY id""", (judge,)).fetchall())
+        return self._resolutions(rows)
+
+    @_safe(0)
+    def unmark_judge(self, judge) -> int:
+        """그 판정자의 판정 완료 표시를 모두 지운다(판정자 되돌리기 — 남은 판정자만으로 완료를 센다)."""
+        cur = self._run(lambda c: c.execute("DELETE FROM judge_rounds WHERE judge = %s", (judge,)))
         return cur.rowcount
 
     @_safe(False)

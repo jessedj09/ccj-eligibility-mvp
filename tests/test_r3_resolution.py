@@ -64,6 +64,9 @@ class MemStore(S.NullStore):
         self.rows = [dataclasses.replace(r, status=CR.REVOKED) if r.judge == judge else r for r in self.rows]
         return n
 
+    def judge_resolutions(self, judge):
+        return [r for r in self.rows if r.judge == judge and r.status != CR.REVOKED]
+
 
 def test_sentence_id_matches_parsing_session_definition():
     import sentence_check as SC
@@ -222,7 +225,9 @@ def test_db_resolutions_round_trip(d):
         assert CR.apply(d, SHA, got).unclassified == []
         CR.record(s, d, SHA, *IN_AREA, CR.NOT_CONDITION, "operator", "세션B")
         assert next(r for r in s.resolutions_for(SHA) if r.id == a.id).status == CR.ACTIVE
+        assert [r.judge for r in s.judge_resolutions("세션B")] == ["세션B"]      # 판정자 되돌리기가 짝 기록을 찾는 데(12-04)
         assert s.revoke_judge("세션A") == 2 and len(s.list_resolutions(status=CR.REVOKED)) == 2
+        assert s.judge_resolutions("세션A") == []
         assert s.migrate()
         # 장부 문장 자르기 판(ledger_units): 새 기록은 지금 판, 다른 판 기록은 남기되 읽지 않음(파싱 세션 12-02)
         c = CR.record(s, d, SHA, *OUTSIDE, CR.NOT_CONDITION, "operator", "세션C")

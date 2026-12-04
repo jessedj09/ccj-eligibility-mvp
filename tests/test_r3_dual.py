@@ -17,7 +17,7 @@ import grading
 import pytest
 import source_verify as sv
 import store as S
-from test_r3_resolution import IN_AREA, OUTSIDE, SHA, MemStore, youth
+from test_r3_resolution import IN_AREA, OTHER, OUTSIDE, SHA, MemStore, youth
 
 A, B = "ProjectCCJ_work", "parsing"
 BOTH = frozenset({A, B})
@@ -54,6 +54,12 @@ class DualStore(MemStore):
 
     def judged_by(self, sha):
         return frozenset(self.done.get(sha, ()))
+
+    def unmark_judge(self, judge):
+        n = sum(1 for js in self.done.values() if judge in js)
+        for js in self.done.values():
+            js.discard(judge)
+        return n
 
 
 def _vote(s, d, sent, verdict, judge):
@@ -320,6 +326,8 @@ def test_db_judge_rounds_round_trip():
         assert s.judged_by(SHA) == frozenset()
         assert s.mark_judged(SHA, A) and s.mark_judged(SHA, A) and s.mark_judged(SHA, B)
         assert s.judged_by(SHA) == BOTH and set(s.judge_rounds()[SHA]) == BOTH
+        assert s.mark_judged(OTHER, A) and s.unmark_judge(A) == 2 and s.judged_by(SHA) == frozenset({B})   # 판정자 되돌리기(12-04)
+        assert s.unmark_judge(A) == 0 and s.judge_resolutions(A) == []
         assert s.migrate()
     finally:
         s._run(lambda c: c.execute(f'DROP SCHEMA "{schema}" CASCADE'))
@@ -418,3 +426,131 @@ def test_full_scan_finding_both_widen_goes_to_widening(d, pages, monkeypatch):
         s.mark_judged(SHA, j)
     d2 = _apply(s, d)
     assert d2.unclassified == [] and [p for p, _ in d2.widening] == [3]
+
+
+# ------------------------------------------------------------------ 12-04 빈틈 ①② — 문장 사전·판정자 되돌리기(운영 기록 시작 전)
+THIRD = "c" * 64
+C = "api-c"
+
+
+def _vote_at(s, d, sha, sent, verdict, judge):
+    return CR.record(s, d, sha, *sent, verdict, "session", judge)
+
+
+def test_session_dictionary_needs_two_judges_on_enough_notices(d):
+    """빈틈 ①: 판정자 하나의 '참고' 문장 확정은 그 공고에서만 — 같은 사업 다른 공고로는 두 판정자 일치가 SESSION_DICT_MIN_NOTICES건 있어야."""
+    assert CR.SESSION_DICT_MIN_NOTICES == 2
+    s = DualStore()
+    assert _vote_at(s, d, OTHER, OUTSIDE, CR.NOT_CONDITION, A).status == CR.ACTIVE     # 참고 문장 — 판정자 하나로 그 공고에선 확정
+    assert _apply(s, d).unclassified == d.unclassified                                  # 다른 공고로는 옮기지 않음
+    _vote_at(s, d, THIRD, OUTSIDE, CR.NOT_CONDITION, B)
+    assert _apply(s, d).unclassified == d.unclassified                                  # 공고마다 판정자 하나씩 — 아직
+    _vote_at(s, d, OTHER, OUTSIDE, CR.NOT_CONDITION, B)
+    assert _apply(s, d).unclassified == d.unclassified                                  # 두 판정자 일치 공고 1건 — 아직
+    _vote_at(s, d, THIRD, OUTSIDE, CR.NOT_CONDITION, A)
+    d2 = _apply(s, d)                                                                   # 2건 — 옮김
+    assert d2.unclassified == [IN_AREA] and [(r.via, r.status) for r in d2.resolved] == [("dictionary", CR.ACTIVE)]
+    _vote_at(s, d, THIRD, OUTSIDE, CR.NEW_CONDITION, C)                                 # 같은 사업 어디서든 '새 조건'이면 막음(그대로)
+    assert _apply(s, d).unclassified == d.unclassified
+
+
+REQ = (3, "신청자 본인은 서울특별시에 6개월 이상 거주하여야 합니다")    # 자격 영역 안 — 필수, 지시어 없음(IN_AREA는 '해당'이라 사전 제외)
+
+
+def test_session_dictionary_counts_required_agreement_and_operator_still_moves_alone(d):
+    d = dataclasses.replace(d, unclassified=[REQ, OUTSIDE])
+    assert CR.tier(d.doc, *REQ) == CR.REQUIRED
+    s = DualStore()
+    for sha in (OTHER, THIRD):
+        _vote_at(s, d, sha, REQ, CR.NOT_CONDITION, A)
+        assert _apply(s, d).unclassified == d.unclassified                              # 필수 — 판정자 하나(초안)는 옮기지 않음
+        _vote_at(s, d, sha, REQ, CR.NOT_CONDITION, B)                                   # 두 번째 동의로 둘 다 확정
+    assert _apply(s, d).unclassified == [OUTSIDE]
+    s = DualStore()
+    s.save_resolution(CR.make(d, OTHER, *OUTSIDE, CR.NOT_CONDITION, "operator", "운영자1"))   # 사람 기록은 하나로(지금과 같음)
+    assert _apply(s, d).unclassified == [REQ]
+
+
+def test_revoke_judge_undoes_partner_confirmation_and_done_mark(d):
+    """빈틈 ②·모델 교체: A를 되돌리면 A 동의로 확정된 B의 필수 문장 기록은 처음 상태로, A의 완료 표시도 지움 — 새 판정자 C와 다시 두 판정자 규칙."""
+    s = DualStore()
+    for j in (A, B):
+        _vote(s, d, IN_AREA, CR.NOT_CONDITION, j)
+        _vote(s, d, OUTSIDE, CR.NOT_CONDITION, j)
+        s.mark_judged(SHA, j)
+    assert _apply(s, d).unclassified == []
+    assert CR.revoke_judge(s, A) == {"demoted": 1, "revoked": 2, "rounds": 1}
+    assert s.judged_by(SHA) == frozenset({B})
+    assert next(r for r in s.rows if r.judge == B and r.page == IN_AREA[0]).status == CR.PROPOSED
+    d2 = _apply(s, d)
+    assert d2.unclassified == [IN_AREA]                    # 필수 문장은 판정자 하나로 풀리지 않음 — 다시 보류
+    assert [(r.page, r.via) for r in d2.resolved] == [(OUTSIDE[0], "direct")]   # 참고 문장은 판정자 하나로 확정(11-15 설계 그대로)
+    for sent in (IN_AREA, OUTSIDE):
+        _vote(s, d, sent, CR.NOT_CONDITION, C)
+    s.mark_judged(SHA, C)
+    assert _apply(s, d).unclassified == []                 # B + C 두 판정자 규칙
+    # C가 '새 조건'이었다면 갈림('직접 확인 필요')
+    s2 = DualStore()
+    for j in (A, B):
+        _vote(s2, d, IN_AREA, CR.NOT_CONDITION, j)
+        s2.mark_judged(SHA, j)
+    CR.revoke_judge(s2, A)
+    _vote(s2, d, IN_AREA, CR.NEW_CONDITION, C)
+    s2.mark_judged(SHA, C)
+    assert [r.status for r in _apply(s2, d).resolved if r.page == IN_AREA[0]] == [CR.DISPUTED]
+
+
+def test_revoke_keeps_confirmation_when_two_other_judges_agree_and_dictionary_follows(d):
+    d = dataclasses.replace(d, unclassified=[REQ, OUTSIDE])
+    s = DualStore()
+    for sha in (OTHER, THIRD):
+        for j in (A, B, C):
+            _vote_at(s, d, sha, REQ, CR.NOT_CONDITION, j)
+    assert _apply(s, d).unclassified == [OUTSIDE]
+    assert CR.revoke_judge(s, A)["demoted"] == 0           # B·C가 같은 판단 — 확정 유지
+    assert _apply(s, d).unclassified == [OUTSIDE]          # 사전도 B·C로 그대로
+    CR.revoke_judge(s, B)                                  # C 하나만 남음 — 사전에서 빠짐
+    assert _apply(s, d).unclassified == d.unclassified
+    assert all(r.status == CR.PROPOSED for r in s.rows if r.judge == C)
+
+
+def test_cli_revoke_reports_all_three_counts(d, capsys):
+    import resolve_clauses as RC
+    s = DualStore()
+    for j in (A, B):
+        _vote(s, d, IN_AREA, CR.NOT_CONDITION, j)
+        s.mark_judged(SHA, j)
+    RC.cmd_revoke(s, type("A", (), {"judge": A})())
+    assert "1건 취소 · 짝 기록 1건 처음 상태로 · 완료 표시 1건 지움" in capsys.readouterr().out
+
+
+def test_dictionary_for_a_required_sentence_needs_required_judgments_elsewhere(d):
+    """빈틈 ①의 나머지(피드백 세션 12-04): 다른 공고에서 '참고'로 판정된 문장은 이 공고에서 '필수'인 자리에 옮기지 않는다 — 필수로 판정된 기록이면 옮김.
+    사람 기록도 같다(참고로 본 운영자 판정을 필수 자리에 쓰지 않음)."""
+    text = OUTSIDE[1]
+    here = dataclasses.replace(d, unclassified=[(3, text)])                 # 같은 문장이 이 공고에선 자격 영역(p.3) — 필수
+    assert CR.tier(here.doc, 3, text) == CR.REQUIRED and CR.tier(d.doc, *OUTSIDE) == CR.REFERENCE
+    s = DualStore()
+    for sha in (OTHER, THIRD):
+        for j in (A, B):
+            _vote_at(s, d, sha, OUTSIDE, CR.NOT_CONDITION, j)               # 다른 공고에선 p.12 — 참고로 판정
+    assert _apply(s, d).unclassified == [IN_AREA]                           # 참고 자리에는 옮김
+    assert _apply(s, here).unclassified == here.unclassified                # 필수 자리에는 옮기지 않음
+    for sha in (OTHER, THIRD):
+        for j in (A, B):
+            _vote_at(s, d, sha, (3, text), CR.NOT_CONDITION, j)             # 다른 공고에서도 필수로 판정
+    assert _apply(s, here).unclassified == []
+    s = DualStore()
+    s.save_resolution(CR.make(d, OTHER, *OUTSIDE, CR.NOT_CONDITION, "operator", "운영자1"))   # 사람의 참고 판정 하나
+    assert _apply(s, here).unclassified == here.unclassified
+
+
+def test_revoking_one_judge_brings_the_hold_back_on_other_notices_too(d):
+    """피드백 세션 시험 제안: 판정자 하나를 되돌리면 사전으로 풀렸던 다른 공고도 다시 보류."""
+    s = DualStore()
+    for sha in (OTHER, THIRD):
+        for j in (A, B):
+            _vote_at(s, d, sha, OUTSIDE, CR.NOT_CONDITION, j)
+    assert _apply(s, d).unclassified == [IN_AREA]
+    CR.revoke_judge(s, B)
+    assert _apply(s, d).unclassified == d.unclassified

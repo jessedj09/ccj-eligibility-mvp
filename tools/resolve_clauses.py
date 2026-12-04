@@ -6,7 +6,7 @@
     python tools/resolve_clauses.py record <sha256> <쪽> <문장 id 끝 12자 또는 문장> not|new --source operator|session --judge 이름 [--reason 사유]
     python tools/resolve_clauses.py import <후보.json> --judge 이름    # 파싱 세션 판정 후보 — '초안'으로(묶음 C 통과 전 판정에 안 씀)
     python tools/resolve_clauses.py list [--status provisional]
-    python tools/resolve_clauses.py revoke --judge 이름             # 판정자 단위 되돌리기(되돌린 문장은 다시 보류)
+    python tools/resolve_clauses.py revoke --judge 이름             # 판정자 단위 되돌리기(되돌린 문장은 다시 보류 — 동의로 확정된 짝 기록·완료 표시도)
     python tools/resolve_clauses.py packet <sha256> [--out 파일]     # 운영 1단계: 판정자 한 명에게 보낼 요청 묶음(다른 판정자의 답 없음)
     python tools/resolve_clauses.py answer <답.json> --judge 이름   # 그 판정자의 답 기록(문장 판정·추가 발견·완료 표시)
     python tools/resolve_clauses.py rounds                         # 판정 대기 공고(완료한 판정자가 둘 미만)
@@ -234,7 +234,8 @@ def cmd_list(s, a):
 
 
 def cmd_revoke(s, a):
-    print(f"{s.revoke_judge(a.judge)}건 취소 — {a.judge}")
+    n = CR.revoke_judge(s, a.judge)
+    print(f"{n['revoked']}건 취소 · 짝 기록 {n['demoted']}건 처음 상태로 · 완료 표시 {n['rounds']}건 지움 — {a.judge}")
 
 
 def main(argv=None):
