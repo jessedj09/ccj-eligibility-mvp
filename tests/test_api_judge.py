@@ -1,0 +1,313 @@
+# -*- coding: utf-8 -*-
+"""test_api_judge.py — 2단계 API 판정자(tools/api_judge.py, docs/14). 키·네트워크·운영 DB 없이 가짜 클라이언트로.
+
+지키는 것: 원문 전체·다른 판정자 답을 보내지 않음 / 지침 앞부분이 공고마다 같음(캐시) / 어떤 실패든 기록 안 함 /
+두 판정자가 모두 성공했을 때만 둘 다 done=True로 기록 / 묵은 묶음·이미 완료한 판정자는 기록 안 함 / 키는 CCJ_ANTHROPIC_API_KEY만.
+"""
+import json
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
+
+import api_judge as AJ  # noqa: E402
+import clause_resolution as CR  # noqa: E402
+from test_r3_dual import IN_AREA, OUTSIDE, SHA, ToolStore, base, d  # noqa: E402,F401 — 픽스처 재사용
+
+OPUS, SONNET = AJ.Judge("claude-opus-5-5", "high"), AJ.Judge("claude-sonnet-5-5", "high")
+FACTS = [{"id": "past_happy_housing", "question": "q", "help": "h"}]
+
+
+def _packet(ids=("aaaa:3:111111111111", "aaaa:12:222222222222"), **kw):
+    p = {"format": AJ.PACKET_FORMAT, "sha256": "a" * 64, "title": "시험", "template": "t", "guideline": "지침 원문",
+         "answer_format": "옛 답 형식", "basis": {"layers": []}, "facts": FACTS,
+         "sentences": [{"sentence_id": i, "page": 3, "sentence": f"문장 {i}", "tier": "required", "layers": ["청년"],
+                        "context": {"page": 3, "page_text": "쪽 글"}} for i in ids],
+         "full_text": [{"page": 1, "text": "공고 전체 원문 — 보내면 안 됨"}]}
+    p.update(kw)
+    return p
+
+
+def _answer(packet, verdict="조건 아님", **over):
+    items = [{"sentence_id": s["sentence_id"], "verdict": verdict, "reason": "d) 같은 내용",
+              "direction": "좁힘" if verdict == "새 조건" else None, "fact": None} for s in packet["sentences"]]
+    return {"verdicts": items, **over}
+
+
+def _msg(data, stop="end_turn", text=None):
+    usage = SimpleNamespace(input_tokens=1000, output_tokens=200, cache_creation_input_tokens=3000, cache_read_input_tokens=0)
+    body = text if text is not None else json.dumps(data, ensure_ascii=False)
+    return SimpleNamespace(content=[SimpleNamespace(type="thinking", thinking=""), SimpleNamespace(type="text", text=body)],
+                           stop_reason=stop, stop_details=None, usage=usage, id="msg_1")
+
+
+class FakeClient:
+    """messages.stream(**요청) → 판정자(모델)별로 정한 응답. 받은 요청을 남긴다."""
+
+    def __init__(self, by_model):
+        self.by_model, self.requests = by_model, []
+        self.messages = self
+
+    def stream(self, **kw):
+        self.requests.append(kw)
+        out = self.by_model[kw["model"]]
+        if isinstance(out, Exception):
+            raise out
+        msg = out(kw) if callable(out) else out
+
+        class _S:
+            def __enter__(s):
+                return s
+
+            def __exit__(s, *a):
+                return False
+
+            def get_final_message(s):
+                return msg
+        return _S()
+
+
+# ------------------------------------------------------------------ 요청
+def test_request_sends_queue_only_with_cached_guideline_and_fixed_schema():
+    p1, p2 = _packet(), _packet(ids=("bbbb:5:333333333333",), title="다른 공고")
+    r1, r2 = AJ.build_request(p1, OPUS), AJ.build_request(p2, OPUS)
+    user = r1["messages"][0]["content"][0]["text"]
+    assert "공고 전체 원문" not in user and "옛 답 형식" not in user and "full_text" not in user
+    assert "aaaa:3:111111111111" in user and "쪽 글" in user
+    assert r1["system"] == r2["system"] and r1["system"][0]["cache_control"] == {"type": "ephemeral"}
+    assert "지침 원문" in r1["system"][0]["text"] and "대기열 문장" in r1["system"][0]["text"]
+    assert r1["output_config"] == r2["output_config"] and r1["output_config"]["effort"] == "high"
+    schema = r1["output_config"]["format"]["schema"]
+    assert "done" not in schema["properties"] and "findings" not in schema["properties"]   # done은 호출 쪽이 정함
+    assert "fallbacks" not in r1 and "thinking" not in r1 and "temperature" not in r1
+
+
+def test_basis_text_is_sent_when_present():
+    r = AJ.build_request(_packet(basis=None, basis_text="판정 틀 글 — 청년 계층 조건 목록"), OPUS)
+    payload = json.loads(r["messages"][0]["content"][0]["text"].split("\n\n", 1)[1])
+    assert "basis" not in payload and "청년 계층 조건 목록" in payload["basis_text"]
+    both = _payload(AJ.build_request(_packet(basis_text="같은 내용 글"), OPUS))      # basis가 있으면 같은 내용 글은 보내지 않음
+    assert "basis_text" not in both and both["basis"] == {"layers": []}
+
+
+def _payload(req):
+    return json.loads(req["messages"][0]["content"][0]["text"].split("\n\n", 1)[1])
+
+
+def test_page_text_is_sent_once_per_page():
+    p = _packet(ids=("a:3:1", "a:3:2", "a:4:3"))
+    p["sentences"][2]["context"] = {"page": 4, "page_text": "넷째 쪽 글", "prev_page_tail": "셋째 쪽 끝", "heading": "II.›4."}
+    u = _payload(AJ.build_request(p, OPUS))
+    assert u["pages"] == {"3": "쪽 글", "4": "넷째 쪽 글"} and u["prev_page_tails"] == {"4": "셋째 쪽 끝"}
+    assert all("page_text" not in s.get("context", {}) for s in u["sentences"]) and u["sentences"][2]["context"]["heading"] == "II.›4."
+    assert json.dumps(u, ensure_ascii=False).count("쪽 글") == 2
+
+
+def test_system_uses_repository_guideline_when_packet_has_none():
+    r = AJ.build_request(_packet(guideline=None), SONNET)
+    assert "미분류 문장 판정 지침" in r["system"][0]["text"]
+
+
+def test_judge_names_and_parsing():
+    assert OPUS.name == "api-opus-5-5-high" and AJ.Judge.parse("claude-sonnet-5-5").name == "api-sonnet-5-5-high"
+    with pytest.raises(ValueError):
+        AJ.Judge.parse("gpt-5:high")
+    with pytest.raises(ValueError):
+        AJ.Judge.parse("claude-opus-5-5:extreme")
+
+
+def test_packet_kinds_other_than_sentence_are_refused_without_calling():
+    p = _packet()
+    p["sentences"][0]["kind"] = "standard"
+    client = FakeClient({})
+    res = AJ.judge_packet(client, p, [OPUS, SONNET])
+    assert not client.requests and not any(r.ok for r in res) and "kind" in res[0].problems[0]
+    q = _packet()
+    q["sentences"][0]["kind"] = "sentence"
+    assert AJ.check_packet(q) == []
+
+
+# ------------------------------------------------------------------ 답 검증·호출 실패
+def test_validate_requires_every_sentence_once_with_valid_words():
+    p = _packet()
+    ok, probs = AJ.validate(p, _answer(p))
+    assert not probs and len(ok) == 2
+    ids = [s["sentence_id"] for s in p["sentences"]]
+    bad = [
+        {"verdicts": [_answer(p)["verdicts"][0]]},                                                     # 빠짐
+        {"verdicts": _answer(p)["verdicts"] + [_answer(p)["verdicts"][0]]},                            # 중복
+        {"verdicts": _answer(p)["verdicts"] + [{"sentence_id": "x", "verdict": "조건 아님"}]},          # 모르는 id
+        {"verdicts": [{**v, "verdict": "아마도"} for v in _answer(p)["verdicts"]]},
+        {"verdicts": [{**v, "direction": "옆으로"} for v in _answer(p, "새 조건")["verdicts"]]},
+        {"verdicts": [{**v, "fact": "없는사실"} for v in _answer(p, "새 조건")["verdicts"]]},
+        {"nope": []}, [],
+    ]
+    for data in bad:
+        assert AJ.validate(p, data)[1], data
+    # '조건 아님'에 섞여 온 방향·사실은 버림, '새 조건'의 null 방향은 그대로(기록 때 좁힘으로 침)
+    mixed = {"verdicts": [{"sentence_id": ids[0], "verdict": "조건 아님", "reason": "", "direction": "넓힘", "fact": "past_happy_housing"},
+                          {"sentence_id": ids[1], "verdict": "새 조건", "reason": "1)", "direction": None, "fact": "past_happy_housing"}]}
+    out, probs = AJ.validate(p, mixed)
+    assert not probs and (out[0]["direction"], out[0]["fact"]) == (None, None) and out[1]["fact"] == "past_happy_housing"
+
+
+@pytest.mark.parametrize("resp, why", [
+    (RuntimeError("connection reset"), "RuntimeError"),
+    (_msg({}, stop="refusal"), "stop_reason=refusal"),
+    (_msg({}, stop="max_tokens"), "stop_reason=max_tokens"),
+    (_msg(None, text="{깨진 json"), "JSON"),
+])
+def test_any_call_failure_is_not_ok(resp, why):
+    r = AJ.call_judge(FakeClient({OPUS.model: resp}), _packet(), OPUS)
+    assert not r.ok and why in r.error
+
+
+def test_success_records_usage_cost_and_time():
+    p = _packet()
+    r = AJ.call_judge(FakeClient({OPUS.model: _msg(_answer(p))}), p, OPUS)
+    assert r.ok and r.usage["cache_creation_input_tokens"] == 3000
+    assert r.cost_usd == pytest.approx((1000 * 4 + 200 * 20 + 3000 * 4 * 1.25) / 1e6)
+    row = AJ.run_row(p, r, pair=True)
+    assert row["judge"] == "api-opus-5-5-high" and row["cost_usd"] == r.cost_usd and row["new"] == 0
+
+
+def test_cost_table_and_batch_discount():
+    u = {"input_tokens": 1_000_000, "output_tokens": 1_000_000, "cache_read_input_tokens": 1_000_000}
+    assert AJ.cost_usd("claude-sonnet-5-5", u) == pytest.approx(2 + 10 + 0.10)
+    assert AJ.cost_usd("claude-sonnet-5-5", u, batch=True) == pytest.approx((2 + 10 + 0.10) / 2)
+
+
+def test_judges_are_called_independently_with_the_same_packet():
+    p = _packet()
+    client = FakeClient({OPUS.model: _msg(_answer(p)), SONNET.model: _msg(_answer(p, "새 조건"))})
+    res = AJ.judge_packet(client, p, [OPUS, SONNET])
+    assert [r.ok for r in res] == [True, True] and AJ.pair_ok(res)
+    a, b = sorted(client.requests, key=lambda k: k["model"])
+    assert a["messages"] == b["messages"]                     # 같은 묶음 — 다른 판정자의 답은 들어가지 않음
+    assert not AJ.pair_ok([res[0], res[0]]) and not AJ.pair_ok(res[:1])
+
+
+# ------------------------------------------------------------------ 운영 기록(두 판정자 모두 성공할 때만)
+@pytest.fixture
+def op(d, monkeypatch):
+    s = ToolStore(d)
+    monkeypatch.setattr(s, "get_pdf", lambda sha: None)
+    p = AJ.operational_packet(s, SHA)
+    assert "full_text" not in p and {x["sentence_id"] for x in p["sentences"]} == {CR.sentence_id(SHA, *IN_AREA), CR.sentence_id(SHA, *OUTSIDE)}
+    return s, p
+
+
+def _results(p, a=("조건 아님", None), b=("조건 아님", None)):
+    out = []
+    for judge, resp in ((OPUS, a), (SONNET, b)):
+        if isinstance(resp, Exception):
+            out.append(AJ.call_judge(FakeClient({judge.model: resp}), p, judge))
+        else:
+            out.append(AJ.call_judge(FakeClient({judge.model: _msg(_answer(p, resp[0]))}), p, judge))
+    return out
+
+
+def test_both_ok_records_both_as_session_with_api_names_and_done(op):
+    s, p = op
+    got = AJ.record_pair(s, p, _results(p))
+    assert got["recorded"] and not got["warning"]
+    assert s.judged_by(SHA) == {OPUS.name, SONNET.name}
+    rows = s.resolutions_for(SHA)
+    assert {(r.source, r.judge) for r in rows} == {("session", OPUS.name), ("session", SONNET.name)} and len(rows) == 4
+
+
+def test_one_failure_records_nothing(op):
+    s, p = op
+    got = AJ.record_pair(s, p, _results(p, b=RuntimeError("overloaded")))
+    assert not got["recorded"] and s.resolutions_for(SHA) == [] and s.judged_by(SHA) == frozenset()
+
+
+def test_stale_packet_and_already_judged_record_nothing(op):
+    s, p = op
+    stale = dict(p, sentences=p["sentences"] + [{"sentence_id": SHA[:16] + ":9:ffffffffffff", "page": 9, "sentence": "옛 문장"}])
+    got = AJ.record_pair(s, stale, _results(stale))
+    assert not got["recorded"] and "묵은 묶음" in got["why"] and s.resolutions_for(SHA) == []
+    s.mark_judged(SHA, OPUS.name)
+    got = AJ.record_pair(s, p, _results(p))
+    assert not got["recorded"] and "이미" in got["why"] and s.resolutions_for(SHA) == []
+
+
+def test_new_condition_with_direction_and_fact_is_recorded(op):
+    s, p = op
+    res = _results(p, a=("새 조건", None), b=("새 조건", None))
+    got = AJ.record_pair(s, p, res)
+    assert got["recorded"] and {r.verdict for r in s.resolutions_for(SHA)} == {CR.NEW_CONDITION}
+
+
+# ------------------------------------------------------------------ CLI·키
+def test_offline_dry_run_needs_no_key_and_writes_requests(tmp_path, monkeypatch):
+    monkeypatch.delenv(AJ.KEY_ENV, raising=False)
+    f = tmp_path / "p.json"
+    f.write_text(json.dumps(_packet(), ensure_ascii=False), encoding="utf-8")
+    assert AJ.main(["offline", str(f), "--judge", "claude-opus-5-5:high", "--judge", "claude-sonnet-5-5:medium",
+                    "--out", str(tmp_path / "out"), "--dry-run"]) == 0
+    reqs = sorted((tmp_path / "out" / "requests").glob("*.json"))
+    assert [x.name.split(".")[1] for x in reqs] == ["api-opus-5-5-high", "api-sonnet-5-5-medium"]
+    assert "공고 전체 원문" not in reqs[0].read_text(encoding="utf-8")
+
+
+def test_key_only_from_ccj_env(monkeypatch):
+    monkeypatch.delenv(AJ.KEY_ENV, raising=False)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-should-not-be-used")
+    with pytest.raises(SystemExit) as e:
+        AJ.client_from_env()
+    assert "sk-" not in str(e.value)
+
+
+def test_offline_run_writes_answers_and_run_log(tmp_path, monkeypatch):
+    p = _packet()
+    f = tmp_path / "p.json"
+    f.write_text(json.dumps(p, ensure_ascii=False), encoding="utf-8")
+    client = FakeClient({OPUS.model: _msg(_answer(p)), SONNET.model: RuntimeError("boom")})
+    monkeypatch.setattr(AJ, "client_from_env", lambda: client)
+    out = tmp_path / "out"
+    assert AJ.main(["offline", str(f), "--judge", "claude-opus-5-5:high", "--judge", "claude-sonnet-5-5:high", "--out", str(out)]) == 0
+    ans = json.loads((out / f"{'a' * 12}.api-opus-5-5-high.json").read_text(encoding="utf-8"))
+    assert ans["done"] is True and ans["findings"] == [] and len(ans["verdicts"]) == 2
+    assert not (out / f"{'a' * 12}.api-sonnet-5-5-high.json").exists()
+    rows = [json.loads(x) for x in (out / "runs.jsonl").read_text(encoding="utf-8").splitlines()]
+    assert [(r["judge"], r["ok"], r["pair_ok"]) for r in rows] == [("api-opus-5-5-high", True, False), ("api-sonnet-5-5-high", False, False)]
+
+
+# ------------------------------------------------------------------ 판정 대기 공고 차례로(run — Actions용)
+class RoundStore(ToolStore):
+    def judge_rounds(self):
+        return {sha: {j: "t" for j in js} for sha, js in self.done.items()}
+
+
+def test_run_judges_pending_records_only_with_flag_and_skips_when_done(d, tmp_path, monkeypatch):
+    import store as S
+    s = RoundStore(d)
+    monkeypatch.setattr(s, "get_pdf", lambda sha: None)
+    S.reset_store(s)
+    monkeypatch.setattr(AJ, "client_from_env", lambda: FakeClient({OPUS.model: lambda kw: _msg(_echo(kw)), SONNET.model: lambda kw: _msg(_echo(kw))}))
+    args = ["run", "--judge", "claude-opus-5-5:high", "--judge", "claude-sonnet-5-5:high", "--out", str(tmp_path)]
+    assert [r["sha256"] for r, _ in AJ.pending_for(s, [OPUS, SONNET])] == [SHA]
+    assert AJ.main(args) == 0 and s.resolutions_for(SHA) == []                   # --record 없음 = 답 파일만
+    assert AJ.main(args + ["--record"]) == 0 and s.judged_by(SHA) == {OPUS.name, SONNET.name}
+    assert AJ.pending_for(s, [OPUS, SONNET]) == []                               # 다 끝난 공고는 다시 안 함
+
+
+def test_run_failure_exits_nonzero_and_records_nothing(d, tmp_path, monkeypatch):
+    import store as S
+    s = RoundStore(d)
+    monkeypatch.setattr(s, "get_pdf", lambda sha: None)
+    S.reset_store(s)
+    monkeypatch.setattr(AJ, "client_from_env", lambda: FakeClient({OPUS.model: lambda kw: _msg(_echo(kw)), SONNET.model: _msg({}, stop="refusal")}))
+    args = ["run", "--judge", "claude-opus-5-5:high", "--judge", "claude-sonnet-5-5:high", "--out", str(tmp_path), "--record"]
+    assert AJ.main(args) == 1 and s.resolutions_for(SHA) == [] and s.judged_by(SHA) == frozenset()
+
+
+def _echo(kw):
+    """요청에 든 문장마다 '조건 아님' — 가짜 모델."""
+    payload = json.loads(kw["messages"][0]["content"][0]["text"].split("\n\n", 1)[1])
+    return {"verdicts": [{"sentence_id": x["sentence_id"], "verdict": "조건 아님", "reason": "a)", "direction": None, "fact": None}
+                         for x in payload["sentences"]]}
