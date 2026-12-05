@@ -1,7 +1,9 @@
 # 2단계 API 판정자(docs/14) — 판정 대기 공고의 미분류 문장을 Claude API 모델 둘이 따로 판정해 운영 DB에 기록.
-# 판정 대상 = 접수 중·예정 공고(마감 임박 순, docs/14 13절). 예약: 하루 2번 KST 09:40·18:40(수집 작업 매시 15분과 비킴).
-# 켜고 끄기 = 저장소 변수 CCJ_API_JUDGE_ENABLED('true'일 때만 돈다 — 예약·손으로 시작 모두). 끄려면 'false'로 바꾸면 다음 실행부터 멈춘다.
-# 예약 실행은 한 번에 공고 20건·$2까지, 두 답이 모두 성공한 공고만 기록(record). 손으로 시작할 때는 아래 입력으로 바꿀 수 있다(record 기본 false).
+# 판정 대상 = 접수 중·예정 공고(마감 임박 순, docs/14 13절).
+# 시작 = 수집 작업(collect-live-notices)이 끝나면 바로(workflow_run, 2026-12-05 사용자 결정 B) — 새 공고는 수집 작업이 분석하므로 그 직후에 판정.
+# GitHub 예약(schedule)은 붐비면 늦어지거나 버려져(수집 작업 설정 하루 18번 → 실제 2~5번) 고정 시각 예약을 두지 않는다. 수집이 취소·건너뜀이면 판정도 안 함.
+# 켜고 끄기 = 저장소 변수 CCJ_API_JUDGE_ENABLED('true'일 때만 돈다 — 자동·손으로 시작 모두). 끄려면 'false'로 바꾸면 다음 실행부터 멈춘다.
+# 자동 실행은 한 번에 공고 20건·$2까지, 두 답이 모두 성공한 공고만 기록(record). 손으로 시작할 때는 아래 입력으로 바꿀 수 있다(record 기본 false).
 # 판정자 모델은 저장소 변수 CCJ_JUDGE_A·CCJ_JUDGE_B(claude-opus-5-5:high·claude-sonnet-5-5:high — 2026-12-05 확정) — 운영 중에는 바꾸지 않는다
 # (판정자 이름이 바뀌면 이전 완료 기록과 섞여 보류가 늘어남).
 # 비밀값: CCJ_ANTHROPIC_API_KEY(Console 워크스페이스 키 — ANTHROPIC_API_KEY라는 이름은 쓰지 않음), LIVE_DATABASE_URL(수집 작업과 같은 운영 DB).
@@ -9,8 +11,9 @@
 # 실행 기록(runs.jsonl·답 파일·보낸 묶음 *.packet.json)은 실행마다 artifact로 90일 보관 — 검토 세션 주간 표본 대조용.
 name: api-judge
 on:
-  schedule:
-    - cron: "40 0,9 * * *"     # KST 09:40·18:40 (UTC 00:40·09:40)
+  workflow_run:
+    workflows: [collect-live-notices]     # 수집 작업의 name — 이름을 바꾸면 여기도
+    types: [completed]
   workflow_dispatch:
     inputs:
       record:
@@ -30,7 +33,11 @@ concurrency:
   cancel-in-progress: false
 jobs:
   judge:
-    if: vars.CCJ_API_JUDGE_ENABLED == 'true'
+    # 수집 작업은 기본 브랜치에서만(예약·손으로 시작) — 다른 브랜치·취소·건너뜀 뒤에는 돌지 않는다. 수집이 실패해도(공공 API 오류 등) DB의 분석은 그대로라 판정은 한다.
+    if: >-
+      vars.CCJ_API_JUDGE_ENABLED == 'true' && (github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.head_branch == github.event.repository.default_branch &&
+       github.event.workflow_run.conclusion != 'cancelled' && github.event.workflow_run.conclusion != 'skipped'))
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
@@ -38,10 +45,10 @@ jobs:
       DATABASE_URL: ${{ secrets.LIVE_DATABASE_URL }}
       JUDGE_A: ${{ vars.CCJ_JUDGE_A }}
       JUDGE_B: ${{ vars.CCJ_JUDGE_B }}
-      # 예약 실행에는 입력이 없다 — 빈 값이면 예약 기본값(20건·$2·기록)
+      # 자동 실행(수집 뒤)에는 입력이 없다 — 빈 값이면 자동 기본값(20건·$2·기록)
       LIMIT: ${{ inputs.limit || '20' }}
       MAX_COST: ${{ inputs.max_cost || '2' }}
-      RECORD: ${{ (github.event_name == 'schedule' || inputs.record) && '--record' || '' }}
+      RECORD: ${{ (github.event_name == 'workflow_run' || inputs.record) && '--record' || '' }}
       TZ: Asia/Seoul
     steps:
       - name: 설정 확인
