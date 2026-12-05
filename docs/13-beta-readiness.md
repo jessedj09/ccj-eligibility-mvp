@@ -583,6 +583,9 @@ R1 0단계 결과(파싱 세션, 11-14, 브랜치 dual-read 커밋 전): 등록 
   **api-judge master 병합(f13b98a, 12-05)**: 워크플로 api-judge.yml — 저장소 변수 CCJ_API_JUDGE_ENABLED='true'일 때만 실행(켜기는 사용자 승인 대기), 예약 하루 2번
   KST 09:40·18:40, 한 번에 20건·$2, 두 답 모두 성공한 공고만 기록. 실행마다 artifact `api-judge-<run_id>`(judge_out/: runs.jsonl·답·묶음) 90일 — 이 세션은
   `gh run download <run_id> -n api-judge-<run_id>`로 받아 ops_check.py로 대조(실행 폴더 형식 같음).
+  **age-unknown 7ac731b 확인(12-05, 사용자 승인 병합)**: 나이 모름 → 나이 조건 정보 부족(HouseholdProfile.age Optional, 흥신소 0세 채움 제거, validate는 값 있을 때만
+  범위 검사). 파이썬에서 age를 직접 비교하는 곳은 API·matcher의 만 나이 계산뿐(모두 생년월일 있을 때) — 규칙 조건은 rule_data 식이 None을 정보 부족으로. 원칙 6에 맞음.
+  이 세션에서 test_age_unknown·test_s2_whatif·test_d4_match 32 통과(master 7ac731b). 분석 판 불변 → 2단계 대조에 영향 없음.
 - R2(gemma, 미분류 문장 빼기): **불합격** — 독립 30×5에서 놓침 4(6·17번), 효과도 작음(82계층 중 풀리는 것 a 7·b 2·c 0). 대기열 정렬 신호로만.
 - R1(gemma, 이중 읽기 71건·조건 873): **관문 불합격** — 헛경보 19.4%(기준 5%), 바꿔 넣은 오류 잡기 48.2%(기준 90%), 바꿔치기 잘못된 일치 0. 값 하나를 지운 초안
   3,993건 중 14건을 '일치'로 넘김 — '일치'는 "초안 값이 원문에 있음"이지 "빠진 값 없음"이 아니라 통과 신호로도 못 씀. 대기열 정렬 신호로만.
