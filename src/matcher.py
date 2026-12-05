@@ -76,7 +76,7 @@ def scoped_profile(m: MasterProfile, notice: NoticeRuleSet, layer: str, scope: O
     if m.birth_date is not None:         # 나이는 공고일 기준 만 나이 — 공고마다 다르다
         ann, b = notice.announcement_date, m.birth_date
         kw["age"] = ann.year - b.year - ((ann.month, ann.day) < (b.month, b.day))
-    kw.setdefault("age", 0)
+    kw.setdefault("age", None)           # 생년월일이 없으면 모름 → 나이 조건은 정보 부족(0세로 채우면 미성년·청년 나이에서 오판 — 2026-12-05)
     kw.setdefault("marital_status", "미혼")
     home = _home(m)
     hs = scope["home"]

@@ -122,7 +122,7 @@ def income_threshold(household_size: int, ratio_pct: int) -> Optional[int]:
 @dataclass
 class HouseholdProfile:
     profile_id: str
-    age: int
+    age: Optional[int]                  # None = 모름(생년월일 미입력) → 나이 조건은 정보 부족(2026-12-05)
     marital_status: str                 # "미혼" / "혼인중" / "예비신혼" / "한부모"
     home_ownership: str                 # "무주택" / "주택보유"
     house_head_status: Optional[str] = None   # "세대주" / "세대원" / None(정보 없음 — 대학생 등 무관 계층 포함)
@@ -401,7 +401,7 @@ def _judge(profile, notice, layer, conditions, track_results) -> "EvaluationResu
 def validate_profile(profile: HouseholdProfile) -> List[str]:
     errors: List[str] = []
 
-    if not (0 <= profile.age <= 120):
+    if profile.age is not None and not (0 <= profile.age <= 120):
         errors.append("나이는 0~120 사이여야 합니다.")
     if profile.household_size < 1:
         errors.append("가구원수는 1 이상이어야 합니다.")
