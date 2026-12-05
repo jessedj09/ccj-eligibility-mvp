@@ -289,6 +289,8 @@ def _live(sha=SHA, start="2026-12-01", end="2099-12-31", status="접수중", tit
 
 
 class RoundStore(ToolStore):
+    available = True                    # 운영 저장소처럼 연결된 상태(DualStore는 NullStore 바탕이라 False)
+
     def __init__(self, d, live=None):
         super().__init__(d)
         self.live = [_live()] if live is None else live
@@ -359,6 +361,17 @@ def test_run_failure_exits_nonzero_and_records_nothing(d, tmp_path, monkeypatch)
     assert AJ.main(args) == 1 and s.resolutions_for(SHA) == [] and s.judged_by(SHA) == frozenset()
     assert (tmp_path / f"{SHA[:12]}.packet.json").exists()                       # 실패해도 보낸 묶음은 남김
     assert not (tmp_path / f"{SHA[:12]}.{SONNET.name}.json").exists()            # 실패한 답은 파일 없음
+
+
+def test_run_fails_loudly_when_db_down(d, tmp_path, monkeypatch):
+    import store as S
+    s = RoundStore(d)
+    s.available = False                                                          # 접속 실패 뒤의 저장소 — 빈 결과를 줌
+    S.reset_store(s)
+    monkeypatch.setattr(AJ, "client_from_env", lambda: pytest.fail("DB 없이 모델을 부르면 안 됨"))
+    with pytest.raises(SystemExit) as e:
+        AJ.main(["run", "--judge", "claude-opus-5-5:high", "--judge", "claude-sonnet-5-5:high", "--out", str(tmp_path), "--record"])
+    assert "운영 DB" in str(e.value.code)
 
 
 def _echo(kw):

@@ -1,15 +1,20 @@
-# 2단계 API 판정자(docs/14) — 판정 대기 공고의 미분류 문장을 Claude API 모델 둘이 따로 판정. **꺼 둔 초안**:
-# 판정 대상 = 접수 중·예정 공고(마감 임박 순, docs/14 13절). 예약 실행(schedule) 없음, 손으로 시작(workflow_dispatch)해도 저장소 변수 CCJ_API_JUDGE_ENABLED가 'true'일 때만 돈다.
-# 켜기·예약 추가·운영 DB 기록(record)은 각각 사용자 승인(docs/14 9절). 판정자 모델은 저장소 변수 CCJ_JUDGE_A·CCJ_JUDGE_B
-# (예: claude-opus-5-5:high) — 운영 중에는 바꾸지 않는다(판정자 이름이 바뀌면 이전 완료 기록과 섞여 보류가 늘어남).
+# 2단계 API 판정자(docs/14) — 판정 대기 공고의 미분류 문장을 Claude API 모델 둘이 따로 판정해 운영 DB에 기록.
+# 판정 대상 = 접수 중·예정 공고(마감 임박 순, docs/14 13절). 예약: 하루 2번 KST 09:40·18:40(수집 작업 매시 15분과 비킴).
+# 켜고 끄기 = 저장소 변수 CCJ_API_JUDGE_ENABLED('true'일 때만 돈다 — 예약·손으로 시작 모두). 끄려면 'false'로 바꾸면 다음 실행부터 멈춘다.
+# 예약 실행은 한 번에 공고 20건·$2까지, 두 답이 모두 성공한 공고만 기록(record). 손으로 시작할 때는 아래 입력으로 바꿀 수 있다(record 기본 false).
+# 판정자 모델은 저장소 변수 CCJ_JUDGE_A·CCJ_JUDGE_B(claude-opus-5-5:high·claude-sonnet-5-5:high — 2026-12-05 확정) — 운영 중에는 바꾸지 않는다
+# (판정자 이름이 바뀌면 이전 완료 기록과 섞여 보류가 늘어남).
 # 비밀값: CCJ_ANTHROPIC_API_KEY(Console 워크스페이스 키 — ANTHROPIC_API_KEY라는 이름은 쓰지 않음), LIVE_DATABASE_URL(수집 작업과 같은 운영 DB).
 # 한쪽 판정자라도 실패하면 그 공고는 기록하지 않고(보류 유지) 작업이 실패로 표시돼 저장소 주인에게 알림이 간다.
+# 실행 기록(runs.jsonl·답 파일·보낸 묶음 *.packet.json)은 실행마다 artifact로 90일 보관 — 검토 세션 주간 표본 대조용.
 name: api-judge
 on:
+  schedule:
+    - cron: "40 0,9 * * *"     # KST 09:40·18:40 (UTC 00:40·09:40)
   workflow_dispatch:
     inputs:
       record:
-        description: "두 답이 모두 성공하면 운영 DB에 기록(사용자 승인 뒤에만 true)"
+        description: "두 답이 모두 성공하면 운영 DB에 기록"
         type: boolean
         default: false
       limit:
@@ -17,7 +22,7 @@ on:
         default: "20"
       max_cost:
         description: "이번 실행 비용 상한(달러)"
-        default: "3"
+        default: "2"
 permissions:
   contents: read
 concurrency:
@@ -33,6 +38,10 @@ jobs:
       DATABASE_URL: ${{ secrets.LIVE_DATABASE_URL }}
       JUDGE_A: ${{ vars.CCJ_JUDGE_A }}
       JUDGE_B: ${{ vars.CCJ_JUDGE_B }}
+      # 예약 실행에는 입력이 없다 — 빈 값이면 예약 기본값(20건·$2·기록)
+      LIMIT: ${{ inputs.limit || '20' }}
+      MAX_COST: ${{ inputs.max_cost || '2' }}
+      RECORD: ${{ (github.event_name == 'schedule' || inputs.record) && '--record' || '' }}
       TZ: Asia/Seoul
     steps:
       - name: 설정 확인
@@ -40,6 +49,10 @@ jobs:
           for v in CCJ_ANTHROPIC_API_KEY DATABASE_URL JUDGE_A JUDGE_B; do
             if [ -z "${!v}" ]; then echo "$v 설정이 없습니다 — 판정하지 않습니다."; exit 1; fi
           done
+          # 공개 저장소 — DB 접속 오류 원문에 서버 이름이 섞여도 로그에서 가린다(비밀값 전체만 자동으로 가려짐)
+          host=$(python3 -c "import os, urllib.parse; print(urllib.parse.urlsplit(os.environ['DATABASE_URL']).hostname or '')")
+          if [ -n "$host" ]; then echo "::add-mask::$host"; fi
+          echo "판정자 $JUDGE_A · $JUDGE_B · 공고 $LIMIT건 · \$$MAX_COST · ${RECORD:-기록 안 함}"
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
         with:
@@ -47,10 +60,14 @@ jobs:
           cache: pip
       - run: pip install -r requirements.txt -r requirements-judge.txt
       - name: 판정(키·DB 주소는 출력하지 않음)
-        run: >
-          python tools/api_judge.py run --judge "$JUDGE_A" --judge "$JUDGE_B" --out judge_out
-          --limit "${{ inputs.limit }}" --max-cost "${{ inputs.max_cost }}"
-          ${{ inputs.record && '--record' || '' }}
+        run: |
+          set -o pipefail
+          python tools/api_judge.py run --judge "$JUDGE_A" --judge "$JUDGE_B" --out judge_out \
+            --limit "$LIMIT" --max-cost "$MAX_COST" $RECORD 2>&1 | tee judge.log
+      - name: 요약
+        if: always()
+        run: |
+          { echo "### api-judge"; echo '```'; tail -40 judge.log 2>/dev/null; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
       - name: 실행 기록 보관
         if: always()
         uses: actions/upload-artifact@v4

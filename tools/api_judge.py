@@ -441,6 +441,13 @@ def cmd_offline(a) -> int:
     return 0
 
 
+def _require_db(store) -> None:
+    """운영 DB 접속·질의가 실패하면 저장소는 'DB 없음'처럼 빈 결과를 준다 — 그대로 두면 '판정할 공고 0건'으로 조용히 성공한다.
+    실패로 끝내 작업 실패 알림이 가게 한다(오류 원문은 저장소 로그 경고에 — 주소는 출력하지 않음)."""
+    if not getattr(store, "available", True):
+        sys.exit("운영 DB에 연결하지 못했습니다 — 판정하지 않습니다")
+
+
 def cmd_notice(a) -> int:
     import store as S
     judges, out = _judges(a), Path(a.out)
@@ -448,6 +455,7 @@ def cmd_notice(a) -> int:
         sys.exit("--record는 판정자 둘일 때만")
     s = S.get_store()
     p = operational_packet(s, a.sha256)
+    _require_db(s)
     if not p["sentences"]:
         print("판정할 대기열 문장이 없습니다")
         return 0
@@ -525,6 +533,7 @@ def cmd_run(a) -> int:
         sys.exit("run은 판정자 둘")
     s = S.get_store()
     todo = pending_for(s, judges)[: a.limit]
+    _require_db(s)
     print(f"판정할 공고 {len(todo)}건(최대 {a.limit}) · 기록 {'함' if a.record else '안 함(답 파일만)'}")
     if not todo:
         return 0
