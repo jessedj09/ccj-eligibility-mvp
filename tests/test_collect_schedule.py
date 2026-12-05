@@ -8,8 +8,6 @@ import json
 import re
 from pathlib import Path
 
-import yaml
-
 import analysis
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -20,8 +18,30 @@ KST_HOURS = {9, 12, 15, 18, 21}
 
 
 def _on():
-    doc = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
-    return doc.get("on", doc.get(True))           # PyYAML은 'on'을 True로 읽는다
+    """워크플로 on: 부분을 글자로 읽는다(CI 시험 환경에 PyYAML이 없어 — 이 파일의 형식만 다룸)."""
+    text = WORKFLOW.read_text(encoding="utf-8")
+    block = text[text.index("\non:\n") + 1:text.index("\npermissions:")]
+    out, key, sub = {}, None, None
+    for line in block.splitlines()[1:]:
+        body = line.split("#", 1)[0].rstrip()
+        if not body.strip():
+            continue
+        indent = len(body) - len(body.lstrip())
+        item = body.strip()
+        if indent == 2:
+            key, _, rest = item.partition(":")
+            out[key] = {} if rest.strip() in ("", "{}") else rest.strip()
+            sub = None
+        elif indent == 4 and item.startswith("- cron:"):
+            out[key] = out[key] or []
+            out[key].append({"cron": item.split(":", 1)[1].strip().strip('"')})
+        elif indent == 4:
+            sub, _, rest = item.partition(":")
+            rest = rest.strip()
+            out[key][sub] = [x.strip() for x in rest.strip("[]").split(",")] if rest.startswith("[") else []
+        elif indent == 6 and item.startswith("- "):
+            out[key][sub].append(item[2:].strip())
+    return out
 
 
 def test_push_paths_cover_every_file_that_changes_the_analysis_version():
