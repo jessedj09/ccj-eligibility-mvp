@@ -189,6 +189,9 @@ Engine**이다.
   API `GET /match/form`·`/match`(+3상태·접수 일정·near_misses)·`POST /whatif`(시나리오 — src/whatif.py 그대로). 저장 파일은 브라우저 안에서만.
   `tests/test_d4_match.py`, `web/e2e/find.spec.ts`.
   배포: API Render `ccj-api`(master 자동, 무료 — 15분 쉬면 잠듦) · 화면 Vercel(Root `web`). 화면은 열 때 서버를 깨우고 늦으면 '서버 시동중' 안내.
+  공고 수집(2026-12-05): 매일 KST 9·12·15·18·21시 — Vercel Cron(`web/vercel.json`) → `web/src/app/api/cron/collect`(`CRON_SECRET`) →
+  GitHub `collect-live-notices` 실행(토큰 `GH_COLLECT_DISPATCH_TOKEN`, Vercel 서버 환경변수). GitHub 예약은 같은 시각 예비, 판이 바뀌는
+  병합은 push로 곧바로 재분석(docs/12 '수집 간격 다시 정함', `tests/test_collect_schedule.py`).
   A단계(2026-11-01): 사업 이름표 확대·NOT_NOTICE(`notice_candidates`), 업로드 한 번 읽기·식별 캐시(`identifications`),
   사업별 자동 강등(`program_health` — `draft_compare --record`, `tools/program_health.py`). 상세 docs/10 A단계.
   B단계(2026-11-01): 새 행복주택 공고 N27(과천 S12)·N28(구리갈매) 등록 — 얼린 초안과 B2 비교 위험 0. 조항 장부 우선공급 절·시설 안내,
@@ -224,7 +227,7 @@ Engine**이다.
   `tools/purge_accounts.py`(GitHub Actions `purge-accounts` 매주 — 비밀값 `PROD_DATABASE_URL`이 있을 때만). 계정 기능은 공유 저장소와 같은
   스위치 — NullStore(시험·`CCJ_STORE=off`)면 503, 화면 점검만 `CCJ_ACCOUNTS_MEMORY=1`(메모리 회원 저장소)·`CCJ_MAIL_BACKEND=file`
   (`CCJ_MAIL_FILE`에 인증 코드)로 켠다(`web/e2e/account.spec.ts`). `tests/test_accounts.py`.
-- pytest: 총 **1928개 전부 통과**(21개는 환경에 따라 건너뜀)(캐시가 있으면 약 2분, 처음엔 PDF 추출로 +2분). 화면 점검: `python tools/ui_smoke.py`(4~6분, 18단계).
+- pytest: 총 **1932개 전부 통과**(21개는 환경에 따라 건너뜀)(캐시가 있으면 약 2분, 처음엔 PDF 추출로 +2분). 화면 점검: `python tools/ui_smoke.py`(4~6분, 18단계).
   **생성 스크립트(tools/gen_*.py)를 고친 뒤에는 반드시 다시 돌려 `git status rules/`가 의도한 변경만 보이는지 확인할 것.**
 - **다음 과제**: 사용자가 넣을 실제 새 공고로 B1 등록·B2 두 번째 시험(**등록 전 먼저** `--draft --save-draft` → 등록 →
   `draft_compare.py`) → C1 초안 판정 공개 여부 결정. (선택) 2단계 T2.2 독립 검증 대조 도구.
