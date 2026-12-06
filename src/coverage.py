@@ -80,7 +80,7 @@ def check_preview(row: Dict, d, limit: int = CHECK_LIMIT) -> Optional[Tuple[str,
             truth = grading.judge(d, p, target_layer)[0].verdict
             if truth == "NOT_OFFERED":
                 continue
-            pv = J.preview_layer(p, layer, rep_notice, rep.template, index, announced).outcome
+            pv = J.preview_layer(p, layer, rep_notice, rep.template, index, announced, row.get("region")).outcome
             c["compared"] += 1
             if pv == J.UNLIKELY and truth == "ELIGIBLE":
                 c["missed"] += 1

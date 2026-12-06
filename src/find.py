@@ -201,14 +201,15 @@ def _confirmed_layers(m: MasterProfile, notice, judge: Optional[Callable] = None
 
 
 def _preview_layers(m: MasterProfile, rep: J.Registered, announced: Optional[date],
-                    stopped: frozenset = frozenset()) -> Tuple[List[Dict], List[Match]]:
+                    stopped: frozenset = frozenset(), region: Optional[str] = None) -> Tuple[List[Dict], List[Match]]:
+    """region = 수집 공고의 지역 칸 — 대표 공고의 지역 조건이 그 시·도를 덮지 않으면 '공고문 확인'(live_judge 묶음 G)."""
     regs, index = registered()
     notice = ALL_NOTICES[rep.notice_id]
     dated = dataclasses.replace(notice, announcement_date=announced) if announced else notice
     layers, matches = [], []
     for layer in notice.layers:
         p = scoped_profile(m, dated, layer)          # 나이는 수집 공고의 공고일 기준
-        lp = J.preview_layer(p, layer, notice, rep.template, index, announced)
+        lp = J.preview_layer(p, layer, notice, rep.template, index, announced, region)
         if lp.outcome == J.NONE:
             continue
         if lp.outcome == J.UNLIKELY and rep.template in stopped:     # 예비 판정 감시가 놓침을 기록한 틀 — '어려움'을 쓰지 않는다
@@ -254,7 +255,7 @@ def judge_row(m: MasterProfile, row: Dict, today: date, analyzed: Optional[Calla
                 rep = J.pick_representative(row["template"], row.get("issuer"), row.get("program"), announced, regs)
                 if rep is not None:
                     basis = PREVIEW
-                    layers, matches = _preview_layers(m, rep, announced, stopped)
+                    layers, matches = _preview_layers(m, rep, announced, stopped, row.get("region"))
     result = _best(layers) if basis != NONE else UNJUDGED
     if basis != NONE and not layers:
         result = UNJUDGED if basis == PREVIEW else VERIFY

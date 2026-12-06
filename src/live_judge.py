@@ -23,8 +23,8 @@ from dataclasses import dataclass, field, replace
 from datetime import date
 from typing import Dict, Iterable, List, Optional, Set, Tuple
 
-from rule_data import RULES_DIR
-from rule_engine import EvaluationResult, HouseholdProfile, NoticeRuleSet, evaluate
+from rule_data import REGION_FIELDS, RULES_DIR, region_groups, region_names
+from rule_engine import EvaluationResult, HouseholdProfile, NoticeRuleSet, ReviewNeeded, evaluate
 
 LIKELY, CHECK, UNLIKELY, NONE = "likely", "check", "unlikely", "none"
 ORDER = (LIKELY, CHECK, UNLIKELY, NONE)
@@ -254,9 +254,93 @@ def _scaled(profile: HouseholdProfile) -> HouseholdProfile:
     return replace(profile, **kw)
 
 
+# ------------------------------------------------------------------ 다른 지역 공고(2026-12-06 묶음 G, docs/12)
+# 대표 공고의 지역 조건(거주지·대학·근무지 목록)은 그 공고가 있는 곳의 조건이다. 수집 공고가 그 목록이 덮지 않는 시·도에 있으면
+# (수도권 대표 공고 → 익산 공고, 양주 영구임대 → 구미 영구임대) 그 조건을 이 공고에 쓰지 않고 '공고문 확인'(수동 확인)으로 둔다.
+# 결과는 '확인필요' 쪽으로만 움직인다 — 지역 조건으로 '어려움'·'지원 가능'을 새로 만들지 않는다.
+REGION_REVIEW = "REGION_OTHER_NOTICE"
+REGION_WHAT = {"residence_area": "거주 지역", "school_area": "대학 소재지", "workplace_area": "근무지 소재지",
+               "income_base_area": "소득 근거지", "spouse_residence_area": "배우자 거주 지역",
+               "spouse_income_base_area": "배우자 소득 근거지"}
+REGION_NOTE = "이 공고의 {} 요건은 공고문에서 확인하세요(같은 사업 다른 지역 공고의 지역 기준은 쓰지 않았습니다)"
+
+
+def notice_sido(region: Optional[str]) -> Optional[str]:
+    """수집 공고의 지역 칸(LH '경상북도' 등) → 시·도. 비었거나 '전국'이면 None(지역 조건을 그대로 쓴다)."""
+    r = (region or "").strip()
+    return None if not r or "전국" in r else r
+
+
+def _region_names(check: str) -> Set[str]:
+    """조건식(JSON 문자열) 안의 지역 표준 이름 — 수동 확인 사유 문장(review_if_*)은 빼고."""
+    known, out = region_names(), set()
+
+    def walk(x):
+        if isinstance(x, str):
+            if x in known:
+                out.add(x)
+        elif isinstance(x, list):
+            for y in x:
+                walk(y)
+        elif isinstance(x, dict):
+            for k, y in x.items():
+                if not k.startswith("review_if"):
+                    walk(y)
+    walk(json.loads(check))
+    return out
+
+
+def _covers(names: Set[str], sido: str) -> bool:
+    """지역 이름 목록이 그 시·도 전체를 덮는가 — 경기는 31개 시·군 모두, 그 밖은 시·도 이름 그대로(서울·인천·비수도권 시·도)."""
+    if sido == "경기도":
+        return set(region_groups()["경기도"]) <= names
+    return sido in names
+
+
+def foreign_regions(rep_id: str, layer: str, sido: Optional[str], index: "CommonIndex") -> Dict[str, str]:
+    """대표 공고 계층의 지역 조건 중 수집 공고의 시·도를 덮지 않는 것 → {rule_id: 지역 field}. sido None이면 없음."""
+    if not sido:
+        return {}
+    return {rid: f for rid, (f, check, group) in index.conditions(rep_id, layer).items()
+            if f in REGION_FIELDS and not group and not _covers(_region_names(check), sido)}
+
+
+def localize(rep: NoticeRuleSet, layer: str, foreign: Dict[str, str]) -> NoticeRuleSet:
+    """foreign 조건을 '공고문 확인'(ReviewNeeded)으로 바꾼 대표 공고 사본 — 엔진·원본 규칙은 그대로."""
+    if not foreign:
+        return rep
+
+    def swap(conds):
+        out = []
+        for c in conds:
+            if c.rule_id in foreign:
+                note = REGION_NOTE.format(REGION_WHAT.get(foreign[c.rule_id], "지역"))
+                rv = ReviewNeeded(REGION_REVIEW, note)
+                c = replace(c, check=lambda _p, _rv=rv: _rv, note=note)
+            if c.tracks:
+                c = replace(c, tracks=[replace(t, conditions=swap(t.conditions)) for t in c.tracks])
+            out.append(c)
+        return out
+    layers = dict(rep.layers)
+    layers[layer] = replace(layers[layer], conditions=swap(layers[layer].conditions))
+    return replace(rep, layers=layers)
+
+
+def _region_reasons(result: EvaluationResult) -> List[str]:
+    """'공고문 확인'으로 바꾼 지역 조건의 안내 문장(트랙 안이면 '[트랙] ' 머리를 뗀다), 중복 없이."""
+    out: List[str] = []
+    for rv in result.review_reasons.values():
+        if rv.code == REGION_REVIEW:
+            note = rv.detail.split("] ", 1)[1] if rv.detail.startswith("[") and "] " in rv.detail else rv.detail
+            if note not in out:
+                out.append(note)
+    return out
+
+
 def preview_layer(profile: HouseholdProfile, layer: str, rep: NoticeRuleSet, rep_template: str, index: CommonIndex,
-                  announced: Optional[date]) -> LayerPreview:
-    """수집 공고의 한 계층을 대표 공고 rep로 예비 판정. 공고일 기준 계산(혼인 기간·자녀 나이·졸업 경과)은 수집 공고의 공고일로."""
+                  announced: Optional[date], region: Optional[str] = None) -> LayerPreview:
+    """수집 공고의 한 계층을 대표 공고 rep로 예비 판정. 공고일 기준 계산(혼인 기간·자녀 나이·졸업 경과)은 수집 공고의 공고일로.
+    region = 수집 공고의 지역 칸(시·도) — 대표 공고의 지역 조건이 그 시·도를 덮지 않으면 그 조건은 '공고문 확인'(묶음 G)."""
     rl = match_layer(layer, rep)
     if rl is None:
         return LayerPreview(layer, NONE)
@@ -264,6 +348,7 @@ def preview_layer(profile: HouseholdProfile, layer: str, rep: NoticeRuleSet, rep
              and (announced - rep.announcement_date).days > STALE_DAYS)
     if announced is not None:
         rep = replace(rep, announcement_date=announced)
+    rep = localize(rep, rl, foreign_regions(rep.notice_id, rl, notice_sido(region), index))
     r = evaluate(profile, rep, rl)
     v = r.verdict
     if v == "ELIGIBLE":
@@ -272,7 +357,8 @@ def preview_layer(profile: HouseholdProfile, layer: str, rep: NoticeRuleSet, rep
             return LayerPreview(layer, CHECK, "INELIGIBLE", [SIBLING_NOTE.format(", ".join(extra))], extra, r)
         return LayerPreview(layer, LIKELY, v, result=r)
     if v != "INELIGIBLE":
-        return LayerPreview(layer, CHECK if v in ("NEEDS_INFO", "MANUAL_REVIEW") else NONE, v, result=r)
+        return LayerPreview(layer, CHECK if v in ("NEEDS_INFO", "MANUAL_REVIEW") else NONE, v, _region_reasons(r),
+                            result=r)
     conds, common = index.conditions(rep.notice_id, rl), index.common(rep_template, rl)
     fields, solid, money = _judge_failed(r, conds, common)
     if solid and money:

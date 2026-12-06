@@ -84,7 +84,8 @@ def test_stopped_template_turns_unlikely_into_verify(monkeypatch):
     """감시가 놓침을 기록한 판정 틀은 흥신소에서 예비 '어려움' 대신 '실제 공고문 확인필요'."""
     from profile_io import master_from_dict
     from schedule import KST
-    monkeypatch.setattr(J, "preview_layer", lambda p, layer, rep, t, index, ann: J.LayerPreview(layer, J.UNLIKELY, "INELIGIBLE"))
+    monkeypatch.setattr(J, "preview_layer",
+                        lambda p, layer, rep, t, index, ann, region=None: J.LayerPreview(layer, J.UNLIKELY, "INELIGIBLE"))
     youth = {"schema": "ccj-profile/1", "master": {"birth_date": "1990-01-01"}, "common": {"marital_status": "미혼", "household_size": 1}}
     at = datetime(2026, 11, 10, 12, 0, tzinfo=KST)
     card = lambda out: next(x for x in out["items"] if x["external_id"] == "A")  # noqa: E731
