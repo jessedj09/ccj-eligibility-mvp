@@ -412,11 +412,12 @@ def form(layer: str, notice_id: Optional[str] = None, sha256: Optional[str] = No
 
 
 def _facts_found(notice_id: Optional[str], d) -> Dict[str, int]:
-    """그 공고에서 묻는 추가 확인 사실(src/extra_facts) → 원문 쪽. 자동 분석 공고는 분석 때 찾아 둔 것, 등록 공고는 원문 PDF에서."""
-    import extra_facts
+    """그 공고에서 묻는 추가 확인 사실(src/extra_facts) → 원문 쪽. 자동 분석 공고는 분석 때 찾아 둔 것, 등록 공고는 미리 계산한 표
+    (src/registered_facts — 표에 없으면 원문 PDF에서)."""
+    import registered_facts
     if d is not None:
         return dict(getattr(d, "facts", None) or {})
-    return extra_facts.for_registered(notice_id) if notice_id else {}
+    return registered_facts.for_registered(notice_id) if notice_id else {}
 
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -579,11 +580,14 @@ def match(req: MatchRequest):
     """전 공고 판정. matches는 판정 순서(충족 → 수동 확인 → 정보 부족 → 불충족)·공고일 늦은 순 — 화면이 접수 상태로 다시 묶는다.
     near_misses: 지원 불가 중 걸린 조건이 하나뿐인 것(금액 한도가 있으면 그 한도, src/whatif.py)."""
     import extra_facts
+    import registered_facts
     master = _master(req.profile)
     at = _at(req.at)
     stat = statuses(list(ALL_NOTICES), at)
-    # 추가 확인 사실(처음 입력에서 받은 답) — '예'·모름이면 그 공고의 '지원 가능'을 확인 필요로(2026-12-02)
-    pairs = [extra_facts.apply_match(x, extra_facts.for_registered(x.notice.notice_id), master.facts) for x in _match_all(master)]
+    # 추가 확인 사실(처음 입력에서 받은 답) — '예'·모름이면 그 공고의 '지원 가능'을 확인 필요로(2026-12-02).
+    # 등록 공고의 사실은 미리 계산한 표에서(2026-12-06 — 첫 요청이 75건 원문을 읽어 9~41초 걸리던 것)
+    pairs = [extra_facts.apply_match(x, registered_facts.for_registered(x.notice.notice_id), master.facts)
+             for x in _match_all(master)]
     from matcher import VERDICT_ORDER
     pairs.sort(key=lambda p: (VERDICT_ORDER.index(p[0].verdict), -p[0].notice.announcement_date.toordinal(),
                               p[0].notice.notice_id, p[0].layer))   # match_all과 같은 순서로 다시

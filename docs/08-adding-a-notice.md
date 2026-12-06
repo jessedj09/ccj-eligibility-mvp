@@ -98,6 +98,7 @@ python tools/draft_compare.py docs/draft-checks/<분석 키>.draft.json --record
    ```bash
    python tools/verify_sources.py        # 원문 대조 불일치 0
    python tools/regen_golden.py          # 새 그룹만 추가되고 기존 그룹은 그대로인지 확인
+   python tools/build_registered_facts.py  # 추가 확인 사실 표에 새 공고 줄(빠지면 pytest 실패 — 서버는 그 공고만 원문에서 읽어 느려짐)
    python -m pytest -q
    python tools/ui_smoke.py
    python tools/notice_intake.py --audit # 등록 누락 0

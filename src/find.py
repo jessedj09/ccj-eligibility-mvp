@@ -194,9 +194,9 @@ def judge_row(m: MasterProfile, row: Dict, today: date, analyzed: Optional[Calla
     if verify_note:
         pass                                   # 선착순·입주자격 완화 — 판정하지 않고 '실제 공고문 확인필요'(사유)
     elif rid and rid in ALL_NOTICES:
-        import extra_facts
+        import registered_facts
         basis = CONFIRMED
-        layers, matches = _confirmed_layers(m, ALL_NOTICES[rid], facts=extra_facts.for_registered(rid))
+        layers, matches = _confirmed_layers(m, ALL_NOTICES[rid], facts=registered_facts.for_registered(rid))
     elif row.get("template"):
         d = analyzed(row) if analyzed else None
         if d is not None and d.notice is not None:
