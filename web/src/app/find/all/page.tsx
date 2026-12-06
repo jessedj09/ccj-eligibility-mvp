@@ -70,18 +70,19 @@ export default function Find() {
     return () => { live = false; };
   }, [judged, at, onlyOpen]);
 
-  // 피드백 B1: 보류(정보 부족)를 만든 항목 중 지금 비어 있는 것만 결과 아래에서 바로 묻는다.
+  // 피드백 B1: 보류(정보 부족)를 만든 항목 중 이번 판정에 넣은 입력(judged)에서 비어 있던 것만 결과 아래에서 바로 묻는다
+  // — 지금 입력란 기준이면 값을 넣는 순간 칸이 사라진다(2026-12-06 수정). 다시 판정하면 답한 항목만 빠진다.
   // 공고 판정 항목 이름 → 찾기 양식 이름(본인·세대를 따로 묻는 항목은 둘 다)
   const ask = (() => {
-    if (!form || !result?.missing_fields) return null;
+    if (!form || !judged || !result?.missing_fields) return null;
     const MAP: Record<string, string[]> = {
       home_ownership: ["master.home_self", "master.home_household"], monthly_income: ["master.income_household", "master.income_self"],
       total_assets: ["master.assets_household", "master.assets_self"], car_value: ["master.car_household", "master.car_self"],
       age: ["master.birth_date"], has_children: ["children_birth_dates"], youngest_child_birth_date: ["children_birth_dates"],
     };
     const names = new Set(Object.keys(result.missing_fields).flatMap((f) => MAP[f] ?? [f]));
-    const current = toProfile(form, values).profile;
-    const fields = form.fields.filter((f) => names.has(f.name) && (current[f.name] === null || current[f.name] === undefined));
+    const sent = fromFile(judged);
+    const fields = form.fields.filter((f) => names.has(f.name) && (sent[f.name] === null || sent[f.name] === undefined));
     return fields.length ? { ...form, fields, notes: [], collapsed: [] } : null;
   })();
 

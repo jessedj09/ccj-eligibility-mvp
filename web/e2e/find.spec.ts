@@ -127,6 +127,7 @@ test("보류를 만든 항목 중 비어 있는 것만 결과 아래에서 묻�
   await expect(q.locator('[data-field="residence_area"]')).toHaveCount(0);        // 이미 넣은 항목은 묻지 않는다
   const before = Number(await page.getByTestId("count-HOLD").textContent());
   await q.locator('[data-field="house_head_status"] select').selectOption("세대주");   // 그날 보류를 만든 항목(세대주/세대원)
+  await expect(q.locator('[data-field="house_head_status"]')).toBeVisible();       // 넣는 순간 사라지지 않는다(2026-12-06)
   await q.getByTestId("find-rejudge").click();
   await expect(q.locator('[data-field="house_head_status"]')).toHaveCount(0);      // 답한 항목은 사라진다
   await expect.poll(async () => Number(await page.getByTestId("count-HOLD").textContent())).toBeLessThan(before);

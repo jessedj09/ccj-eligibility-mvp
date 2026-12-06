@@ -79,6 +79,30 @@ test("지역·임대/분양을 바꾸면 다시 찾고, 생년월일 없이 찾�
   await expect(page.locator('[data-testid="find-card"]')).toHaveCount(want.items.length);
 });
 
+test("추가 질문은 '추가정보 요청' 묶음 안 맨 위에 있고, 값을 넣어도 사라지지 않다가 다시 찾으면 답한 항목만 빠진다", async ({ page, request }) => {
+  await fillYouth(page);
+  await field(page, "master.car_household").locator("input").fill("");          // 자동차 가액 모름 → 그 항목을 묻는다
+  await page.getByRole("radio", { name: "전국" }).check();
+  await page.getByTestId("find-run").click();
+  const group = page.getByTestId("group-needs_info");
+  const q = group.getByTestId("find-questions");                                  // 묶음 안에
+  await expect(q).toBeVisible();
+  await expect(page.getByTestId("find-questions")).toHaveCount(1);
+  expect(await group.evaluate((g) => {                                           // 묶음 제목 바로 아래, 공고 카드보다 위
+    const box = g.querySelector('[data-testid="find-questions"]')!, card = g.querySelector('[data-testid="find-card"]')!;
+    return Boolean(box.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING);
+  })).toBe(true);
+  const car = q.locator('[data-field="master.car_household"] input');
+  await car.fill("0");
+  await expect(q.locator('[data-field="master.car_household"]')).toBeVisible();  // 넣는 순간 사라지지 않는다
+  const before = Number(await page.getByTestId("count-needs_info").textContent());
+  await q.getByTestId("find-rejudge").click();
+  const want = await (await request.post(`${API}/find`, { data: { profile: PROFILE, at: AT } })).json();
+  await expect(page.getByTestId("count-needs_info")).toHaveText(String(want.counts.needs_info));
+  expect(want.counts.needs_info).toBeLessThan(before);
+  await expect(page.locator('[data-testid="find-questions"] [data-field="master.car_household"]')).toHaveCount(0);  // 답한 항목만 빠진다
+});
+
 test("자세히(전체 조건·지난 공고·What-if)는 /find/all로 옮겼다", async ({ page }) => {
   await page.goto("/find");
   await page.getByTestId("find-all-link").click();

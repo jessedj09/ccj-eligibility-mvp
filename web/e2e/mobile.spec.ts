@@ -76,6 +76,10 @@ test("상단: 서비스 이름과 대표 메뉴(재판소·청약 흥신소·내
   await expect(page).toHaveTitle("청약 포청천 — 청약 지원자격 판정 AI");
   await expect(page.getByRole("heading", { level: 1 })).toContainText("재판소");
   await expect(page.getByRole("navigation", { name: "대표 메뉴" })).not.toContainText("⚖️");
+  const menu = page.getByRole("navigation", { name: "대표 메뉴" }).getByRole("link");     // 순서: 재판소 → 청약 흥신소 → 내 조건 등록하기(2026-12-06)
+  await expect(menu.nth(0)).toHaveAttribute("href", "/");
+  await expect(menu.nth(1)).toHaveAttribute("href", "/find");
+  await expect(menu.nth(2)).toHaveAttribute("href", "/me");
   await page.getByRole("navigation", { name: "대표 메뉴" }).getByRole("link", { name: /청약 흥신소/ }).click();
   await expect(page.getByRole("heading", { level: 1 })).toContainText("청약 흥신소");
   await page.getByTestId("menu-profile").click();

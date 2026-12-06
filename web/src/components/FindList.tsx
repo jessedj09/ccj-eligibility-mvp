@@ -95,8 +95,10 @@ function Card({ c }: { c: FindCard }) {
   );
 }
 
-export default function FindList({ result, children }: { result: FindResult; children?: React.ReactNode }) {
+// questions(추가 질문 칸)는 '추가정보 요청' 묶음 안 맨 위에 — 그 묶음 카드가 없으면(지원 가능 공고의 일부 계층만 정보 부족) 묶음들 위에
+export default function FindList({ result, questions }: { result: FindResult; questions?: React.ReactNode }) {
   const by = (g: FindGroup) => result.items.filter((c) => c.result === g);
+  const inGroup = by("needs_info").length > 0 && !result.collapsed.includes("needs_info");
   const when = result.collected_at ? new Date(result.collected_at).toLocaleString("ko-KR", { timeZone: "Asia/Seoul", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }) : null;
   return (
     <div className="space-y-4" data-testid="find-list">
@@ -111,11 +113,16 @@ export default function FindList({ result, children }: { result: FindResult; chi
         </p>
         {result.notice && <p role="status" className="mt-2 rounded bg-amber-50 p-2 text-xs text-amber-900" data-testid="find-notice">{result.notice}</p>}
       </div>
-      {children}
+      {!inGroup && questions}
       {result.groups.map((g) => {
         const cards = by(g);
         if (!cards.length) return null;
-        const body = <ul className="mt-2 space-y-2">{cards.map((c) => <Card key={c.key} c={c} />)}</ul>;
+        const body = (
+          <>
+            {g === "needs_info" && inGroup && questions && <div className="mt-2">{questions}</div>}
+            <ul className="mt-2 space-y-2">{cards.map((c) => <Card key={c.key} c={c} />)}</ul>
+          </>
+        );
         const head = <>{TONE[g].icon} {result.labels[g]} <span className="text-slate-500">({cards.length})</span></>;
         return result.collapsed.includes(g) ? (
           <details key={g} className="rounded-lg border border-slate-200 bg-white p-4 shadow-sm" data-testid={`group-${g}`}>

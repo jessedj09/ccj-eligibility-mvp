@@ -32,6 +32,7 @@ export default function Find() {
   const [loaded, setLoaded] = useState("");
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<FindResult | null>(null);
+  const [judged, setJudged] = useState<Record<string, unknown> | null>(null);   // 이번 결과를 낸 입력(추가 질문은 이것 기준)
   const [me, setMe] = useState<Me | null>(null);
   const [autoRun, setAutoRun] = useState(false);
   const listRef = useRef<HTMLDivElement>(null);
@@ -83,6 +84,7 @@ export default function Find() {
     try {
       const r = await findOpen(toFile(profile), { at: at.current, regions, kind: kind === "둘 다" ? null : kind });
       setResult(r);
+      setJudged(profile);
       if (scroll) setTimeout(() => revealOnNarrow(listRef.current), 0);
     } catch (e) {
       setError((e as ApiError).message);
@@ -104,13 +106,13 @@ export default function Find() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [kind, area]);
 
+  // 추가 질문은 '이번 결과를 낸 입력'에서 비어 있던 항목 — 값을 넣어도 칸이 사라지지 않고, 다시 찾으면 답한 항목만 빠진다
   const ask = useMemo(() => {
-    if (!full || !result?.questions.length) return null;
+    if (!full || !judged || !result?.questions.length) return null;
     const names = new Set(result.questions.flatMap((q) => ASK[q.field] ?? [q.field]));
-    const current = toProfile(full, values).profile;
-    const fields = full.fields.filter((f) => names.has(f.name) && (current[f.name] === null || current[f.name] === undefined));
+    const fields = full.fields.filter((f) => names.has(f.name) && (judged[f.name] === null || judged[f.name] === undefined));
     return fields.length ? { ...full, fields, notes: [], collapsed: [], sections: [...new Set(fields.map((f) => f.section))] } : null;
-  }, [full, result, values]);
+  }, [full, result, judged]);
 
   if (!basic || !full) {
     return error ? <p role="alert" className="text-sm text-red-700">{error}</p> : <p className="text-sm text-slate-500">양식을 불러오는 중…</p>;
@@ -173,23 +175,21 @@ export default function Find() {
               찾기&rsquo;를 누르면 지금 모집 중인 공고가 여기에 나옵니다.
             </div>
           ) : (
-            <FindList result={result}>
-              {ask && (
-                <div className={`${card} border-amber-300`} data-testid="find-questions">
-                  <h2 className="mb-1 text-base font-semibold">이것만 알려 주시면 더 판정합니다</h2>
-                  <p className="mb-3 text-xs text-slate-600">
-                    {result.questions.map((q) => `${q.label}(공고 ${q.notices}건)`).join(" · ")} — 아는 대로 넣고 다시 찾으면 그 공고들이 판정됩니다.
-                  </p>
-                  <ProfileForm form={ask} values={values} onChange={setValues} />
-                  <div className="mt-4 flex justify-end">
-                    <button type="button" onClick={() => run(false)} disabled={busy} data-testid="find-rejudge"
-                      className="w-full rounded-md bg-amber-600 px-6 py-2.5 text-sm font-semibold text-white hover:bg-amber-700 disabled:opacity-50 sm:w-auto">
-                      다시 찾기
-                    </button>
-                  </div>
+            <FindList result={result} questions={ask && (
+              <div className="rounded-md border border-amber-400 bg-white p-4" data-testid="find-questions">
+                <h3 className="mb-1 text-base font-semibold">이것만 알려 주시면 더 판정합니다</h3>
+                <p className="mb-3 text-xs text-slate-600">
+                  {result.questions.map((q) => `${q.label}(공고 ${q.notices}건)`).join(" · ")} — 아는 대로 넣고 다시 찾으면 그 공고들이 판정됩니다.
+                </p>
+                <ProfileForm form={ask} values={values} onChange={setValues} />
+                <div className="mt-4 flex justify-end">
+                  <button type="button" onClick={() => run(false)} disabled={busy} data-testid="find-rejudge"
+                    className="w-full rounded-md bg-amber-600 px-6 py-2.5 text-sm font-semibold text-white hover:bg-amber-700 disabled:opacity-50 sm:w-auto">
+                    다시 찾기
+                  </button>
                 </div>
-              )}
-            </FindList>
+              </div>
+            )} />
           )}
         </div>
       </div>
