@@ -257,6 +257,10 @@ class NullStore:
     def judged_by(self, sha): return frozenset()
     def judge_rounds(self): return {}
 
+    def judge_rounds_or_none(self):
+        """judge_rounds와 같되 읽기 실패면 None(빈 표와 구별) — DB 없음·시험용 가짜는 judge_rounds 그대로."""
+        return self.judge_rounds()
+
 
 def _safe(default):
     """질의 실패는 판정을 막지 않는다 — 경고만 남기고 기본값."""
@@ -741,14 +745,22 @@ class Store(NullStore):
         rows = self._run(lambda c: c.execute("SELECT judge FROM judge_rounds WHERE sha256 = %s", (sha,)).fetchall())
         return frozenset(r[0] for r in rows)
 
-    @_safe({})
-    def judge_rounds(self) -> dict:
-        """{sha256: {판정자: 완료 시각}} — 운영자 화면 '판정 대기 공고' 집계."""
+    def _judge_rounds(self) -> dict:
         rows = self._run(lambda c: c.execute("SELECT sha256, judge, done_at FROM judge_rounds").fetchall())
         out = {}
         for sha, judge, at in rows:
             out.setdefault(sha, {})[judge] = at
         return out
+
+    @_safe({})
+    def judge_rounds(self) -> dict:
+        """{sha256: {판정자: 완료 시각}} — 운영자 화면 '판정 대기 공고' 집계."""
+        return self._judge_rounds()
+
+    @_safe(None)
+    def judge_rounds_or_none(self) -> Optional[dict]:
+        """judge_rounds와 같되 읽기 실패면 None — API 공용 표(api/main._shared_rounds)가 실패를 '빈 표'로 믿지 않고 직전 표를 지키게."""
+        return self._judge_rounds()
 
     @_safe(None)
     def live_detail_needed(self, keys) -> set:

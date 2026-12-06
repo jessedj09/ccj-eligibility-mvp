@@ -25,6 +25,7 @@ CCJ_CORS_ORIGINS(화면 주소, 쉼표로 여럿 — 기본 http://localhost:300
 """
 import dataclasses
 import hashlib
+import logging
 import os
 import sys
 import threading
@@ -201,20 +202,55 @@ def _stale_analysis(sha: str):
 RESOLUTION_TTL = 60          # 해소 기록을 다시 읽는 간격(초) — 새 판정·취소가 늦어도 1분 안에 모든 사용자에게 반영
 _resolutions: Dict[str, Any] = {}
 
+# 판정 완료 표(judge_rounds)는 프로세스 공용으로 1분에 한 번만 읽는다(12-06 판정 기록 정리 ②, 사용자 결정 최종안) — 공고마다 읽던 표 전체·
+# 완료 판정자 질의를 없애 공고마다 DB 질의 1번(해소 기록). 표 내용이 바뀌면(판정 완료·보충 판정·되돌리기) 판 번호를 올려 모든 공고의 해소 기록
+# 묶음을 다음 요청에 다시 읽는다 — 다른 공고의 판정 완료로 문장 사전이 바뀌는 경우까지(표와 기록이 어긋난 채 쓰이지 않게). 남는 어긋남은
+# '기록은 새것·완료 표시는 옛것'(최대 1분)뿐인데, 판정자가 기록 뒤 완료를 남기는 사이 지금도 생기는 상태와 같다(apply가 보류 쪽으로 다룸).
+ROUNDS_TTL = 60              # 공용 표를 다시 읽는 간격(초)
+ROUNDS_RETRY = 10            # 읽기 실패 뒤 다시 시도까지(초) — 그동안 직전 표를 쓴다
+ROUNDS_WARN = 20_000         # 표가 이보다 크면 '필요한 공고만 읽기'(sha 목록으로 좁혀 읽기) 전환 검토
+_rounds_lock = threading.Lock()
+_rounds: Dict[str, Any] = {"store": None, "at": None, "ttl": ROUNDS_TTL, "data": None, "gen": 0}
+
+
+def _shared_rounds(s):
+    """공용 판정 완료 표 → (표, 판 번호). 저장소가 바뀌면(시험 등) 다시 읽고 판 번호를 올린다. 읽기 실패(None)면 직전 표를 지키고
+    ROUNDS_RETRY 뒤 다시 시도 — 직전 표가 없으면 빈 표(DB 없을 때처럼 판정 기록 없이). 잠금 안에서 읽어 옛 표가 새 표를 덮지 않는다."""
+    with _rounds_lock:
+        c, now = _rounds, time.monotonic()
+        same = c["store"] is s
+        if same and c["at"] is not None and now - c["at"] < c["ttl"]:
+            return c["data"], c["gen"]
+        got = s.judge_rounds_or_none()
+        if got is None:
+            if not same or c["data"] is None:
+                c["gen"] += 1
+                c["data"] = {}
+            c.update(store=s, at=now, ttl=ROUNDS_RETRY)
+            return c["data"], c["gen"]
+        if not same or got != c["data"]:
+            c["gen"] += 1                             # 표가 바뀜 — 모든 공고의 해소 기록 묶음을 다음 요청에 다시 읽는다
+        size = sum(len(v) for v in got.values())
+        if size > ROUNDS_WARN:
+            logging.getLogger("ccj.api").warning("판정 완료 표 %d행 — 공고별로 좁혀 읽기 전환 검토(ROUNDS_WARN)", size)
+        c.update(store=s, at=now, ttl=ROUNDS_TTL, data=got)
+        return got, c["gen"]
+
 
 def _with_resolutions(d, sha: str):
-    """R-③: 그 공고(와 같은 사업의 같은 문장)의 해소 기록을 초안에 반영 — 기록이 없거나 DB가 없으면 그대로(판정은 DB 없이도 같다)."""
+    """R-③: 그 공고(와 같은 사업의 같은 문장)의 해소 기록을 초안에 반영 — 기록이 없거나 DB가 없으면 그대로(판정은 DB 없이도 같다).
+    판정 완료한 판정자(두 판정자 규칙)와 공고별 완료 판정자(문장 사전 — 완료한 판정자 기록만, 12-05)는 공용 표에서."""
     import clause_resolution as CR
     if not getattr(d, "unclassified", None) and not CR.FULL_SCAN:
         return d
+    s = get_store()
+    rounds, gen = _shared_rounds(s)
     key, now = (sha, d.template or ""), time.monotonic()
     hit = _resolutions.get(key)
-    if hit is None or now - hit[0] > RESOLUTION_TTL:
-        s = get_store()
-        # 판정 완료한 판정자 — 두 판정자 규칙(운영 1단계) + 공고별 완료 판정자 — 문장 사전은 완료한 판정자 기록만(12-05)
-        hit = (now, s.resolutions_for(sha, d.template or ""), s.judged_by(sha), s.judge_rounds())
+    if hit is None or now - hit[0] > RESOLUTION_TTL or hit[2] != gen:
+        hit = (now, s.resolutions_for(sha, d.template or ""), gen)
         _resolutions[key] = hit
-    return CR.apply(d, sha, hit[1], done=hit[2], rounds=hit[3])
+    return CR.apply(d, sha, hit[1], done=frozenset(rounds.get(sha) or ()), rounds=rounds)
 
 
 def _ident_json(ident) -> Dict[str, Any]:

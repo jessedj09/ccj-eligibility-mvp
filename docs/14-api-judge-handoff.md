@@ -69,6 +69,10 @@ PC·세션이 늘 켜져 있어야 해서 운영이 어렵다(사용자 지적 1
   저장소 값 확인(2026-12-06, 사용자 결정 '5곳 모두'): `store.py`의 assert 5곳(enqueue·count·close_job·set_resolution_status·
   revoke_judge_cascade)을 DB에 손대기 전의 명시적 확인으로 — 틀린 값은 `store.StoreMisuse`(_safe가 삼키지 않음, NullStore도 같은 확인).
   되돌리기의 짝 기록 상태가 틀리면 트랜잭션을 열기 전에 멈춰 아무것도 바뀌지 않는다(`python -O`에서도 — `tests/test_store_checks.py`).
+  API 공용 판정 완료 표(2026-12-06, 사용자 결정 최종안): `api/main._with_resolutions`가 공고마다 표 전체·완료 판정자를 읽던 것을
+  프로세스 공용 표(`_shared_rounds`, 1분에 한 번)로 — 공고마다 질의 3→1. 표 내용이 바뀌면(판정 완료·보충·되돌리기) 판 번호를 올려 모든 공고의
+  해소 기록을 다음 요청에 다시 읽음(되돌리기도 다음 표 읽기 — 최대 1분, 지금과 같음). 읽기 실패면 직전 표 유지·10초 뒤 재시도
+  (`store.judge_rounds_or_none`), 표 2만 행 넘으면 경고(공고별 좁혀 읽기 전환 검토). 판정 결과 불변 — `tests/test_api_rounds_cache.py`.
 - 고칠 안: by_key 재료를 '서로 다른 판정자 둘 이상의 ACTIVE 조건 아님' 문장(또는 사람·정식 등록)으로, 대상 공고에서 필수면 쓰지 않음, 공고 수 기준(2건 이상) 검토.
   **운영 판정 기록 시작 전에 master에 들어가야 한다**(지금은 기록 0건이라 영향 없음).
 
