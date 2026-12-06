@@ -60,6 +60,31 @@ def _load(cls, name: str, v: Any, where: str) -> Any:
         raise ProfileFormatError(f"{where}.{name}: 날짜는 'YYYY-MM-DD' 형식이어야 합니다 — {v!r}") from None
 
 
+def upgrade_common(common: Dict[str, Any]) -> Dict[str, Any]:
+    """저장된 값을 지금 이름으로(새 dict). ① 지역 필드의 예전 이름 → 지금 이름(regions.json aliases — '광주광역시'·'전라남도' →
+    '전남광주통합특별시', 2026-12-06 ㉠) ② 거주 시·군이 거주지와 다른 시·도면 모름으로(거주지를 바꾼 뒤 남은 값 — 틀린 '불가'를 막는다).
+    저장된 내 조건·내려받은 파일·API 요청 모두 이 함수를 거친다. 다시 저장하면 새 이름으로 바뀐다."""
+    from rule_data import CITY_FIELD, REGION_FIELDS, region_alias
+    out = dict(common)
+    for f in REGION_FIELDS:
+        if f in out:
+            out[f] = region_alias(out[f])
+    city, area = out.get(CITY_FIELD), out.get("residence_area")
+    if isinstance(city, str) and isinstance(area, str):
+        from cities import sido_of
+        home = sido_of(area)
+        if home is not None and sido_of(city) not in (None, home):
+            out[CITY_FIELD] = None
+    return out
+
+
+def upgrade(d: Any) -> Any:
+    """ccj-profile/1 dict의 common을 upgrade_common으로(형식이 아니면 그대로 — 검사는 master_from_dict가)."""
+    if isinstance(d, dict) and isinstance(d.get("common"), dict):
+        return {**d, "common": upgrade_common(d["common"])}
+    return d
+
+
 def master_to_dict(m: MasterProfile) -> Dict[str, Any]:
     master = {k: _dump(getattr(m, k)) for k in MASTER_FIELDS if getattr(m, k) is not None}
     # common은 모름(null)도 그대로 둔다 — 기본값이 None이 아닌 항목(가구원수 1, 맞벌이 False 등)과 섞이지 않게
@@ -88,7 +113,7 @@ def master_from_dict(d: Dict[str, Any]) -> MasterProfile:
         raise ProfileFormatError(f"common의 {sorted(clash)}는 master의 본인·세대 항목(home_self, income_household 등)으로 "
                                  "넣어야 합니다 — 계층마다 범위가 달라 매처가 계산합니다")
     kw = {k: _load(MasterProfile, k, v, "master") for k, v in master.items()}
-    kw["common"] = {k: _load(HouseholdProfile, k, v, "common") for k, v in common.items()}
+    kw["common"] = {k: _load(HouseholdProfile, k, v, "common") for k, v in upgrade_common(common).items()}
     import extra_facts
     try:
         kw["facts"] = extra_facts.parse_answers(d.get("facts") or {})
@@ -104,7 +129,7 @@ def household_from_dict(d: Dict[str, Any]) -> HouseholdProfile:
     bad = set(d) - set(HOUSEHOLD_FIELDS)
     if bad:
         raise ProfileFormatError(f"알 수 없는 항목: {sorted(bad)}")
-    kw = {k: _load(HouseholdProfile, k, v, "profile") for k, v in d.items()}
+    kw = {k: _load(HouseholdProfile, k, v, "profile") for k, v in upgrade_common(d).items()}
     kw.setdefault("profile_id", "api")
     try:
         return HouseholdProfile(**kw)

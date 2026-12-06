@@ -27,6 +27,8 @@ on:
       - tools/gen_c4_sh.py
       - tools/gen_c5_jeonse.py
       - tools/gen_c6_public.py
+      - rules/reference/regions.json
+      - rules/reference/cities.json
       - rules/notices/**
   workflow_dispatch: {}
 permissions:

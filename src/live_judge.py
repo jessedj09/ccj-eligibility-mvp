@@ -23,7 +23,7 @@ from dataclasses import dataclass, field, replace
 from datetime import date
 from typing import Dict, Iterable, List, Optional, Set, Tuple
 
-from rule_data import REGION_FIELDS, RULES_DIR, region_groups, region_names
+from rule_data import CITY_FIELD, REGION_FIELDS, RULES_DIR, region_alias, region_groups, region_names
 from rule_engine import EvaluationResult, HouseholdProfile, NoticeRuleSet, ReviewNeeded, evaluate
 
 LIKELY, CHECK, UNLIKELY, NONE = "likely", "check", "unlikely", "none"
@@ -261,14 +261,14 @@ def _scaled(profile: HouseholdProfile) -> HouseholdProfile:
 REGION_REVIEW = "REGION_OTHER_NOTICE"
 REGION_WHAT = {"residence_area": "거주 지역", "school_area": "대학 소재지", "workplace_area": "근무지 소재지",
                "income_base_area": "소득 근거지", "spouse_residence_area": "배우자 거주 지역",
-               "spouse_income_base_area": "배우자 소득 근거지"}
+               "spouse_income_base_area": "배우자 소득 근거지", CITY_FIELD: "거주 시·군"}
 REGION_NOTE = "이 공고의 {} 요건은 공고문에서 확인하세요(같은 사업 다른 지역 공고의 지역 기준은 쓰지 않았습니다)"
 
 
 def notice_sido(region: Optional[str]) -> Optional[str]:
     """수집 공고의 지역 칸(LH '경상북도' 등) → 시·도. 비었거나 '전국'이면 None(지역 조건을 그대로 쓴다)."""
     r = (region or "").strip()
-    return None if not r or "전국" in r else r
+    return None if not r or "전국" in r else region_alias(r)        # 예전 이름 칸 → 지금 시·도(전남광주통합특별시)
 
 
 def _region_names(check: str) -> Set[str]:
@@ -301,8 +301,10 @@ def foreign_regions(rep_id: str, layer: str, sido: Optional[str], index: "Common
     """대표 공고 계층의 지역 조건 중 수집 공고의 시·도를 덮지 않는 것 → {rule_id: 지역 field}. sido None이면 없음."""
     if not sido:
         return {}
+    city = f'"{CITY_FIELD}"'            # 시·군 거주 조건(A안)은 시·도 전체를 덮지 않는다 — '경상북도 구미시'를 경북 공고 모두에 쓰지 않게
     return {rid: f for rid, (f, check, group) in index.conditions(rep_id, layer).items()
-            if f in REGION_FIELDS and not group and not _covers(_region_names(check), sido)}
+            if (f in REGION_FIELDS or f == CITY_FIELD) and not group
+            and (city in check or not _covers(_region_names(check), sido))}
 
 
 def localize(rep: NoticeRuleSet, layer: str, foreign: Dict[str, str]) -> NoticeRuleSet:

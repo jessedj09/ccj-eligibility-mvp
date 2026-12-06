@@ -494,7 +494,8 @@ class Accounts:
         p = self.repo.get_profile(uid, pid)
         if not p:
             raise AccountError(404, "그 조건을 찾을 수 없습니다.")
-        return self._summary(p) | {"profile": self._need_cipher().open(p["data_enc"], uid)}
+        from profile_io import upgrade               # 예전 지역 이름('광주광역시' 등) → 지금 이름 — 화면 선택지가 빈칸으로 보이지 않게
+        return self._summary(p) | {"profile": upgrade(self._need_cipher().open(p["data_enc"], uid))}
 
     def save_profile(self, uid: str, alias: str, profile: Dict, status: str = "done", is_main: bool = False,
                      pid: Optional[str] = None) -> Dict:

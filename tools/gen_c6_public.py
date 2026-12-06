@@ -198,8 +198,8 @@ def permanent_rental(nid, city, residence_quote, adult_quote, weak_quote=None):
     ]
     common = [
         cond(f"{p}-home", "home_ownership", [residence_quote], "무주택세대구성원인지(세대 전원 무주택, 분양권 등 포함)", HOME),
-        cond(f"{p}-region", "residence_area", [residence_quote], f"공고일 현재 {city}에 주민등록이 되어 있는지",
-             {"in": [{"var": "residence_area"}, [city]]}),
+        cond(f"{p}-region", "residence_area", [residence_quote], f"공고일 현재 {residence_label(city)}에 주민등록이 되어 있는지",
+             residence_check(city)),
         cond(f"{p}-adult", "age", [adult_quote],
              "성년(만 19세 이상)인지 — 미성년자는 자녀가 있는 미성년 세대주 등 예외에 해당할 때만 신청 가능",
              {"any": [{"gte": [{"var": "age"}, 19]},
@@ -1182,9 +1182,43 @@ def capital_areas():
     return list(g["서울·인천"]) + list(g["경기도"])
 
 
+def residence_names(areas) -> list:
+    """거주 요건 지역(이름 하나 또는 목록 — docs/15 4-3) → 이름 목록. 이름은 regions.json 이름(시·도·서울·인천·경기 시·군) 또는
+    cities.json 정규 이름("경상북도 구미시"). 모르는 이름은 거부한다(추출기가 못 풀면 보류하므로 여기 오지 않는다)."""
+    from cities import city_names
+    from rule_data import region_names
+    names = [areas] if isinstance(areas, str) else list(areas or [])
+    bad = [n for n in names if n not in region_names() and n not in city_names()]
+    if not names or bad:
+        raise ValueError(f"거주 요건 지역 이름이 표준 이름이 아닙니다: {bad or areas!r}")
+    return names
+
+
+def residence_check(areas) -> dict:
+    """거주 요건 조건식(A안, docs/15 4-4). regions.json 이름 → residence_area in [...], 정규 이름 → all(residence_area in [시·도],
+    residence_city in [시·군]), 여러 곳 → 그중 하나(any). 시·도가 다르면 확정 불충족, 시·도 안·시·군 모름이면 정보 부족."""
+    from cities import city_names, sido_of
+    names = residence_names(areas)
+    parts, by_sido = [], {}
+    plain = [n for n in names if n not in city_names()]
+    if plain:
+        parts.append({"in": [{"var": "residence_area"}, plain]})
+    for n in names:
+        if n in city_names():
+            by_sido.setdefault(sido_of(n), []).append(n)
+    for sido, cs in by_sido.items():
+        parts.append({"all": [{"in": [{"var": "residence_area"}, [sido]]}, {"in": [{"var": "residence_city"}, cs]}]})
+    return parts[0] if len(parts) == 1 else {"any": parts}
+
+
+def residence_label(areas) -> str:
+    return " 또는 ".join(residence_names(areas))
+
+
 def public_rental(nid, eligibility_quote, residence=None, account=None, account_quote=None, adult_quote=None,
                   rewin_quote=None):
-    """residence: '수도권' 또는 None(거주 요건 없음·국내). account: None(관계없음) / '가입'(2순위도 가입은 필요) /
+    """residence: '수도권' / None(거주 요건 없음·국내) / 지역 이름 목록(주택건설지역이 속한 시·도 등 — 시·군은 순위라 자격은
+    시·도, docs/15 4-3). account: None(관계없음) / '가입'(2순위도 가입은 필요) /
     {'months': N, 'count': N}(2순위 최소 가입기간·납입횟수). rewin_quote: 재당첨 제한 문구(있으면 그 조건)."""
     p = f"{nid}-PR"
     conds = [cond(f"{p}-home", "home_ownership", [eligibility_quote],
@@ -1193,6 +1227,9 @@ def public_rental(nid, eligibility_quote, residence=None, account=None, account_
         conds.append(cond(f"{p}-region", "residence_area", [eligibility_quote],
                           "공고일 현재 수도권(서울특별시·인천광역시·경기도)에 주민등록이 되어 있는지",
                           {"in": [{"var": "residence_area"}, capital_areas()]}))
+    elif residence is not None:
+        conds.append(cond(f"{p}-region", "residence_area", [eligibility_quote],
+                          f"공고일 현재 {residence_label(residence)}에 주민등록이 되어 있는지", residence_check(residence)))
     conds.append(cond(f"{p}-adult", "age", [adult_quote or eligibility_quote],
                       "성년(만 19세 이상)인지 — 미성년자는 자녀가 있는 미성년 세대주 등 예외에 해당할 때만 신청 가능",
                       {"any": [{"gte": [{"var": "age"}, 19]},

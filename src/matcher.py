@@ -174,7 +174,7 @@ FIELD_LABELS = {
     "dual_income": "맞벌이 여부", "house_head_status": "세대주/세대원", "is_social_rookie": "사회초년생 여부",
     "student_status": "재학 상태", "grad_or_dropout_date": "졸업·중퇴일", "residence_area": "거주지",
     "school_area": "대학 소재지", "income_base_area": "소득 근거지", "spouse_residence_area": "배우자 거주지",
-    "spouse_income_base_area": "배우자 소득 근거지", "workplace_area": "근무처 소재지",
+    "spouse_income_base_area": "배우자 소득 근거지", "workplace_area": "근무처 소재지", "residence_city": "거주 시·군",
     "industrial_workplace": "산업단지 근무처 유형", "industrial_affiliation": "근무처 소속 여부",
     "housing_benefit_status": "주거급여 수급", "regional_industry_type": "지역전략산업 종사 유형",
     "welfare_status": "복지 자격", "parent_welfare_status": "부모 복지 자격", "registered_with_parents": "부모와 동일 등재",

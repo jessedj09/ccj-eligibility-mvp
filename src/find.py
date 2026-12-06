@@ -29,7 +29,7 @@ import live_judge as J
 import live_notices as LN
 from matcher import FIELD_LABELS, Match, MasterProfile, evaluate_layer, missing_fields, scoped_profile
 from notices_data import ALL_NOTICES
-from rule_data import region_groups
+from rule_data import region_alias, region_groups
 
 ELIGIBLE, LIKELY, NEEDS_INFO, VERIFY, UNLIKELY, UNJUDGED = (
     "eligible", "likely", "needs_info", "verify", "unlikely", "unjudged")
@@ -161,8 +161,8 @@ def sido_of(area: Optional[str]) -> Optional[str]:
 def _region_ok(row: Dict, regions: Optional[List[str]]) -> bool:
     if not regions:
         return True
-    r = row.get("region") or ""
-    return not r or "전국" in r or any(x[:2] in r for x in regions)
+    r = region_alias((row.get("region") or "").strip()) or ""      # 예전 이름 칸('광주광역시'·'전라남도') → 전남광주통합특별시
+    return not r or "전국" in r or any(region_alias(x)[:2] in r for x in regions)
 
 
 def schedule_of(row: Dict, today: date) -> Dict:
@@ -226,6 +226,53 @@ def _best(layers: List[Dict]) -> str:
     return next((g for g in GROUPS if g in got), UNJUDGED)
 
 
+RESIDENCE_VARS = ('"var": "residence_area"', '"var": "residence_city"')
+
+
+def residence_sidos(doc: Optional[Dict]) -> set:
+    """분석 규칙 문서의 거주 요건(residence_area·residence_city를 읽는 조건)이 가리키는 시·도들 — 없으면 빈 집합."""
+    import json
+    from cities import sido_of
+    out: set = set()
+
+    def strings(x):
+        if isinstance(x, str):
+            s = sido_of(x)
+            if s:
+                out.add(s)
+        elif isinstance(x, list):
+            for y in x:
+                strings(y)
+        elif isinstance(x, dict):
+            for k, y in x.items():
+                if not k.startswith("review_if"):
+                    strings(y)
+
+    def walk(conds):
+        for c in conds or []:
+            if c.get("check") is not None:
+                text = json.dumps(c["check"], ensure_ascii=False)
+                if any(v in text for v in RESIDENCE_VARS):
+                    strings(c["check"])
+            for t in c.get("tracks") or []:
+                walk(t.get("conditions"))
+    for ldoc in (doc or {}).get("layers", {}).values():
+        walk(ldoc.get("conditions"))
+    return out
+
+
+def region_clash(d, row: Dict) -> Optional[str]:
+    """교차 확인(A안 docs/15 4-5): 분석에서 읽은 거주 요건의 시·도에 수집 공고의 지역 칸(시·도)이 없으면 그 이유 — 그 분석으로
+    확정하지 않는다(시·군을 잘못 읽은 틀린 '불가'를 막음). 지역 칸이 '전국'·빈칸·시·도 이름이 아니면 확인하지 않는다."""
+    sido = J.notice_sido(row.get("region"))
+    if not sido or (sido not in region_groups().get("그 밖의 시도", ()) and sido not in ("서울특별시", "인천광역시", "경기도")):
+        return None
+    found = residence_sidos(getattr(d, "doc", None))
+    if not found or sido in found:
+        return None
+    return f"공고문에서 읽은 거주 요건 지역({'·'.join(sorted(found))})이 이 공고의 지역({sido})과 달라 확정하지 않았습니다"
+
+
 def judge_row(m: MasterProfile, row: Dict, today: date, analyzed: Optional[Callable] = None,
               stopped: frozenset = frozenset()) -> Tuple[Dict, List[Match]]:
     """수집 공고(같은 공고 묶은 행) 하나 → 공고 카드와 판정(추가 질문 집계용)."""
@@ -241,13 +288,14 @@ def judge_row(m: MasterProfile, row: Dict, today: date, analyzed: Optional[Calla
         layers, matches = _confirmed_layers(m, ALL_NOTICES[rid], facts=registered_facts.for_registered(rid))
     elif row.get("template"):
         d = analyzed(row) if analyzed else None
-        if d is not None and d.notice is not None:
+        clash = region_clash(d, row) if d is not None and d.notice is not None else None
+        if d is not None and d.notice is not None and not clash:
             import grading
             basis = CONFIRMED
             layers, matches = _confirmed_layers(m, d.notice, lambda p, layer: grading.judge(d, p, layer)[0],
                                                 facts=getattr(d, "facts", None))
         else:
-            state = analysis_state(row)
+            state = {"state": BLOCKED, "upload": False, "reason": clash} if clash else analysis_state(row)
             if is_remainder(row):
                 verify_note = LN.REMAINDER_NOTE       # 이 공고문 분석으로 확정되지 않은 잔여세대·추가 모집 — 다른 공고로 미리 판정하지 않음
             else:

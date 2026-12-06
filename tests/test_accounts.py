@@ -155,6 +155,21 @@ def test_stored_profile_match_equals_direct_match(env):
     assert stored["counts"] == direct["counts"] and len(stored["matches"]) == len(direct["matches"])
 
 
+def test_stored_old_region_name_reads_as_merged_name(env):
+    """2026-07-01 전남광주통합특별시 출범 전에 저장한 '광주광역시'·'전라남도'(사용자 결정 12-06 ㉠) — 읽을 때 통합 이름으로 돌려주고
+    그대로 판정된다(화면 선택지가 빈칸으로 보이지 않게). 다시 저장하면 새 이름으로 바뀐다."""
+    acc, mail, clock, c = env
+    h = signup(c, mail, clock)
+    pid = c.post("/me/profiles", json={"alias": "나", "profile": PROFILE}, headers=h).json()["id"]
+    row = acc.repo.profiles[pid]
+    old = {**PROFILE, "common": {**A.strip_sensitive(PROFILE)["common"], "residence_area": "광주광역시",
+                                 "spouse_residence_area": "전라남도"}}
+    row["data_enc"] = acc.cipher.seal(old, row["user_id"])              # 예전 이름으로 저장돼 있던 조건
+    got = c.get(f"/me/profiles/{pid}", headers=h).json()["profile"]["common"]
+    assert got["residence_area"] == got["spouse_residence_area"] == "전남광주통합특별시"
+    assert c.post(f"/me/profiles/{pid}/match", json={"at": "2026-10-14T00:00:00"}, headers=h).status_code == 200
+
+
 def test_withdraw_deletes_everything_and_inactive_purge(env):
     acc, mail, clock, c = env
     h = signup(c, mail, clock)

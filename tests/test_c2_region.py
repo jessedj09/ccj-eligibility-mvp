@@ -53,9 +53,9 @@ def test_every_listed_area_passes_by_residence(area):
     assert verdict("N10", "청년", residence_area=area) == "ELIGIBLE"
 
 
-@pytest.mark.parametrize("area", ["수원시", "의왕시", "시흥시", "부산광역시", "광주광역시", "광주시", "해당없음"])
+@pytest.mark.parametrize("area", ["수원시", "의왕시", "시흥시", "부산광역시", "전남광주통합특별시", "광주시", "해당없음"])
 def test_residence_outside_the_list_is_manual_review_not_ineligible(area):
-    # 의왕·시흥은 서울 인접처럼 보이지만 이 공고의 연접지역 목록에 없다. 광주시(경기)·광주광역시도 목록 밖.
+    # 의왕·시흥은 서울 인접처럼 보이지만 이 공고의 연접지역 목록에 없다. 광주시(경기)·전남광주통합특별시(옛 광주광역시)도 목록 밖.
     # 원문은 소득 근거지 등으로도 신청할 수 있으므로 거주지만으로 '지원 불가'를 내지 않는다.
     r = evaluate(base("N10", "청년", residence_area=area), load_notice("N10"), "청년")
     assert r.verdict == "MANUAL_REVIEW" and r.review == ["N10-region"]

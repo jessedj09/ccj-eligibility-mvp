@@ -89,7 +89,8 @@ TEMPLATES: Dict[str, Dict] = {
               critical=False),
     ]),
     "lh.permanent_rental": dict(module=PUB, builder="permanent_rental", issuer="LH", program="영구임대", params=[
-        Param("city", "region", "거주 요건 시·군(주민등록 등재) — 표준 지역 이름"),
+        Param("city", "region", "거주 요건 시·군(주민등록 등재) — regions.json 이름 또는 cities.json 정규 이름('경상북도 구미시'), "
+                                "여러 곳이면 목록(그중 한 곳) — docs/15 4-3"),
         Param("residence_quote", "text", "거주·무주택세대구성원 요건 문장", critical=False),
         Param("adult_quote", "text", "성년 요건 문장", critical=False),
         Param("weak_quote", "text", "주거약자용 주택형 문구(있으면 주거약자 계층을 더 만든다)", critical=False),
@@ -100,7 +101,7 @@ TEMPLATES: Dict[str, Dict] = {
     "lh.public_rental": dict(module=PUB, builder="public_rental", issuer="LH", program="공공임대(10년·분양전환·50년) 예비입주자",
                              params=[
         Param("eligibility_quote", "text", "신청 자격 문장('현재 ○○에 거주하는 … 무주택세대구성원')"),
-        Param("residence", "choice", "거주 요건 — '수도권' 또는 없음(국내·거주 요건 없음)"),
+        Param("residence", "choice", "거주 요건 — '수도권' / 없음(국내·거주 요건 없음) / 지역 이름 목록(시·도 등 — docs/15 4-3)"),
         Param("account", "choice", "청약통장 요건 — 없음(관계없음) / '가입' / {months, count}(2순위 최소)"),
         Param("account_quote", "text", "청약통장 요건 문장", critical=False),
         Param("adult_quote", "text", "성년 요건 문장", critical=False),

@@ -174,6 +174,8 @@ class HouseholdProfile:
     income_base_area: Optional[str] = None        # 본인 소득 근거지(사업자등록증 소재지, 실제 근무지 증빙 시 근무지)
     spouse_residence_area: Optional[str] = None   # 배우자(예비신혼은 예비배우자) 거주지
     spouse_income_base_area: Optional[str] = None # 배우자(예비신혼은 예비배우자) 소득 근거지
+    residence_city: Optional[str] = None          # 본인 거주 시·군·구(광역 단위 아래 — rules/reference/cities.json 정규 이름
+                                                  # "경상북도 구미시"). 비수도권 시·군 거주 요건(영구임대 등)만 읽는다. A안 docs/15
 
     # --- C3: 행복주택 새 계층. None = 모름, "해당없음" = 해당하지 않음.
     industrial_workplace: Optional[str] = None
@@ -435,6 +437,10 @@ def validate_profile(profile: HouseholdProfile) -> List[str]:
         value = getattr(profile, name)
         if value is not None and value != REGION_NONE and value not in region_names():
             errors.append(f"지역 값이 표준 이름이 아닙니다: {name}={value!r}")
+    if profile.residence_city is not None:
+        from cities import city_names
+        if profile.residence_city not in city_names():
+            errors.append(f"거주 시·군 값이 표준 이름이 아닙니다: residence_city={profile.residence_city!r}")
     if profile.house_head_status not in (None, "세대주", "세대원"):
         errors.append("세대주/세대원 값이 올바르지 않습니다.")
 

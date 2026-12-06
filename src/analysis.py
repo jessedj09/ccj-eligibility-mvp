@@ -26,7 +26,9 @@ CODE = ("src/draft.py", "src/grading.py", "src/rule_data.py", "tools/sheet_extra
         "tools/clause_ledger.py", "src/pdf_tables.py", "src/extra_facts.py",
         # 템플릿 빌더(초안 규칙 문서를 만드는 생성 스크립트) — 빌더만 바뀌어도(예: 2026-12-03 영구임대 다목 트랙) 다시 분석되게
         "tools/gen_c1_notices.py", "tools/gen_c3_layers.py", "tools/gen_c5_housing_weak.py", "tools/gen_c4_lh.py",
-        "tools/gen_c4_sh.py", "tools/gen_c5_jeonse.py", "tools/gen_c6_public.py")
+        "tools/gen_c4_sh.py", "tools/gen_c5_jeonse.py", "tools/gen_c6_public.py",
+        # 추출·빌더가 읽는 지역 표(2026-12-06 A안) — 지역 이름을 고치기만 해도 다시 분석되게(전에는 regions.json이 판 밖이었다)
+        "rules/reference/regions.json", "rules/reference/cities.json")
 KEEP_PDF = ("LH", "SH")
 
 

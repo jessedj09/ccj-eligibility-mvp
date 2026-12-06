@@ -331,6 +331,27 @@ def region_names() -> frozenset:
     return frozenset(n for names in region_groups().values() for n in names)
 
 
+# 거주 시·군·구(A안, docs/15): `in` 목록은 rules/reference/cities.json 정규 이름("경상북도 구미시") — 시·도 조건과 함께 쓴다
+CITY_FIELD = "residence_city"
+
+
+@lru_cache(maxsize=None)
+def region_aliases() -> Dict[str, str]:
+    """예전 지역 이름 → 지금 표준 이름(regions.json aliases — 2026-07-01 전남광주통합특별시 등). 사람·공고가 있는 곳을 읽을 때만 쓴다
+    (저장된 내 조건·프로필 파일·수집 공고 지역 칸). 공고문 요건 글자에는 쓰지 않는다(cities.resolve)."""
+    doc = json.loads((RULES_DIR / "reference" / "regions.json").read_text(encoding="utf-8"))
+    out = {k: v for k, v in doc.get("aliases", {}).items() if k != "note"}
+    bad = {k: v for k, v in out.items() if v not in region_names() or k in region_names()}
+    if bad:
+        raise RuleDataError(f"regions.json aliases가 표준 이름과 맞지 않습니다: {bad}")
+    return out
+
+
+def region_alias(name: Optional[str]) -> Optional[str]:
+    """지역 이름 하나 — 예전 이름이면 지금 이름, 아니면 그대로."""
+    return region_aliases().get(name, name) if isinstance(name, str) else name
+
+
 class _Compiler:
     def __init__(self, table_outputs: Optional[List[str]] = None):
         self.table_outputs = table_outputs  # 이 조건이 쓰는 결정표의 출력 이름(term 검증용)
@@ -439,6 +460,11 @@ class _Compiler:
             unknown = sorted(set(options) - region_names())
             if unknown:
                 raise RuleDataError(f"{path}: 지역 표준 이름이 아닙니다 {unknown} (rules/reference/regions.json)")
+        if isinstance(a_node, dict) and a_node.get("var") == CITY_FIELD:
+            from cities import city_names
+            unknown = sorted(set(options) - city_names())
+            if unknown:
+                raise RuleDataError(f"{path}: 시·군 정규 이름이 아닙니다 {unknown} (rules/reference/cities.json)")
         def f(env):
             vals, review = _operands([a(env)])
             return review if vals is None and review is not None else (

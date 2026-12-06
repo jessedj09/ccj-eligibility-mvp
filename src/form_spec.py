@@ -10,10 +10,13 @@
   amount(원, 모름 가능) / car(원 또는 확인불가) / date / children(생년월일 목록) / region(지역 표준 이름).
   select·tri·region·amount의 '모름'은 null로 보낸다. show_if: {"field": 다른 항목, "in": [값…]} — 그 값일 때만 묻는다.
   scope: 이 계층에서 그 항목을 읽는 조건의 설명(같은 '주택 소유'라도 대학생은 본인, 신혼부부는 세대 전원).
+  options_by: {"field": 다른 항목, "groups": {그 항목 값: [선택지…]}} — 그 항목 값의 묶음만 보인다(거주 시·군 — 거주지 시·도로).
+  ask_only: true면 처음 입력 화면에는 그리지 않고 흥신소 추가 질문으로만 묻는다(거주 시·군, 2026-12-06 사용자 결정 (가)).
+- 응답의 region_aliases: 예전 지역 이름 → 지금 이름('광주광역시' → '전남광주통합특별시') — 브라우저 저장값·불러온 파일을 바꿔 보여 준다.
 """
 from typing import Dict, List
 
-from rule_data import REGION_NONE, region_groups
+from rule_data import CITY_FIELD, REGION_NONE, region_aliases, region_groups
 
 UNKNOWN = "모름"
 MARITAL = ["미혼", "혼인중", "예비신혼", "한부모"]
@@ -172,6 +175,29 @@ def region_options() -> List[str]:
     return [REGION_NONE] + [n for names in region_groups().values() for n in names]
 
 
+CITY_LABEL = "거주 시·군·구(주민등록상)"
+CITY_HELP = ("시·군 단위 거주 요건이 있는 공고(비수도권 영구임대 등)에만 씁니다. 경기도는 위 거주지(시·군)로 충분해 묻지 않습니다. "
+             "모르면 '모름'으로 두세요 — 그 공고는 '추가 정보 필요'로 남습니다.")
+
+
+def city_field(section: str) -> Dict:
+    """거주 시·군(A안, docs/15 4-6 — 사용자 결정 12-06 (가): 흥신소 '추가정보 요청'에서 필요할 때만 묻는다).
+    select(값 = cities.json 정규 이름 "경상북도 구미시"). options_by: 거주지(residence_area) 값마다 그 시·도의 시·군만 보이게(화면이 좁힌다 —
+    없으면 options 전체). show_if: 거주지가 시·군 목록이 있는 시·도일 때만. ask_only: 처음 입력 화면에는 그리지 않고 추가 질문으로만."""
+    from cities import city_groups
+    groups = city_groups()
+    return _f(CITY_FIELD, CITY_LABEL, "select", section, options=[n for names in groups.values() for n in names],
+              unknown=True, options_by={"field": "residence_area", "groups": groups},
+              show_if={"field": "residence_area", "in": list(groups)}, ask_only=True, help=CITY_HELP)
+
+
+def _regions_meta() -> Dict:
+    """양식 응답 공통 — 지역 선택지·묶음·예전 이름 별칭(화면이 브라우저 저장값·불러온 파일의 예전 이름을 바꿔 보여 준다)."""
+    return {"region_options": region_options(),
+            "region_groups": {g: list(names) for g, names in region_groups().items()},
+            "region_aliases": dict(region_aliases())}
+
+
 def fields_for(inputs) -> List[Dict]:
     """계층이 읽는 항목(inputs)에 따라 묻는 항목 목록 — 순서는 화면에 보이는 순서."""
     out = [
@@ -210,6 +236,8 @@ def fields_for(inputs) -> List[Dict]:
     regions = [f for f in REGION_LABELS if f in inputs]
     for i, f in enumerate(regions):
         out.append(_f(f, REGION_LABELS[f], "region", REGION, unknown=True, **({"help": REGION_HELP} if i == 0 else {})))
+        if f == "residence_area" and CITY_FIELD in inputs:
+            out.append({**city_field(REGION), "ask_only": False})     # 공고 하나의 양식 — 그 공고가 읽으므로 바로 묻는다
     for f, (label, opts) in CHOICE_FIELDS.items():
         if f in inputs:
             kw = {"help": REGIONAL_INDUSTRY_NOTE} if f == "regional_industry_type" else {}
@@ -264,6 +292,7 @@ def master_form() -> Dict:
     fields += [_f(f, REGION_LABELS[f], "region", REGION, unknown=True)
                for f in ("residence_area", "income_base_area", "school_area", "spouse_residence_area",
                          "spouse_income_base_area")]
+    fields.insert(next(i for i, f in enumerate(fields) if f["name"] == "residence_area") + 1, city_field(REGION))
     fields += [
         _f("student_status", "재학 상태", "select", EXTRA, options=STUDENT + ["해당없음"], unknown=True, help=EXTRA_HELP,
            detail=STUDENT_DETAIL),
@@ -298,8 +327,7 @@ def master_form() -> Dict:
     return {"announcement_date": None, "layer": None, "notes": [], "sections": [BASIC, MONEY, CHILDREN, REGION, FACTS, EXTRA],
             "section_titles": {EXTRA: "추가 정보(해당하는 것만) — 대학생·취업준비생, 복지 자격, 부모 정보, 주거약자, 특수 자격(영구임대 신분 포함)",
                                FACTS: FACTS_TITLE_ALL},
-            "collapsed": [EXTRA], "all_none": {FACTS: ALL_NONE}, "region_options": region_options(),
-            "region_groups": {g: list(names) for g, names in region_groups().items()}, "unknown": UNKNOWN,
+            "collapsed": [EXTRA], "all_none": {FACTS: ALL_NONE}, **_regions_meta(), "unknown": UNKNOWN,
             "fields": fields}
 
 
@@ -342,8 +370,7 @@ def form_for(notice, layer: str, facts=None) -> Dict:
             "notes": list(notice.meta.get("notes", [])), "sections": [BASIC, MONEY, REGION, LAYER_EXTRA, EXTRA, FACTS],
             "section_titles": {LAYER_EXTRA: f"{layer} 요건",
                                FACTS: "추가 확인 — 이 공고문에 있는 제한입니다(답하지 않으면 '모름'으로 보고 '확인 필요'로 표시)"},
-            "fact_prefix": FACT_PREFIX, "all_none": {FACTS: ALL_NONE}, "region_options": region_options(),
-            "region_groups": {g: list(names) for g, names in region_groups().items()}, "unknown": UNKNOWN,
+            "fact_prefix": FACT_PREFIX, "all_none": {FACTS: ALL_NONE}, **_regions_meta(), "unknown": UNKNOWN,
             "fields": fields}
 
 
