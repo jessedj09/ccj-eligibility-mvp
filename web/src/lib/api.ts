@@ -206,6 +206,10 @@ export class ApiError extends Error {
 // 잠들어 있을 수 있을 때(처음이거나 마지막 응답이 14분 넘게 전) 요청이 SLOW_MS보다 오래 걸리면 화면(ServerWaking)이 안내한다.
 // 서버가 깨어 있는데 느린 요청(큰 PDF 올리기 등)에는 안내하지 않는다.
 export const SLOW_MS = 2500;
+// 요청 시간 제한(2026-12-06) — 서버가 끝내 답하지 않을 때 끝없이 기다리지 않게. 잠든 서버 시동(최대 1분)을 넘는 90초,
+// 공고문 올리기는 처음 올리는 큰 공고 분석(1~2분)에 시동까지 더해 5분. 넘으면 오류 문구만 보이고, 다시 누르는 것은 원래 버튼으로.
+export const TIMEOUT_MS = 90_000;
+export const UPLOAD_TIMEOUT_MS = 300_000;
 const AWAKE_MS = 14 * 60 * 1000;
 let lastResponse = 0;
 let waiting = 0;
@@ -223,18 +227,26 @@ function setWaiting(delta: number) {
   listeners.forEach((fn) => fn(waiting > 0));
 }
 
-async function call<T>(path: string, init?: RequestInit): Promise<T> {
+const waitText = (ms: number) => (ms >= 60_000 && ms % 60_000 === 0 ? `${ms / 60_000}분` : `${Math.round(ms / 1000)}초`);
+
+async function call<T>(path: string, init?: RequestInit, timeoutMs = TIMEOUT_MS): Promise<T> {
   let res: Response;
   let flagged = false;
   const timer = Date.now() - lastResponse > AWAKE_MS
     ? setTimeout(() => { flagged = true; setWaiting(1); }, SLOW_MS) : undefined;
+  const abort = new AbortController();
+  const limit = setTimeout(() => abort.abort(), timeoutMs);
   try {
-    res = await fetch(API_BASE + path, init);
+    res = await fetch(API_BASE + path, { ...init, signal: abort.signal });
     lastResponse = Date.now();
   } catch {
+    if (abort.signal.aborted) {
+      throw new ApiError(0, `판정 서버가 ${waitText(timeoutMs)} 동안 응답하지 않았습니다. 잠시 뒤 다시 눌러 주세요.`);
+    }
     throw new ApiError(0, `판정 서버(${API_BASE})에 연결할 수 없습니다. 서버가 켜져 있는지 확인하세요.`);
   } finally {
     clearTimeout(timer);
+    clearTimeout(limit);
     if (flagged) setWaiting(-1);
   }
   const body = await res.json().catch(() => ({}));
@@ -248,7 +260,7 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
 export function upload(file: File): Promise<UploadResult> {
   const fd = new FormData();
   fd.append("file", file);
-  return call("/upload", { method: "POST", body: fd });
+  return call("/upload", { method: "POST", body: fd }, UPLOAD_TIMEOUT_MS);
 }
 
 export function getForm(target: Target, layer: string): Promise<Form> {
@@ -307,6 +319,9 @@ export type FindCard = {
   /** 마이홈 보조 정보(묶음 C — LH 공고만): 단지 주소·임대보증금·월임대료(원, [최소, 최대])·공급 세대수 */
   info?: { address?: string; more_addresses?: number; deposit?: [number, number]; rent?: [number, number]; supply?: number;
     complexes?: string[]; myhome_url?: string } | null;
+  /** 공고문 분석 상태(묶음 F, src/find.py analysis_state) — 판정 틀이 있는데 이 공고문으로 확정하지 못한 카드만, 그 밖은 null.
+   * upload=false(blocked·unused)면 올려도 같은 결과 — '공고문 올리면 바로 확정'을 보이지 않는다(막힌 이유는 basis_note에 있음). */
+  analysis?: { state: "no_pdf" | "queued" | "failed" | "blocked" | "unused"; upload: boolean; reason: string | null } | null;
 };
 export type FindResult = {
   at: string; collected_at: string | null; stale: boolean; notice: string | null;
@@ -321,8 +336,4 @@ export function getFindForm(): Promise<FindForm> {
 
 export function findOpen(profile: ProfileFile, opts: { at?: string | null; regions?: string[] | null; kind?: string | null }): Promise<FindResult> {
   return call("/find", post({ profile, at: opts.at ?? null, regions: opts.regions ?? null, kind: opts.kind ?? null }));
-}
-
-export function requestAnalysis(source: string, externalId: string): Promise<{ ok: boolean; counted: boolean }> {
-  return call("/find/request-analysis", post({ source, external_id: externalId }));
 }

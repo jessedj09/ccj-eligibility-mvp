@@ -1,7 +1,8 @@
 "use client";
 // 청약 흥신소(주 흐름, 2026-11-10 결정) — 기본 자격조건 → 지금 모집 중인 LH·SH 공고 목록(판정 API /find).
 // 첫 화면 양식은 서버(/find/form)가 정하고, 값은 전체 찾기 양식(/match/form) 이름으로 들고 있어 추가 질문·저장 파일·회원 '내 조건'이 그대로 맞는다.
-// 입력한 조건은 서버에 저장하지 않는다(로그인해 '내 조건'에 저장한 경우만 — 민감 항목 제외). 지금의 전체 판정은 /find/all('자세히').
+// 입력한 조건은 서버에 저장하지 않는다(로그인해 '내 조건'에 저장한 경우만 — 민감 항목 제외).
+// 2026-12-06 사용자 결정(액션 최소화): '자세히'(/find/all — 전체 조건·지난 공고·What-if) 링크를 뺐다. 그 화면은 주소로만 남는다.
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import FindList from "@/components/FindList";
@@ -161,9 +162,8 @@ export default function Find() {
             </button>
             {error && <p role="alert" className="mt-3 text-sm text-red-700">{error}</p>}
             <p className="mt-3 text-xs text-slate-500">
-              {me ? <>저장한 조건은 <Link href="/me" className="underline">내 조건 등록하기</Link>에서 고칠 수 있습니다. </>
-                : <>입력한 조건은 서버에 저장하지 않습니다. </>}
-              전체 조건·지난 공고·What-if는 <Link href="/find/all" className="underline" data-testid="find-all-link">자세히</Link>에서 봅니다.
+              {me ? <>저장한 조건은 <Link href="/me" className="underline">내 조건 등록하기</Link>에서 고칠 수 있습니다.</>
+                : <>입력한 조건은 서버에 저장하지 않습니다.</>}
             </p>
           </div>
         </div>
