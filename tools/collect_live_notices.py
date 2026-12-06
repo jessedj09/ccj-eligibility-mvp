@@ -150,6 +150,8 @@ def auto_analyze(store, grouped, analyzed, today: date, limit: int = AUTO_MAX, r
             else:
                 d = analysis.analyze(data, ident, store, title=r["title"], origin="collect", source_url=r.get("url"))
                 rec.update(result=d.status, grade=analysis.overall_grade(d), sha=hashlib.sha256(data).hexdigest())
+                if d.status != "ok":
+                    _put_reason(rec, d.reason, d.held_fields)   # 흥신소 카드·수집 요약의 '막힌 이유'(2026-12-06)
                 if getattr(d, "relaxed", ""):
                     rec["relaxed"] = d.relaxed[:160]          # 공고문에서 입주자격 완화 문구 — 확인 필요(요약에 표시)
         except SourceError as e:
@@ -163,6 +165,37 @@ def auto_analyze(store, grouped, analyzed, today: date, limit: int = AUTO_MAX, r
               f" | {rec.get('kb', '?')}KB · {rec['seconds']}초")
         time.sleep(AUTO_PAUSE)
     return out
+
+
+def _put_reason(rec: dict, reason, held) -> None:
+    if reason:
+        rec["reason"] = str(reason)[:200]
+    if held:
+        rec["held"] = list(held)[:8]
+
+
+BACKFILL_MAX = 40                # 한 번 수집에 막힌 이유를 채워 넣을 기록 수(분석본 읽기 — 내려받기·분석 없음)
+
+
+def fill_block_reasons(store, grouped, limit: int = BACKFILL_MAX) -> int:
+    """이유를 남기기 전(2026-12-06 이전)에 막힌 자동 분석 기록에 저장된 분석본의 이유·보류 빈칸을 채운다 — 다시 분석하지 않는다(같은 판이면
+    결과가 같다). grouped의 행도 바로 고쳐 이번 요약·흥신소가 쓰게 한다. → 채운 수"""
+    n = 0
+    for r in grouped:
+        dk = r.get("detail_key") or {}
+        auto = dk.get("auto") or {}
+        if n >= limit or r.get("source") != L.LH_SOURCE or auto.get("result") not in ("blocked", "unsupported") \
+                or auto.get("reason") or not auto.get("sha") or not auto.get("ver"):
+            continue
+        snap = store.latest_analysis(auto["sha"], auto["ver"])
+        if not snap or not snap.get("reason"):
+            continue
+        new = dict(auto)
+        _put_reason(new, snap.get("reason"), snap.get("held_fields"))
+        if store.merge_live_detail(r["source"], r["external_id"], {"auto": new}):
+            r["detail_key"] = dict(dk, auto=new)
+            n += 1
+    return n
 
 
 def collect_seoul(key: str, today: date):
@@ -254,7 +287,10 @@ def report_coverage(store, grouped, today: date, autos=()) -> None:
     verify = V.verify_rows(grouped, autos)
     for title, why in verify:
         print(f"  [확인 필요] {L.clean_title(title)[:50]} | {why}")
-    for r in waiting:
+    blocked, really = V.split_blocked(waiting)
+    for why, rows in V.block_reasons(blocked):
+        print(f"  [막힘 {len(rows)}건] {why} — " + " · ".join(L.clean_title(r["title"])[:24] for r in rows[:4]))
+    for r in really:
         print(f"  [분석 대기] {r.get('window_start') or '?'}~{r.get('window_end') or '?'} | {r.get('issuer')} {r.get('program')} | "
               f"{L.clean_title(r['title'])[:50]} | 요청 {r.get('request_count') or 0}")
     checks = []
@@ -358,6 +394,11 @@ def main(argv=None) -> int:
         autos = auto_analyze(store, grouped, store.analyzed_notices(version=_engine_version()), today)
         if autos:
             print(f"자동 분석 {len(autos)}건: " + ", ".join(f"{k} {v}" for k, v in Counter(x['result'] for _, x in autos).items()))
+        for r, rec in autos:          # 이번 분석 결과를 요약(막힘·대기 나눔)이 보게 — 저장소에는 auto_analyze가 이미 남겼다
+            r["detail_key"] = dict(r.get("detail_key") or {}, auto=rec)
+        filled = fill_block_reasons(store, grouped)
+        if filled:
+            print(f"막힌 자동 분석 {filled}건에 저장된 분석본의 이유를 채움")
     report_coverage(store if live else None, grouped, today, autos)
     if a.json:
         Path(a.json).write_text(json.dumps([n.as_dict() for n in rows], ensure_ascii=False, indent=1), encoding="utf-8")

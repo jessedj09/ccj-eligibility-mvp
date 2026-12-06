@@ -51,6 +51,47 @@ BASIS_NOTE = {
 }
 SALE_TEMPLATES = frozenset({"lh.newlywed_town_sale", "lh.public_sale", "sh.land_sale", "lh.share_sale"})
 RENT, SALE = "임대", "분양"
+
+# 판정 틀이 있는데 이 공고문으로 확정하지 못한 카드의 '공고문 분석 상태'(2026-12-06 — 흥신소 '분석 요청'은 누르면 건수만 쌓이고 분석·결과가
+# 없는 빈 약속이었고, 이미 자동 분석했는데 막힌 공고에도 '공고문 올리면 바로 확정'을 약속했다: 같은 공고문을 올리면 같은 분석이 나와 다시 막힌다).
+# card["analysis"] = {state, upload, reason} — upload: 공고문을 올리면 이 공고문으로 판정할 길이 남았는가(화면이 '올리면 확정' 단추를 보일지).
+NO_PDF, QUEUED, FAILED, BLOCKED, UNUSED = "no_pdf", "queued", "failed", "blocked", "unused"
+AUTO_DEAD_END = frozenset({"blocked", "unsupported", "unreadable", "not_notice"})   # 자동 분석이 끝났고 올려도 같은 결과
+PREVIEW_NOTE_BLOCKED = ("같은 사업 최근 공고({title}, {date} 공고) 기준입니다. 이 공고문은 자동 분석했지만 아직 자동 판정할 수 없는 "
+                        "공고입니다{why} — 공고문을 올려도 확정되지 않으니 지원자격은 공식 공고에서 확인하세요.")
+PREVIEW_NOTE_UNUSED = ("같은 사업 최근 공고({title}, {date} 공고) 기준입니다. 이 사업은 자동 판정을 점검 중이라 이 공고문의 분석을 "
+                       "지금은 쓰지 않습니다 — 지원자격은 공식 공고에서 확인하세요.")
+
+
+def _analysis_version() -> str:
+    import analysis           # 판 계산은 프로세스에 한 번(lru_cache)
+    return analysis.analysis_version()
+
+
+def analysis_state(row: Dict) -> Dict:
+    """수집 공고의 공고문 분석 상태 — 수집 작업의 자동 분석 기록(detail_key.auto, tools/collect_live_notices.auto_analyze)으로 정한다.
+    no_pdf  자동으로 받을 공고문 주소가 없음(SH·청약홈 등) — 올리면 판정
+    queued  아직 지금 판으로 분석하지 않음(처음·정정으로 주소 바뀜·엔진 판 바뀜) — 다음 수집 때 자동 분석, 올려도 됨
+    failed  내려받기·분석 오류 — 올리면 판정
+    blocked 지금 판으로 분석했는데 판정할 수 없음(막힘·판정 틀 밖·글자 없음·공고 아님) — 올려도 같은 결과
+    unused  분석은 판정했으나 흥신소가 쓰지 않음(사업 자동 판정 멈춤 등) — 올려도 같은 결과"""
+    dk = row.get("detail_key") or {}
+    pdf, auto = dk.get("pdf"), dk.get("auto") or {}
+    if row.get("source") != LN.LH_SOURCE or not pdf:
+        return {"state": NO_PDF, "upload": True, "reason": None}
+    if not auto or auto.get("pdf") != pdf or auto.get("ver") != _analysis_version():
+        return {"state": QUEUED, "upload": True, "reason": None}
+    result = auto.get("result")
+    if result in AUTO_DEAD_END:
+        return {"state": BLOCKED, "upload": False, "reason": auto.get("reason")}
+    if result == "ok":
+        return {"state": UNUSED, "upload": False, "reason": None}
+    return {"state": FAILED, "upload": True, "reason": None}       # download_error·analysis_error·registered(등록 공고와 같은 파일)
+
+
+def is_remainder(row: Dict) -> bool:
+    """분양 사업의 잔여세대·추가 입주자 모집(2026-12-06 사용자 결정 — 예비 판정 대신 '실제 공고문 확인필요', live_notices.REMAINDER_NOTE)."""
+    return row.get("template") in SALE_TEMPLATES and bool(LN.REMAINDER_TITLE.search(row.get("title") or ""))
 STALE_HOURS = 24
 MAX_QUESTIONS = 2
 VERDICT_GROUP = {"ELIGIBLE": ELIGIBLE, "NEEDS_INFO": NEEDS_INFO, "MANUAL_REVIEW": VERIFY, "INELIGIBLE": UNLIKELY}
@@ -188,7 +229,7 @@ def judge_row(m: MasterProfile, row: Dict, today: date, analyzed: Optional[Calla
               stopped: frozenset = frozenset()) -> Tuple[Dict, List[Match]]:
     """수집 공고(같은 공고 묶은 행) 하나 → 공고 카드와 판정(추가 질문 집계용)."""
     announced = _d(row.get("announced"))
-    basis, rep, layers, matches = NONE, None, [], []
+    basis, rep, layers, matches, state = NONE, None, [], [], None
     rid = row.get("registered_id")
     verify_note = {LN.FIRST_COME_ROUTE: LN.FIRST_COME_NOTE, LN.RELAXED_ROUTE: LN.RELAXED_NOTE}.get(row.get("route"))
     if verify_note:
@@ -205,11 +246,15 @@ def judge_row(m: MasterProfile, row: Dict, today: date, analyzed: Optional[Calla
             layers, matches = _confirmed_layers(m, d.notice, lambda p, layer: grading.judge(d, p, layer)[0],
                                                 facts=getattr(d, "facts", None))
         else:
-            regs, _ = registered()
-            rep = J.pick_representative(row["template"], row.get("issuer"), row.get("program"), announced, regs)
-            if rep is not None:
-                basis = PREVIEW
-                layers, matches = _preview_layers(m, rep, announced, stopped)
+            state = analysis_state(row)
+            if is_remainder(row):
+                verify_note = LN.REMAINDER_NOTE       # 이 공고문 분석으로 확정되지 않은 잔여세대·추가 모집 — 다른 공고로 미리 판정하지 않음
+            else:
+                regs, _ = registered()
+                rep = J.pick_representative(row["template"], row.get("issuer"), row.get("program"), announced, regs)
+                if rep is not None:
+                    basis = PREVIEW
+                    layers, matches = _preview_layers(m, rep, announced, stopped)
     result = _best(layers) if basis != NONE else UNJUDGED
     if basis != NONE and not layers:
         result = UNJUDGED if basis == PREVIEW else VERIFY
@@ -217,7 +262,12 @@ def judge_row(m: MasterProfile, row: Dict, today: date, analyzed: Optional[Calla
     if verify_note:
         result, note = VERIFY, verify_note
     if basis == PREVIEW:
-        note = note.format(title=ALL_NOTICES[rep.notice_id].title, date=rep.announcement_date.isoformat())
+        if state and state["state"] == BLOCKED:
+            note = PREVIEW_NOTE_BLOCKED
+        elif state and state["state"] == UNUSED:
+            note = PREVIEW_NOTE_UNUSED
+        why = f"({state['reason']})" if state and state.get("reason") else ""
+        note = note.format(title=ALL_NOTICES[rep.notice_id].title, date=rep.announcement_date.isoformat(), why=why)
     card = {
         "key": f"{row['source']}:{row['external_id']}", "source": row["source"], "external_id": row["external_id"],
         "title": LN.clean_title(row["title"]), "issuer": row.get("issuer"), "program": row.get("program"),
@@ -229,6 +279,7 @@ def judge_row(m: MasterProfile, row: Dict, today: date, analyzed: Optional[Calla
         "result": result, "label": LABELS[result], "layers": layers,
         "related": [{"title": r["title"], "url": r.get("url")} for r in row.get("related", [])],
         "info": _info(row.get("extra")),
+        "analysis": state,          # 판정 틀이 있는데 이 공고문으로 확정하지 못한 카드만(그 밖은 None) — analysis_state
     }
     return card, matches
 

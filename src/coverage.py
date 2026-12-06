@@ -6,10 +6,12 @@
 - coverage(rows, analyzed): 확정 판정 범위 = (등록 + 분석된) / (등록 + 판정 틀 있음) — 접수 시작일 기준 80%가 목표(PRD 11절).
 - check_preview(row, d): 공고문이 분석된 수집 공고에서, 대표 공고 기준 예비 판정과 그 공고문 확정 판정을 같은 골든 입력으로 비교 —
   놓침(예비 '어려움' → 확정 '지원 가능')이 1건이라도 있으면 그 판정 틀의 '어려움'을 멈춘다(store.preview_stopped, 다시 켜는 것은 운영자).
+- split_blocked·block_reasons: 분석 대기 중 이미 자동 분석했지만 막힌 공고를 따로 이유별로(2026-12-06 — 올려도 같은 결과라 대기가 아니다).
 - summary_markdown(...): 수집 예약 작업의 GitHub 작업 요약.
 
 판정 로직은 없다(live_judge·grading·find를 부른다). 개인정보 없음.
 """
+import re
 from collections import Counter
 from datetime import date
 from typing import Callable, Dict, Iterable, List, Optional, Tuple
@@ -102,6 +104,27 @@ def verify_rows(rows: Iterable[Dict], autos=()) -> List[Tuple[str, str]]:
     return out
 
 
+def split_blocked(waiting: List[Dict]) -> Tuple[List[Dict], List[Dict]]:
+    """분석 대기 공고 → (지금 판으로 자동 분석했지만 막힌 공고, 정말 기다리는 공고) — 막힌 공고는 다시 분석해도·올려도 같은 결과라 대기가 아니다
+    (2026-12-06: 요약 '분석 대기' 표에 막힌 공고 15건이 대기로 섞여 있었다)."""
+    import find
+    blocked = [r for r in waiting if find.analysis_state(r)["state"] == find.BLOCKED]
+    return blocked, [r for r in waiting if r not in blocked]
+
+
+REASON_HEAD = re.compile(r"^판정에 꼭 필요한 값을 원문에서 확인하지 못했습니다:\s*")
+
+
+def block_reasons(blocked: List[Dict]) -> List[Tuple[str, List[Dict]]]:
+    """막힌 공고를 이유별로 — 많은 이유부터. 이유는 자동 분석 기록(detail_key.auto.reason)의 '확인하지 못한 값' 부분."""
+    by: Dict[str, List[Dict]] = {}
+    for r in blocked:
+        auto = (r.get("detail_key") or {}).get("auto") or {}
+        why = REASON_HEAD.sub("확인 못 한 값: ", auto.get("reason") or "")[:80] or f"이유 기록 없음({auto.get('result')})"
+        by.setdefault(why, []).append(r)
+    return sorted(by.items(), key=lambda kv: (-len(kv[1]), kv[0]))
+
+
 def summary_markdown(cov: Dict[str, int], waiting: List[Dict], checks: List[Tuple[str, str, Counter]],
                      stopped: Iterable[str], today: date, autos=(), verify=()) -> str:
     """수집 예약 작업 요약(GitHub 작업 요약 — $GITHUB_STEP_SUMMARY)."""
@@ -116,6 +139,15 @@ def summary_markdown(cov: Dict[str, int], waiting: List[Dict], checks: List[Tupl
         for r, rec in autos:
             lines.append(f"| {LN.clean_title(r['title'])[:50]} | {rec.get('result')} | {rec.get('grade') or ''} | "
                          f"{rec.get('kb', '?')}KB | {rec.get('seconds')}초 |")
+        lines.append("")
+    blocked, waiting = split_blocked(waiting)
+    if blocked:
+        lines += ["### 자동 분석했지만 막힌 공고 — 막힌 이유별(공고문을 올려도 같은 결과 · 판정 틀·추출기 보강 대상)", "",
+                  "| 막힌 이유 | 공고 수 | 판정 틀 | 공고 |", "|---|---|---|---|"]
+        for why, rows in block_reasons(blocked):
+            tpls = ", ".join(sorted({r.get("template") or "" for r in rows}))
+            names = " · ".join(LN.clean_title(r["title"])[:30] for r in rows[:5]) + (f" 외 {len(rows) - 5}건" if len(rows) > 5 else "")
+            lines.append(f"| {why} | {len(rows)} | {tpls} | {names} |")
         lines.append("")
     if waiting:
         lines += ["### 분석 대기 공고 — LH는 수집 작업이 자동 분석(한 번에 8건), 그 밖은 공고문을 재판소에 올리면 모두에게 확정 판정", "",
