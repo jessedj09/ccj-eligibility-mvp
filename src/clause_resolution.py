@@ -370,7 +370,8 @@ def revoke_judge(store, judge: str) -> Dict[str, int]:
     ① 이 판정자의 '조건 아님'에 동의해 확정된 다른 세션 판정자의 필수 문장 기록을 처음 상태(initial_status)로 — 남은 판정자 중 둘 이상이 같은
        판단이면 그대로 ② 이 판정자 기록 취소 ③ 이 판정자의 판정 완료 표시 지움(남은 판정자만으로 '완료'를 세고, 새 판정자가 들어오면 그와 두
        판정자 규칙). ①~③은 한 트랜잭션(store.revoke_judge_cascade) — 저장소가 실패하면 아무것도 바뀌지 않고 RuntimeError(일부만 바뀌어
-       판정자 하나로 필수 문장이 풀리는 중간 상태가 없게, 피드백 세션 12-05 검토)."""
+       판정자 하나로 필수 문장이 풀리는 중간 상태가 없게, 피드백 세션 12-05 검토). 짝 기록 상태가 허용 값이 아니면(프로그램 실수)
+       트랜잭션을 열기 전에 store.StoreMisuse — 역시 아무것도 바뀌지 않는다(12-06 assert 정리)."""
     partners = store.judge_partners(judge)
     if partners is None:
         raise RuntimeError(f"저장소에서 짝 기록을 읽지 못해 되돌리기를 멈췄습니다 — 아무것도 바꾸지 않았습니다({judge})")

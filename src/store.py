@@ -37,6 +37,37 @@ PDF_TTL_DAYS = 14            # 분석이 끝나지 않아도 이 기간이 지�
 MAX_ATTEMPTS = 3             # 작업 재시도 상한 — 넘으면 failed(운영자 검토로)
 KINDS = ("enhance", "review", "register", "reference")   # reference: 기준 연도가 바뀐 공고 — 새 기준표 후보 검토(docs/09 §21)
 USAGE = ("uploads", "judged", "unjudged")
+JOB_CLOSE = ("done", "failed")   # 운영자가 작업을 닫을 때의 상태(close_job)
+
+
+class StoreMisuse(ValueError):
+    """저장소에 허용하지 않는 값을 넘긴 프로그램 실수 — DB 장애가 아니므로 _safe가 삼키지 않는다(12-06 assert 정리: python -O면
+    assert가 사라져 틀린 값이 그대로 저장되고, 살아 있어도 'DB 실패'처럼 기본값으로 숨어 '이미 대기 중'·'저장소 실패'로 보였다)."""
+
+
+def _allowed(value, allowed, what):
+    """DB에 손대기 전에 값을 확인한다 — NullStore(시험·DB 없음)도 같은 확인을 해서 오타가 DB 없는 시험에서도 드러난다."""
+    if value not in allowed:
+        raise StoreMisuse(f"저장소 {what}: 허용하지 않는 값 {value!r} — 허용 {', '.join(map(str, allowed))}")
+    return value
+
+
+def _resolution_statuses():
+    import clause_resolution as CR
+    return (CR.PROPOSED, CR.PROVISIONAL, CR.ACTIVE, CR.REVOKED)
+
+
+def _demote_statuses():
+    import clause_resolution as CR
+    return (CR.PROPOSED, CR.PROVISIONAL)
+
+
+def _check_demote(demote):
+    """판정자 되돌리기의 짝 기록 상태 — 트랜잭션을 열기 전에 모두 확인(하나라도 틀리면 아무것도 바꾸지 않음)."""
+    demote = list(demote)
+    for _rid, status in demote:
+        _allowed(status, _demote_statuses(), "revoke_judge_cascade 짝 기록 상태")
+    return demote
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS notices (
@@ -176,14 +207,18 @@ class NullStore:
     def save_analysis(self, sha, version, snapshot, grade=None, by="engine"): return None
     def latest_analysis(self, sha, version): return None
     def latest_analysis_any(self, sha): return None
-    def enqueue(self, sha, kind, priority=0): return False
+    def enqueue(self, sha, kind, priority=0):
+        _allowed(kind, KINDS, "enqueue 작업 종류")
+        return False
     def claim(self, kind): return None
     def finish(self, job_id, ok, error=""): return False
     def put_pdf(self, sha, data): return False
     def get_pdf(self, sha): return None
     def delete_pdf(self, sha): return False
     def purge_expired(self): return 0
-    def count(self, what, n=1): return False
+    def count(self, what, n=1):
+        _allowed(what, USAGE, "count 항목")
+        return False
     def save_ident(self, sha, version, data): return False
     def get_ident(self, sha, version): return None
     def record_comparison(self, program, same=0, cautious=0, danger=0): return False
@@ -191,7 +226,9 @@ class NullStore:
     def demoted_programs(self): return frozenset()
     def program_health(self): return []
     def list_jobs(self, kind=None, status=None, limit=100): return []
-    def close_job(self, job_id, status, note=""): return False
+    def close_job(self, job_id, status, note=""):
+        _allowed(status, JOB_CLOSE, "close_job 상태")
+        return False
     def latest_snapshot(self, sha): return None
     def usage(self, days=14): return []
     def upsert_live(self, rows, detail_fetched=()): return 0
@@ -208,10 +245,14 @@ class NullStore:
     def save_resolution(self, r): return None
     def resolutions_for(self, sha, template=""): return []
     def list_resolutions(self, status=None, limit=500): return []
-    def set_resolution_status(self, rid, status): return False
+    def set_resolution_status(self, rid, status):
+        _allowed(status, _resolution_statuses(), "set_resolution_status 상태")
+        return False
     def revoke_judge(self, judge): return 0
     def judge_partners(self, judge): return []
-    def revoke_judge_cascade(self, judge, demote): return {"demoted": 0, "revoked": 0, "rounds": 0}
+    def revoke_judge_cascade(self, judge, demote):
+        _check_demote(demote)
+        return {"demoted": 0, "revoked": 0, "rounds": 0}
     def mark_judged(self, sha, judge): return False
     def judged_by(self, sha): return frozenset()
     def judge_rounds(self): return {}
@@ -223,6 +264,8 @@ def _safe(default):
         def g(self, *a, **k):
             try:
                 return f(self, *a, **k)
+            except StoreMisuse:
+                raise                # 프로그램 실수는 숨기지 않는다(DB 장애와 구별 — 연결도 끊지 않음)
             except Exception as e:   # noqa: BLE001 — DB 문제(접속·질의·형식)는 모두 'DB 없음'과 같게 다룬다
                 log.warning("저장소 %s 실패: %s", f.__name__, e)
                 self._drop(e)
@@ -338,7 +381,7 @@ class Store(NullStore):
     @_safe(False)
     def enqueue(self, sha, kind, priority=0) -> bool:
         """같은 공고·같은 종류의 작업이 대기·진행 중이면 넣지 않는다(False)."""
-        assert kind in KINDS, kind
+        _allowed(kind, KINDS, "enqueue 작업 종류")
         row = self._run(lambda c: c.execute(
             "INSERT INTO jobs (sha256, kind, priority) VALUES (%s, %s, %s) ON CONFLICT DO NOTHING RETURNING id",
             (sha, kind, priority)).fetchone())
@@ -398,7 +441,7 @@ class Store(NullStore):
     @_safe(False)
     def count(self, what, n=1) -> bool:
         """오늘(한국 날짜) 건수 더하기 — 개인정보 없는 집계."""
-        assert what in USAGE, what
+        _allowed(what, USAGE, "count 항목")   # 항목 이름이 SQL 글에 들어가므로 이 확인이 유일한 방어
         self._run(lambda c: c.execute(
             f"""INSERT INTO usage_daily (day, {what}) VALUES ((now() AT TIME ZONE 'Asia/Seoul')::date, %s)
                 ON CONFLICT (day) DO UPDATE SET {what} = usage_daily.{what} + EXCLUDED.{what}""", (n,)))
@@ -469,7 +512,7 @@ class Store(NullStore):
     @_safe(False)
     def close_job(self, job_id, status, note="") -> bool:
         """운영자가 작업을 끝낸다 — done(검토·등록 완료) 또는 failed(판정할 수 없음 — 사유). 작업기의 재시도와 무관."""
-        assert status in ("done", "failed"), status
+        _allowed(status, JOB_CLOSE, "close_job 상태")
         self._run(lambda c: c.execute("UPDATE jobs SET status = %s, error = %s, updated_at = now() WHERE id = %s",
                                       (status, note or None, job_id)))
         return True
@@ -644,8 +687,7 @@ class Store(NullStore):
 
     @_safe(False)
     def set_resolution_status(self, rid, status) -> bool:
-        import clause_resolution as CR
-        assert status in (CR.PROPOSED, CR.PROVISIONAL, CR.ACTIVE, CR.REVOKED), status
+        _allowed(status, _resolution_statuses(), "set_resolution_status 상태")
         self._run(lambda c: c.execute("UPDATE clause_resolutions SET status = %s, updated_at = now() WHERE id = %s", (status, rid)))
         return True
 
@@ -673,13 +715,12 @@ class Store(NullStore):
     @_safe(None)
     def revoke_judge_cascade(self, judge, demote) -> Optional[dict]:
         """판정자 되돌리기 한 트랜잭션: 짝 기록 상태 되돌림(demote = [(id, 상태)]) → 그 판정자 기록 취소 → 판정 완료 표시 지움.
-        실패하면 None(아무것도 바뀌지 않음)."""
-        import clause_resolution as CR
+        실패하면 None(아무것도 바뀌지 않음). 짝 기록 상태가 틀리면 트랜잭션을 열기 전에 StoreMisuse(아무것도 바뀌지 않음)."""
+        demote = _check_demote(demote)
 
         def go(c):
             with c.transaction():
                 for rid, status in demote:
-                    assert status in (CR.PROPOSED, CR.PROVISIONAL), status
                     c.execute("UPDATE clause_resolutions SET status = %s, updated_at = now() WHERE id = %s", (status, rid))
                 revoked = c.execute("UPDATE clause_resolutions SET status = 'revoked', updated_at = now() "
                                     "WHERE judge = %s AND status <> 'revoked'", (judge,)).rowcount

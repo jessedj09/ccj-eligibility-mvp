@@ -66,6 +66,9 @@ PC·세션이 늘 켜져 있어야 해서 운영이 어렵다(사용자 지적 1
   공고가 2건 이상**(`SESSION_DICT_MIN_NOTICES`)일 때만, 사람·정식 등록은 1건. 되돌리기는 `clause_resolution.revoke_judge(store, judge)`
   (CLI `resolve_clauses revoke`) — 짝 기록 처음 상태로 + 기록 취소 + 판정 완료 표시 지움. **운영 중 모델 교체 = 옛 판정자 revoke → 새 판정자 판정.**
   판정자 이름은 운영 중 바꾸지 않는다(출처 결정 12-04: 출처 `session` + 이름 `api-<모델>-<effort>`).
+  저장소 값 확인(2026-12-06, 사용자 결정 '5곳 모두'): `store.py`의 assert 5곳(enqueue·count·close_job·set_resolution_status·
+  revoke_judge_cascade)을 DB에 손대기 전의 명시적 확인으로 — 틀린 값은 `store.StoreMisuse`(_safe가 삼키지 않음, NullStore도 같은 확인).
+  되돌리기의 짝 기록 상태가 틀리면 트랜잭션을 열기 전에 멈춰 아무것도 바뀌지 않는다(`python -O`에서도 — `tests/test_store_checks.py`).
 - 고칠 안: by_key 재료를 '서로 다른 판정자 둘 이상의 ACTIVE 조건 아님' 문장(또는 사람·정식 등록)으로, 대상 공고에서 필수면 쓰지 않음, 공고 수 기준(2건 이상) 검토.
   **운영 판정 기록 시작 전에 master에 들어가야 한다**(지금은 기록 0건이라 영향 없음).
 

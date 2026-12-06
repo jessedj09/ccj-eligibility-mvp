@@ -627,3 +627,24 @@ def test_db_revoke_judge_cascade_round_trip(d):
     finally:
         s._run(lambda c: c.execute(f'DROP SCHEMA "{schema}" CASCADE'))
         s.close()
+
+
+@pytest.mark.skipif(not TEST_URL, reason="TEST_DATABASE_URL 없음 — 실제 DB 시험은 CI(postgres 서비스)에서")
+def test_db_revoke_cascade_with_wrong_status_changes_nothing(d):
+    """12-06 assert 정리: 짝 기록 상태 목록에 틀린 값이 하나라도 섞이면 트랜잭션을 열기 전에 StoreMisuse — 앞의 맞는 값도 쓰지 않고
+    기록·판정 완료 표시가 그대로(예전 assert는 python -O면 사라져 틀린 상태가 그대로 저장됐다)."""
+    schema = "t_" + uuid.uuid4().hex[:10]
+    s = S.Store(TEST_URL, schema=schema)
+    try:
+        assert s.migrate()
+        for j in (A, B):
+            CR.record(s, d, SHA, *IN_AREA, CR.NOT_CONDITION, "session", j)
+            s.mark_judged(SHA, j)
+        before = ([(r.id, r.status) for r in s.resolutions_for(SHA)], s.judged_by(SHA))
+        partner = next(r for r in s.resolutions_for(SHA) if r.judge == B)
+        with pytest.raises(S.StoreMisuse, match="허용하지 않는 값"):
+            s.revoke_judge_cascade(A, [(partner.id, CR.PROPOSED), (partner.id, CR.ACTIVE)])
+        assert ([(r.id, r.status) for r in s.resolutions_for(SHA)], s.judged_by(SHA)) == before
+    finally:
+        s._run(lambda c: c.execute(f'DROP SCHEMA "{schema}" CASCADE'))
+        s.close()
