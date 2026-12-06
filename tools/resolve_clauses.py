@@ -17,6 +17,7 @@
 import argparse
 import json
 import sys
+from dataclasses import replace
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -134,10 +135,15 @@ def _one(s, sha):
 
 
 def packet(s, sha):
-    """판정자 한 명에게 보낼 판정 요청 묶음 — 다른 판정자의 판정·이유는 넣지 않는다(독립). 사람·정식 등록·문장 사전으로 이미 해소된 문장만 뺀다."""
+    """판정자 한 명에게 보낼 판정 요청 묶음 — 다른 판정자의 판정·이유는 넣지 않는다(독립). 사람·정식 등록·문장 사전으로 이미 해소된 문장만 뺀다.
+    판정 완료한 판정자가 둘 이상인 공고는 그들 중 하나라도 판정 기록이 없는 문장만(빈틈 4 보충 판정 — CR.unjudged, 대기 계산과 같은 함수)."""
     d, title = _one(s, sha)
-    rows = [r for r in s.resolutions_for(sha, d.template or "") if r.source != "session"]
+    every = s.resolutions_for(sha, d.template or "")
+    rows = [r for r in every if r.source != "session"]
     d2 = CR.apply(d, sha, rows)
+    done = s.judged_by(sha)
+    if len(done) >= CR.DUAL_JUDGES:
+        d2 = replace(d2, unclassified=CR.unjudged(d, sha, every, done))
     data = s.get_pdf(sha)
     pages = sv.extract_pages_bytes(data, label=sha[:8], cache=False) if data else None
     raw = sv.raw_pages_bytes(data) if data else None
@@ -223,7 +229,7 @@ def cmd_answer(s, a):
 
 
 def cmd_rounds(s, a):
-    """판정 대기 공고 — 미분류 문장이 있는데 판정 완료한 판정자가 둘 미만."""
+    """판정 대기 공고 — 미분류 문장이 있는데 판정 완료한 판정자가 둘 미만이거나, 둘 다 완료했지만 판정 기록이 빠진 문장이 있음(빈틈 4 보충)."""
     rows = CR.pending_rounds(s)
     for row, n, done in rows:
         print(f"{row['sha256'][:12]} 미분류 {n}개 · 완료 {', '.join(sorted(done)) or '없음'} — {row.get('title') or ''}")

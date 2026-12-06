@@ -379,3 +379,86 @@ def _echo(kw):
     payload = json.loads(kw["messages"][0]["content"][0]["text"].split("\n\n", 1)[1])
     return {"verdicts": [{"sentence_id": x["sentence_id"], "verdict": "조건 아님", "reason": "a)", "direction": None, "fact": None}
                          for x in payload["sentences"]]}
+
+
+# ------------------------------------------------------------------ 빈틈 4 — 판정 완료 뒤 새로 생긴 미분류 문장(사용자 결정 12-06 (나))
+NEW = (3, "신청자는 공고일 현재 과거 5년 이내 공공임대주택에서 퇴거한 사실이 없어야 합니다")   # 다시 분석해 새로 생긴 필수 문장
+RUN = ["run", "--judge", "claude-opus-5-5:high", "--judge", "claude-sonnet-5-5:high"]
+
+
+def _reanalyzed(s, d, unclassified):
+    """같은 공고를 새 판으로 다시 분석해 미분류가 바뀐 상황(문장 id = 공고·쪽·문장이라 같은 문장은 같은 id)."""
+    import dataclasses
+    import draft
+    d2 = dataclasses.replace(d, unclassified=list(unclassified))
+    s.snap = draft.to_snapshot(d2, SHA)
+    return d2
+
+
+def _judged_store(d, tmp_path, monkeypatch):
+    import store as S
+    s = RoundStore(d)
+    monkeypatch.setattr(s, "get_pdf", lambda sha: None)
+    S.reset_store(s)
+    client = FakeClient({OPUS.model: lambda kw: _msg(_echo(kw)), SONNET.model: lambda kw: _msg(_echo(kw))})
+    monkeypatch.setattr(AJ, "client_from_env", lambda: client)
+    assert AJ.main(RUN + ["--out", str(tmp_path / "1"), "--record"]) == 0 and s.judged_by(SHA) == {OPUS.name, SONNET.name}
+    return s, client
+
+
+def _left(s, d2):
+    return CR.apply(d2, SHA, s.resolutions_for(SHA, d2.template), done=s.judged_by(SHA), rounds=s.judge_rounds()).unclassified
+
+
+def test_gap4_new_sentence_after_reanalysis_is_judged_alone(d, tmp_path, monkeypatch):
+    s, client = _judged_store(d, tmp_path, monkeypatch)
+    d2 = _reanalyzed(s, d, [IN_AREA, OUTSIDE, NEW])
+    assert _left(s, d2) == [NEW]                                                  # 빈틈: 완료 표시가 있어도 새 문장은 판정 기록이 없어 보류
+    assert [(r["sha256"], n) for r, n in AJ.pending_for(s, [OPUS, SONNET])] == [(SHA, 1)]   # 그 문장 하나 때문에 다시 대기
+    sent = len(client.requests)
+    assert AJ.main(RUN + ["--out", str(tmp_path / "2"), "--record"]) == 0
+    pk = json.loads((tmp_path / "2" / f"{SHA[:12]}.packet.json").read_text(encoding="utf-8"))
+    assert [x["sentence_id"] for x in pk["sentences"]] == [CR.sentence_id(SHA, *NEW)]     # 이미 판정한 두 문장은 다시 보내지 않음
+    assert len(client.requests) == sent + 2                                               # 판정자 둘 × 공고 하나
+    assert AJ.pending_for(s, [OPUS, SONNET]) == [] and _left(s, d2) == []
+    per = {}
+    for r in s.resolutions_for(SHA):
+        per[(r.judge, r.sentence_id)] = per.get((r.judge, r.sentence_id), 0) + 1
+    assert len(per) == 6 and set(per.values()) == {1}                                     # 판정자 둘 × 문장 셋, 겹친 기록 없음
+
+
+def test_gap4_unchanged_sentences_cost_nothing(d, tmp_path, monkeypatch):
+    s, client = _judged_store(d, tmp_path, monkeypatch)
+    _reanalyzed(s, d, [OUTSIDE, IN_AREA])                                         # 판만 바뀌고 문장은 그대로(실측: 판 변경 뒤 새 문장 0)
+    sent = len(client.requests)
+    assert AJ.pending_for(s, [OPUS, SONNET]) == []
+    assert AJ.main(RUN + ["--out", str(tmp_path / "2"), "--record"]) == 0 and len(client.requests) == sent
+
+
+def test_gap4_supplement_refuses_packet_with_already_judged_sentence(d, tmp_path, monkeypatch):
+    s, client = _judged_store(d, tmp_path, monkeypatch)
+    _reanalyzed(s, d, [IN_AREA, OUTSIDE, NEW])
+    p = AJ.operational_packet(s, SHA)
+    stale = dict(p, sentences=p["sentences"] + [dict(p["sentences"][0], sentence_id=CR.sentence_id(SHA, *IN_AREA),
+                                                      page=IN_AREA[0], sentence=IN_AREA[1])])
+    got = AJ.record_pair(s, stale, AJ.judge_packet(client, stale, [OPUS, SONNET]))
+    assert not got["recorded"] and "이미 두 판정자가 판정한 문장 1개" in got["why"]
+    assert AJ.record_pair(s, p, AJ.judge_packet(client, p, [OPUS, SONNET]))["recorded"]
+
+
+def test_gap4_partial_vote_and_human_record(d, tmp_path, monkeypatch):
+    s, _ = _judged_store(d, tmp_path, monkeypatch)
+    d2 = _reanalyzed(s, d, [IN_AREA, OUTSIDE, NEW])
+    rows = lambda: s.resolutions_for(SHA, d2.template)                            # noqa: E731
+    CR.record(s, d2, SHA, *NEW, CR.NOT_CONDITION, "session", OPUS.name)           # 한 판정자만 기록 — 아직 빠진 문장
+    assert CR.unjudged(d2, SHA, rows(), s.judged_by(SHA)) == [NEW]
+    assert CR.unjudged(d2, SHA, rows(), {OPUS.name}) == []                        # 완료 판정자 둘 미만 = 처음 판정 중(보충 아님)
+    CR.record(s, d2, SHA, *NEW, CR.NOT_CONDITION, "operator", "운영자")           # 사람이 확인한 문장은 판정자에게 보내지 않음
+    assert CR.unjudged(d2, SHA, rows(), s.judged_by(SHA)) == [] and AJ.pending_for(s, [OPUS, SONNET]) == []
+
+
+def test_gap4_skips_notice_completed_by_other_judges(d, tmp_path, monkeypatch):
+    s = RoundStore(d)
+    s.mark_judged(SHA, "pc-a"), s.mark_judged(SHA, "pc-b")                        # 다른 판정자 둘이 완료 — 판정 기록은 없음
+    assert [(r["sha256"], n) for r, n, _ in CR.pending_rounds(s)] == [(SHA, 2)]   # 운영자 화면에는 빠진 문장으로 보임
+    assert AJ.pending_for(s, [OPUS, SONNET]) == []                                # 이 판정자들이 기록하면 완료 넷이 되어 섞임 — 고르지 않음

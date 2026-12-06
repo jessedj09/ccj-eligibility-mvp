@@ -489,10 +489,28 @@ def _common_finding(sentence: str, rows) -> bool:
     return bool(said) and all(t and (CP.match(t) or CP.within(sentence, t)) for t in said)
 
 
+def unjudged(d, sha256: str, rows: Iterable[Resolution], judges: Iterable[str]) -> List[Tuple[int, str]]:
+    """빈틈 4(사용자 결정 12-06 (나)) — 공고를 '판정 완료'한 판정자들(judges, DUAL_JUDGES명 이상) 중 하나라도 판정 기록이 없는 지금 미분류 문장.
+    분석 판이 바뀌어(장부·추출기) 새로 생긴 문장, 문장 자르기·정규화 판이 바뀌어 id가 달라진 문장(store.resolutions_for는 지금 판 기록만 줌)이
+    여기 걸린다 — 완료 표시만 보고 대기에서 빼면 그 문장은 apply에서 영영 보류. 범위는 판정 요청 묶음(resolve_clauses.packet)과 같다:
+    사람·정식 등록·문장 사전으로 이미 풀린 문장은 뺀다. '기록 있음'은 apply의 두 판정자 규칙과 같은 기준(_votes — 세션 출처, 취소 제외).
+    완료한 판정자가 DUAL_JUDGES 미만이면 [] — 아직 처음 판정 중(묶음은 전부 보냄)."""
+    judges = frozenset(judges)
+    if len(judges) < DUAL_JUDGES:
+        return []
+    rows = list(rows)
+    base = apply(d, sha256, [r for r in rows if r.source != "session"])
+    votes = _votes(rows, sha256, judges)
+    return [(p, t) for p, t in (getattr(base, "unclassified", None) or [])
+            if len(votes.get(sentence_id(sha256, p, t), {})) < len(judges)]
+
+
 def pending_rounds(store) -> List[Tuple[Dict, int, Dict]]:
-    """판정 대기 공고 — 현재 엔진 판 분석에 미분류 문장이 있는데 판정 완료한 판정자가 DUAL_JUDGES 미만. [(공고 행, 미분류 수, {판정자: 시각})].
+    """판정 대기 공고 — 현재 엔진 판 분석에 미분류 문장이 있는데 판정 완료한 판정자가 DUAL_JUDGES 미만이거나, 완료했어도 판정 기록이 빠진
+    문장이 있음(빈틈 4 — unjudged, 그 문장만 보충 판정). [(공고 행, 미분류 수(보충이면 빠진 문장 수), {판정자: 시각})].
     판정자 하나가 끝내 안 돌아도 대기열 문장은 보류로 남아 안전하다 — 운영자 화면에 보여 밀린 것을 알린다(피드백 세션 11-30)."""
     import analysis
+    import draft
     version = analysis.analysis_version()
     rounds = store.judge_rounds()
     out = []
@@ -502,8 +520,15 @@ def pending_rounds(store) -> List[Tuple[Dict, int, Dict]]:
             continue
         n = len(snap.get("unclassified") or [])
         done = rounds.get(row["sha256"], {})
-        if n and len(done) < DUAL_JUDGES:
+        if not n:
+            continue
+        if len(done) < DUAL_JUDGES:
             out.append((row, n, done))
+            continue
+        d = draft.from_snapshot(snap)
+        left = unjudged(d, row["sha256"], store.resolutions_for(row["sha256"], getattr(d, "template", "") or ""), done)
+        if left:
+            out.append((row, len(left), done))
     return out
 
 

@@ -328,8 +328,9 @@ def record_pair(store, packet: Dict[str, Any], results: Sequence[JudgeResult]) -
     if not pair_ok(results):
         return {"recorded": False, "why": "두 판정자 중 실패가 있음 — 둘 다 기록 안 함(보류 유지)"}
     done = store.judged_by(sha)
-    already = [r.judge.name for r in results if r.judge.name in done]
-    if already:
+    names = {r.judge.name for r in results}
+    already = sorted(names & done)
+    if already and set(already) != names:                    # 한쪽만 완료 — 두 판정자 규칙이 섞임(판정자 교체는 revoke_judge 절차)
         return {"recorded": False, "why": f"이미 판정 완료한 판정자: {already}"}
     try:
         d, _ = RC._one(store, sha)
@@ -339,6 +340,10 @@ def record_pair(store, packet: Dict[str, Any], results: Sequence[JudgeResult]) -
     ids = {s["sentence_id"] for s in packet["sentences"]}
     if not ids <= pending:
         return {"recorded": False, "why": f"묵은 묶음 — 지금 미분류에 없는 문장 {len(ids - pending)}개(분석 판이 바뀜). 묶음을 다시 만들 것"}
+    if already:                                              # 둘 다 완료한 공고 — 판정 기록이 빠진 문장만 보충(빈틈 4, 사용자 결정 12-06 (나))
+        left = {CR.sentence_id(sha, p, t) for p, t in CR.unjudged(d, sha, store.resolutions_for(sha, d.template or ""), done)}
+        if not ids <= left:
+            return {"recorded": False, "why": f"보충 묶음에 이미 두 판정자가 판정한 문장 {len(ids - left)}개 — 묶음을 다시 만들 것"}
     try:                                                     # answer()와 같은 함수로 먼저 — 첫 판정자 기록 뒤 두 번째 거부를 막음
         for r in results:
             for v in r.verdicts:
@@ -513,11 +518,12 @@ def _deadline(sc: Dict[str, Any]) -> str:
 
 
 def pending_for(store, judges: Sequence[Judge], today=None) -> List[Tuple[Dict[str, Any], int]]:
-    """판정할 공고 — 지금 판 분석에 미분류 문장이 있고(clause_resolution.pending_rounds) 이 판정자들이 아직 다 완료하지 않았으며,
-    접수 중·예정인 공고(live_scope). 마감 임박 순."""
+    """판정할 공고 — 지금 판 분석에 미분류 문장이 있고(clause_resolution.pending_rounds) 판정 완료한 판정자가 둘 미만이거나, 이 판정자들이
+    완료했지만 판정 기록이 빠진 문장이 있으며(빈틈 4 — 그 문장만 보충), 접수 중·예정인 공고(live_scope). 마감 임박 순.
+    다른 판정자들이 완료한 공고(이 판정자들은 미완료)는 고르지 않는다 — 기록하면 완료 판정자가 넷이 되어 두 판정자 규칙이 섞임."""
     import clause_resolution as CR
     names = {j.name for j in judges}
-    todo = [(row, n) for row, n, done in CR.pending_rounds(store) if not names <= set(done)]
+    todo = [(row, n) for row, n, done in CR.pending_rounds(store) if len(done) < CR.DUAL_JUDGES or names <= set(done)]
     if not todo:
         return []
     scope = live_scope(store, today)
@@ -527,6 +533,7 @@ def pending_for(store, judges: Sequence[Judge], today=None) -> List[Tuple[Dict[s
 
 def cmd_run(a) -> int:
     """판정 대기 공고를 차례로 — 공고마다 두 판정자, 두 답이 모두 성공했을 때만 --record로 기록. 실패가 있으면 종료코드 1(작업 실패 알림)."""
+    import clause_resolution as CR
     import store as S
     judges, out = _judges(a), Path(a.out)
     if len(judges) != 2:
@@ -543,6 +550,7 @@ def cmd_run(a) -> int:
         if spent >= a.max_cost:
             print(f"비용 상한 ${a.max_cost} 도달 — 남은 공고는 다음 실행으로")
             break
+        supplement = len(s.judged_by(row["sha256"])) >= CR.DUAL_JUDGES      # 빈틈 4 — 완료한 공고의 빠진 문장만(로그 표시용)
         p = operational_packet(s, row["sha256"])
         if not p["sentences"]:
             continue
@@ -555,7 +563,7 @@ def cmd_run(a) -> int:
             spent += r.cost_usd
             append_jsonl(out / "runs.jsonl", run_row(p, r, pair_ok(results), rec["recorded"]))
         sc = row.get("schedule") or {}
-        print(f"{row['sha256'][:12]} {sc.get('code', '')} 마감 {sc.get('end') or '모름'} 문장 {len(p['sentences'])}개 — "
+        print(f"{row['sha256'][:12]} {sc.get('code', '')} 마감 {sc.get('end') or '모름'} {'보충 ' if supplement else ''}문장 {len(p['sentences'])}개 — "
               + " · ".join(f"{r.judge.name} {'성공' if r.ok else '실패'}" for r in results)
               + f" — {'기록' if rec['recorded'] else rec['why']} — 누적 ${spent:.4f}")
     return 1 if failed else 0
