@@ -52,17 +52,50 @@ test("기본 조건만으로 지금 모집 중인 공고를 묶음별로 보여 
   if (want.counts.verify) await expect(page.getByTestId("group-verify")).toHaveJSProperty("tagName", "DETAILS");
 });
 
-test("분석 요청은 한 번 누르면 '요청했습니다'로 바뀌고, 공고문 올리기는 재판소로 공고 이름을 넘긴다", async ({ page }) => {
+test("예비 카드의 '공고문 올리면 바로 확정'은 재판소로 공고 이름을 넘기고, '분석 요청' 버튼은 없다(2026-12-06 액션 정리)", async ({ page }) => {
   await fillYouth(page);
   await page.getByRole("radio", { name: "전국" }).check();
   await page.getByTestId("find-run").click();
   const preview = page.locator('[data-testid="find-card"][data-basis="preview"]').first();
-  await preview.getByTestId("card-request").click();
-  await expect(preview.getByTestId("card-request")).toHaveText("분석 요청했습니다");
-  await expect(preview.getByTestId("card-request")).toBeDisabled();
+  await expect(preview.getByTestId("card-upload")).toBeVisible();
+  await expect(page.getByRole("button", { name: /분석 요청/ })).toHaveCount(0);
   await preview.getByTestId("card-upload").click();
   await expect(page).toHaveURL(/\/\?from=/);
   await expect(page.getByTestId("from-notice")).toContainText("공고문 PDF를 공식 공고 페이지에서 내려받아 올리면");
+});
+
+test("올려도 확정되지 않는 카드(analysis.upload=false)는 '공고문 올리면 바로 확정'을 보이지 않는다(묶음 F)", async ({ page }) => {
+  let blocked = "";
+  await page.route((u) => u.port === "8765" && u.pathname === "/find", async (route) => {
+    const res = await route.fetch();
+    const body = await res.json();
+    const card = body.items.find((c: { basis: string }) => c.basis === "preview");
+    card.analysis = { state: "blocked", upload: false, reason: "시험용 막힘" };
+    blocked = card.key;
+    await route.fulfill({ response: res, json: body });
+  });
+  await fillYouth(page);
+  await page.getByRole("radio", { name: "전국" }).check();
+  await page.getByTestId("find-run").click();
+  await expect(page.getByTestId("find-list")).toBeVisible();
+  const cards = page.locator('[data-testid="find-card"][data-basis="preview"]');
+  expect(await cards.count()).toBeGreaterThan(1);
+  await expect(page.getByTestId("card-upload")).toHaveCount((await cards.count()) - 1);   // 막힌 카드 하나만 빠진다
+  const keys = await cards.evaluateAll((els) => els.map((e) => e.getAttribute("data-key")));
+  expect(keys).toContain(blocked);
+  await expect(cards.nth(keys.indexOf(blocked)).getByTestId("card-upload")).toHaveCount(0);
+});
+
+test("서버가 끝내 답하지 않으면 90초 뒤 안내하고 끝없이 기다리지 않는다", async ({ page }) => {
+  await page.clock.install();
+  await page.route((u) => u.port === "8765" && u.pathname === "/find", () => {});   // 응답하지 않는 서버
+  await fillYouth(page);
+  await page.getByTestId("find-run").click();
+  await expect(page.getByTestId("find-run")).toHaveText("찾는 중…");
+  await page.clock.fastForward(91_000);
+  await expect(page.getByRole("alert").filter({ hasText: "90초 동안 응답하지 않았습니다" })).toBeVisible();
+  await expect(page.getByTestId("find-run")).toBeEnabled();                          // 원래 버튼으로 다시 누른다
+  await page.unrouteAll({ behavior: "ignoreErrors" });
 });
 
 test("지역·임대/분양을 바꾸면 다시 찾고, 생년월일 없이 찾으면 안내한다", async ({ page, request }) => {
@@ -103,10 +136,12 @@ test("추가 질문은 '추가정보 요청' 묶음 안 맨 위에 있고, 값�
   await expect(page.locator('[data-testid="find-questions"] [data-field="master.car_household"]')).toHaveCount(0);  // 답한 항목만 빠진다
 });
 
-test("자세히(전체 조건·지난 공고·What-if)는 /find/all로 옮겼다", async ({ page }) => {
+test("흥신소에는 '자세히' 링크가 없고(액션 최소화), /find/all은 주소로 그대로 열린다", async ({ page }) => {
   await page.goto("/find");
-  await page.getByTestId("find-all-link").click();
-  await expect(page).toHaveURL(/\/find\/all$/);
+  await expect(page.getByTestId("find-run")).toBeVisible();
+  await expect(page.getByRole("link", { name: "자세히" })).toHaveCount(0);
+  await expect(page.locator('a[href="/find/all"]')).toHaveCount(0);
+  await page.goto("/find/all");
   await expect(page.getByRole("button", { name: "전체 공고 판정" })).toBeVisible();
 });
 

@@ -2,8 +2,7 @@
 // 흥신소 목록 — 판정 API /find 결과를 묶음별 공고 카드로 보여 준다(판정 로직 없음).
 // 묶음 순서·접힘은 서버(result.groups·collapsed)가 정한다: 지원 가능 → 지원 가능(단서) → 추가정보 요청 → 접힘: 실제 공고문 확인필요·지원 어려움·판정 안 함.
 import Link from "next/link";
-import { useState } from "react";
-import { requestAnalysis, type FindCard, type FindGroup, type FindResult } from "@/lib/api";
+import type { FindCard, FindGroup, FindResult } from "@/lib/api";
 
 const TONE: Record<FindGroup, { box: string; badge: string; icon: string }> = {
   eligible: { box: "border-green-300 bg-green-50", badge: "bg-green-700 text-white", icon: "●" },
@@ -40,20 +39,13 @@ function Info({ c }: { c: FindCard }) {
   return <p className="mt-1 text-xs text-slate-600" data-testid="card-info">{parts.join(" · ")}</p>;
 }
 
+// 카드 액션은 최소로(2026-12-06 사용자 결정): 공식 공고 + (예비 판정이고 올리면 확정되는 공고만) '공고문 올리면 바로 확정'.
+// '분석 요청' 버튼은 뺐다 — 눌러도 결과로 이어지는 길이 없었다(API /find/request-analysis는 열려 있는 옛 화면을 위해 서버에 남음).
 function Card({ c }: { c: FindCard }) {
-  const [asked, setAsked] = useState<"" | "busy" | "done" | "fail">("");
   const t = TONE[c.result];
-  async function ask() {
-    setAsked("busy");
-    try {
-      await requestAnalysis(c.source, c.external_id);
-      setAsked("done");
-    } catch {
-      setAsked("fail");
-    }
-  }
+  const canUpload = c.basis === "preview" && c.analysis?.upload !== false;
   return (
-    <li className={`rounded-md border p-3 ${t.box}`} data-testid="find-card" data-result={c.result} data-basis={c.basis}>
+    <li className={`rounded-md border p-3 ${t.box}`} data-testid="find-card" data-key={c.key} data-result={c.result} data-basis={c.basis}>
       <div className="flex flex-wrap items-center gap-2">
         <span className={`rounded px-1.5 py-0.5 text-xs font-semibold ${t.badge}`} data-testid="card-label">{t.icon} {c.label}</span>
         <Schedule c={c} />
@@ -77,15 +69,9 @@ function Card({ c }: { c: FindCard }) {
       )}
       <div className="mt-2 flex flex-wrap gap-2 text-xs">
         {c.url && <a href={c.url} target="_blank" rel="noreferrer" className="rounded border border-slate-300 bg-white px-2 py-1 hover:bg-slate-50">공식 공고 ↗</a>}
-        {c.basis === "preview" && (
-          <>
-            <Link href={`/?from=${encodeURIComponent(c.title)}`} data-testid="card-upload"
-              className="rounded bg-blue-700 px-2 py-1 text-white hover:bg-blue-800">공고문 올리면 바로 확정</Link>
-            <button type="button" onClick={ask} disabled={asked === "busy" || asked === "done"} data-testid="card-request"
-              className="rounded border border-blue-700 bg-white px-2 py-1 text-blue-700 hover:bg-blue-50 disabled:opacity-60">
-              {asked === "done" ? "분석 요청했습니다" : asked === "fail" ? "다시 요청" : "분석 요청"}
-            </button>
-          </>
+        {canUpload && (
+          <Link href={`/?from=${encodeURIComponent(c.title)}`} data-testid="card-upload"
+            className="rounded bg-blue-700 px-2 py-1 text-white hover:bg-blue-800">공고문 올리면 바로 확정</Link>
         )}
       </div>
       {c.related.length > 0 && (
