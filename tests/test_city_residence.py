@@ -245,6 +245,11 @@ def test_region_clash_compares_read_residence_with_notice_province():
     assert F.region_clash(a, {"region": "광주광역시"}) is not None                    # 예전 이름 칸도 통합 시·도로 비교
     for skip in ("전국", "", None, "경상북도 외"):                                     # 전국·빈칸·시·도 이름이 아님 — 확인 안 함
         assert F.region_clash(a, {"region": skip}) is None
+    # 원문에서 인용을 찾지 못해 보류한 거주 조건(판정 틀 기본값 — 예: 비수도권 든든전세의 '수도권')은 읽은 지역으로 세지 않는다
+    a.held_conditions = {layer: {c["id"] for c in ldoc["conditions"] if c["id"].endswith("-region")}
+                         for layer, ldoc in a.doc["layers"].items()}
+    assert F.residence_sidos(a.doc, a.held_conditions) == set()
+    assert F.region_clash(a, {"region": "전북특별자치도"}) is None
     import json
     capital = json.loads((ROOT / "rules" / "notices" / "N37.json").read_text(encoding="utf-8"))   # 공공임대 수도권 거주
     assert F.residence_sidos(capital) == {"서울특별시", "인천광역시", "경기도"}

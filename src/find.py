@@ -229,8 +229,10 @@ def _best(layers: List[Dict]) -> str:
 RESIDENCE_VARS = ('"var": "residence_area"', '"var": "residence_city"')
 
 
-def residence_sidos(doc: Optional[Dict]) -> set:
-    """분석 규칙 문서의 거주 요건(residence_area·residence_city를 읽는 조건)이 가리키는 시·도들 — 없으면 빈 집합."""
+def residence_sidos(doc: Optional[Dict], held: Optional[Dict[str, set]] = None) -> set:
+    """분석 규칙 문서의 거주 요건(residence_area·residence_city를 읽는 조건)이 가리키는 시·도들 — 없으면 빈 집합.
+    held(계층 → 보류한 최상위 조건 ID — 원문에서 인용을 찾지 못해 확정에 쓰지 않는 조건)는 뺀다: 판정 틀 기본값(예: 든든전세 '수도권')이
+    원문에 없어 보류된 것을 '읽은 지역'으로 세지 않게."""
     import json
     from cities import sido_of
     out: set = set()
@@ -256,8 +258,9 @@ def residence_sidos(doc: Optional[Dict]) -> set:
                     strings(c["check"])
             for t in c.get("tracks") or []:
                 walk(t.get("conditions"))
-    for ldoc in (doc or {}).get("layers", {}).values():
-        walk(ldoc.get("conditions"))
+    for layer, ldoc in (doc or {}).get("layers", {}).items():
+        skip = (held or {}).get(layer, set())
+        walk([c for c in ldoc.get("conditions") or [] if c.get("id") not in skip])
     return out
 
 
@@ -267,7 +270,7 @@ def region_clash(d, row: Dict) -> Optional[str]:
     sido = J.notice_sido(row.get("region"))
     if not sido or (sido not in region_groups().get("그 밖의 시도", ()) and sido not in ("서울특별시", "인천광역시", "경기도")):
         return None
-    found = residence_sidos(getattr(d, "doc", None))
+    found = residence_sidos(getattr(d, "doc", None), getattr(d, "held_conditions", None))
     if not found or sido in found:
         return None
     return f"공고문에서 읽은 거주 요건 지역({'·'.join(sorted(found))})이 이 공고의 지역({sido})과 달라 확정하지 않았습니다"
