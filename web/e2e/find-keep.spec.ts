@@ -73,3 +73,24 @@ test("찾기 전에 다녀오면 입력만 남고(목록은 찾지 않음), 새 
   await expect(other.locator('[data-field="master.birth_date"] input')).toHaveValue("");
   await other.close();
 });
+
+test("보관값의 옛 지역 이름(광주광역시)은 되살릴 때 새 이름(전남광주통합특별시)으로 채운다(A안 region_aliases)", async ({ page }) => {
+  const NEW = "전남광주통합특별시";
+  for (const path of ["/match/form", "/find/form"]) {
+    await page.route((u) => u.port === "8765" && u.pathname === path, async (route) => {
+      const res = await route.fetch();
+      const body = await res.json();
+      const other = body.region_groups["그 밖의 시도"] as string[];
+      if (!other.includes(NEW)) other.push(NEW);                                     // A안 병합 전 API에도 새 이름을 넣어 둔다
+      body.region_aliases = { 광주광역시: NEW, 전라남도: NEW };
+      await route.fulfill({ response: res, json: body });
+    });
+  }
+  await page.addInitScript(() => window.sessionStorage.setItem("ccj.find/1", JSON.stringify({
+    profile: { schema: "ccj-profile/1", master: { birth_date: "1985-02-02" }, common: { residence_area: "광주광역시" } },
+    kind: "둘 다", area: "all", ran: false, at: null,
+  })));
+  await page.goto("/find");
+  await expect(field(page, "master.birth_date").locator("input")).toHaveValue("1985-02-02");
+  await expect(field(page, "residence_area").locator("select")).toHaveValue(NEW);
+});
