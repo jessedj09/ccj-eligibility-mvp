@@ -47,6 +47,23 @@ export function visible(f: Field, values: Values): boolean {
   return f.show_if.in.map(String).includes(String(values[f.show_if.field]));
 }
 
+/** 선택지 — options_by가 있으면 기준 항목의 지금 값에 해당하는 묶음만(없으면 빈 목록) */
+export function optionsOf(f: Field, values: Values): (string | number)[] {
+  if (f.options_by) return f.options_by.groups[String(values[f.options_by.field])] ?? [];
+  return f.options ?? [];
+}
+
+/** 기준 항목(options_by.field)이 바뀌어 지금 값이 새 묶음에 없게 된 항목은 모름으로 비운다(거주지를 바꾸면 시·군을 비움). */
+export function clearDependents(form: Form, prev: Values, next: Values): Values {
+  let out = next;
+  for (const f of form.fields) {
+    const by = f.options_by?.field;
+    if (!by || prev[by] === next[by] || out[f.name] === UNKNOWN || out[f.name] === undefined) continue;
+    if (!optionsOf(f, out).map(String).includes(String(out[f.name]))) out = { ...out, [f.name]: UNKNOWN };
+  }
+  return out;
+}
+
 const digits = (s: string) => s.replace(/[^0-9]/g, "");
 
 /** 입력값 → 판정 API의 profile(HouseholdProfile 항목). 숨긴 항목·모름은 null(또는 뺀다).
@@ -89,7 +106,7 @@ export function toProfile(form: Form, values: Values): {
         profile[f.name] = v === "" ? null : Number(v);
         break;
       case "select": {
-        const opt = (f.options ?? []).find((o) => String(o) === v);
+        const opt = optionsOf(f, values).find((o) => String(o) === v);
         profile[f.name] = v === UNKNOWN || opt === undefined ? null : opt;
         break;
       }
@@ -119,8 +136,10 @@ export function toProfile(form: Form, values: Values): {
 /** toProfile의 반대 — 항목 값(불러온 저장 파일 등) → 입력란 값. 없는 항목·null은 모름(또는 기본값). */
 export function valuesFrom(form: Form, profile: Record<string, unknown>): Values {
   const v = initialValues(form);
+  const alias = form.region_aliases ?? {};
   for (const f of form.fields) {
-    const x = profile[f.name];
+    const raw = profile[f.name];
+    const x = typeof raw === "string" && alias[raw] ? alias[raw] : raw;     // 옛 지역 이름(저장 파일·보관값) → 새 이름
     if (x === undefined || x === null) continue;
     switch (f.type) {
       case "children": {
@@ -155,7 +174,9 @@ function money(s: string): string {
   return d ? Number(d).toLocaleString("ko-KR") : "";
 }
 
-function FieldControl({ f, form, value, set }: { f: Field; form: Form; value: unknown; set: (v: unknown) => void }) {
+function FieldControl({ f, form, value, values, set }: {
+  f: Field; form: Form; value: unknown; values: Values; set: (v: unknown) => void;
+}) {
   const id = `f-${f.name}`;
   switch (f.type) {
     case "age": {
@@ -180,15 +201,18 @@ function FieldControl({ f, form, value, set }: { f: Field; form: Form; value: un
         </div>
       );
     }
-    case "select":
+    case "select": {
+      const opts = optionsOf(f, values);
+      const shown = f.options_by && !opts.map(String).includes(String(value)) ? UNKNOWN : String(value);
       return (
-        <select id={id} className={input} value={String(value)} onChange={(e) => set(e.target.value)}>
-          {f.unknown && <option value={UNKNOWN}>{form.unknown}</option>}
-          {(f.options ?? []).map((o) => (
+        <select id={id} className={input} value={shown} onChange={(e) => set(e.target.value)}>
+          {(f.unknown || f.options_by) && <option value={UNKNOWN}>{form.unknown}</option>}
+          {opts.map((o) => (
             <option key={String(o)} value={String(o)}>{String(o)}</option>
           ))}
         </select>
       );
+    }
     case "region":
       return (
         <select id={id} className={input} value={String(value)} onChange={(e) => set(e.target.value)}>
@@ -291,12 +315,15 @@ function FieldControl({ f, form, value, set }: { f: Field; form: Form; value: un
   }
 }
 
-export default function ProfileForm({ form, values, onChange }: { form: Form; values: Values; onChange: (v: Values) => void }) {
+/** asking: 추가 질문 칸이면 true — ask_only 항목(처음 입력 화면에서는 묻지 않는 것)도 그린다. */
+export default function ProfileForm({ form, values, onChange, asking = false }: {
+  form: Form; values: Values; onChange: (v: Values) => void; asking?: boolean;
+}) {
   const bySection = useMemo(() => {
     const m: Record<string, Field[]> = {};
-    for (const f of form.fields) (m[f.section] ??= []).push(f);
+    for (const f of form.fields) if (asking || !f.ask_only) (m[f.section] ??= []).push(f);
     return m;
-  }, [form]);
+  }, [form, asking]);
 
   return (
     <div className="space-y-6">
@@ -313,8 +340,8 @@ export default function ProfileForm({ form, values, onChange }: { form: Form; va
             {bySection[s].filter((f) => visible(f, values)).map((f) => (
               <div key={f.name} className={f.type === "children" ? "sm:col-span-2" : ""} data-field={f.name}>
                 <label htmlFor={`f-${f.name}`} className="mb-1 block text-sm font-medium text-slate-800">{f.label}</label>
-                <FieldControl f={f} form={form} value={values[f.name]}
-                  set={(v) => onChange({ ...values, [f.name]: v })} />
+                <FieldControl f={f} form={form} value={values[f.name]} values={values}
+                  set={(v) => onChange(clearDependents(form, values, { ...values, [f.name]: v }))} />
                 {f.scope && <p className="mt-1 text-xs text-blue-800">이 계층 기준: {f.scope.join(" / ")}</p>}
                 {f.help && <p className="mt-1 text-xs text-slate-500">{f.help}</p>}
                 {f.detail && f.detail.length > 0 && (
