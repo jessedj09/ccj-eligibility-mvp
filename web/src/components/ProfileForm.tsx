@@ -204,11 +204,14 @@ function FieldControl({ f, form, value, values, set }: {
     case "select": {
       const opts = optionsOf(f, values);
       const shown = f.options_by && !opts.map(String).includes(String(value)) ? UNKNOWN : String(value);
+      // 묶음으로 좁힌 목록은 묶음 이름(시·도)을 떼고 보인다 — '경상북도 포항시' → '포항시'(보내는 값은 정규 이름 그대로)
+      const head = f.options_by ? `${String(values[f.options_by.field])} ` : "";
+      const label = (o: string | number) => (head && String(o).startsWith(head) ? String(o).slice(head.length) : String(o));
       return (
         <select id={id} className={input} value={shown} onChange={(e) => set(e.target.value)}>
           {(f.unknown || f.options_by) && <option value={UNKNOWN}>{form.unknown}</option>}
           {opts.map((o) => (
-            <option key={String(o)} value={String(o)}>{String(o)}</option>
+            <option key={String(o)} value={String(o)}>{label(o)}</option>
           ))}
         </select>
       );
