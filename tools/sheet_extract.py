@@ -942,21 +942,81 @@ def _national_rental(pages):
 #           N34 p.1 "현재○○시에거주(주민등록등재)하는무주택세대구성원이지원가능하며"
 # 2026-11-15 운영 DB 수집 공고(수원·익산·밀양 영구임대)에서 본 표현: "현재수원시에거주하는성년자인무주택세대구성원",
 # "현재익산시에거주하고주민등록이등재된성년자인…", "현재밀양시에주민등록이등재된성년자인…" — 시·군 앞은 '현재' 또는 한글 아닌 글자(공고일 괄호)
-RESIDENCE = (r"(?:(?<=현재)|(?<![가-힣]))([가-힣]{1,6}[시군])에(?:거주\(주민등록이?등재\)하는|거주하는|거주하고주민등록이?등재된|"
+# 시·군을 여러 개 나열한 문장("현재양주시,동두천시에거주…")은 목록 전체를 잡는다 — 예전 식은 마지막 하나('동두천시')만 잡아
+# 앞 시·군 주민에게 틀린 '지원 불가'가 날 수 있었다(docs/15 고칠 곳 ④). 나열은 항목을 전부 읽어야 채우고, 하나라도 못 읽으면 보류.
+# 비수도권(docs/15 A안 4-3): 시·도를 앞에 붙인 표현("현재전남광주통합특별시나주시에거주…", 2026-12-06 운영 DB 원문)과
+# 광역시 구·군도 잡아 도우미(src/cities.py)로 정규 이름("시·도 시·군")으로 바꾼다. 경기 시·군·서울·인천은 지금 값(regions.json 이름).
+RESIDENCE_SEP = r",|·|ㆍ|및"
+RESIDENCE = (r"(?:(?<=현재)|(?<![가-힣]))(?P<area>[가-힣][가-힣,·ㆍ]{0,40}?[시군구])에"
+             r"(?:거주\(주민등록이?등재\)하는|거주하는|거주하고주민등록이?등재된|"
              r"주민등록이?등재된)(?:성년자인)?무주택세대구성원[가-힣]{0,20}")
+# 원문 지역 글자 하나의 모양: (시·도)시·군·구 — 도우미에 넘기기 전에 문장 조각이 섞인 것을 거른다
+PLACE_SHAPE = r"(?:[가-힣]{1,8}?(?:특별시|광역시|특별자치시|특별자치도|도))?[가-힣]{1,6}[시군구]"
+SIDO_SUFFIX = ("특별시", "광역시", "특별자치시", "특별자치도", "도")
+RANK_WORDS = r"우선|미달|기타지역|그밖의지역"
 ADULT = r"「민법」상미성년자\(19세미만\)는공급신청할수없습니다|신청자는민법상성년자\(만19세\)이어야합니다"
 WEAK_TYPE = r"\d+[A-Z]?\d?형(?:\(주거약자용주택\))?은주거약자에한하여신청가능합니다"
 
 
-def _permanent_rental(pages):
+def _cities():
+    """시·군 기준표 도우미(src/cities.py, 뒷단 몫). 없으면 None — 비수도권 시·군은 지금처럼 보류한다."""
+    try:
+        import cities
+    except ImportError:
+        return None
+    return cities
+
+
+def _known_regions():
     from rule_data import region_groups
-    known = {n for names in region_groups().values() for n in names}
+    groups = region_groups()
+    return {n for names in groups.values() for n in names}, groups.get("경기도", [])
+
+
+def _place(text: str, known, gyeonggi, C) -> Optional[str]:
+    """원문 지역 글자 하나 → regions.json 이름(경기 시·군·서울·인천·그 밖 시·도) 또는 cities.json 정규 이름. 못 읽거나
+    모호하면(시·도 없는 고성군·광역시 중구 등 — 도우미가 None) None."""
+    if not re.fullmatch(PLACE_SHAPE, text):
+        return None
+    if text in known:
+        return text
+    name = C.resolve(text) if C else None
+    if name is None or name in known:                     # 도우미가 "경기도양주시" → "양주시"처럼 거주지 선택지 이름을 줄 때
+        return name
+    if C.sido_of(name) == "경기도":                        # 정규 이름으로 줄 때도 경기 시·군은 선택지 이름으로
+        city = name.split(" ", 1)[-1]
+        return city if city in gyeonggi else None
+    return name
+
+
+def _places(area: str, known, gyeonggi, C) -> Optional[List[str]]:
+    """나열된 지역 글자 → 이름 목록(순서 유지·중복 제거). 하나라도 못 읽으면 None(목록 전체 보류)."""
+    out = []
+    for part in re.split(RESIDENCE_SEP, area):
+        name = _place(part, known, gyeonggi, C)
+        if name is None:
+            return None
+        if name not in out:
+            out.append(name)
+    return out or None
+
+
+def _permanent_rental(pages):
+    known, gyeonggi = _known_regions()
     f = {}
     hit = find_text(pages, RESIDENCE)
-    city = re.match(RESIDENCE, hit[1]).group(1).removeprefix("현재") if hit else None
-    f["city"] = Field(FILLED, city, hit[0], hit[1], "'○○시에 거주(주민등록 등재)하는 무주택세대구성원' 문구") \
-        if city in known else Field(HELD, None, hit[0] if hit else None, hit[1] if hit else None,
-                                    "거주 요건 시·군을 원문에서 확인하지 못함(표준 지역 이름이 아님)" if hit else "거주 요건 문구 없음")
+    area = re.match(RESIDENCE, hit[1]).group("area").removeprefix("현재") if hit else None
+    names = _places(area, known, gyeonggi, _cities()) if area else None
+    ranked = bool(hit and re.search(RANK_WORDS, hit[1]))
+    if names and not ranked:
+        f["city"] = Field(FILLED, names[0] if len(names) == 1 else names, hit[0], hit[1],
+                          "'○○시에 거주(주민등록 등재)하는 무주택세대구성원' 문구" if len(names) == 1 else
+                          f"거주 요건 지역 {len(names)}곳을 모두 읽음(어느 한 곳 거주)")
+    else:
+        f["city"] = Field(HELD, None, hit[0] if hit else None, hit[1] if hit else None,
+                          "거주 요건 문장에 순위 문구가 섞임" if ranked else
+                          "거주 요건 지역을 원문에서 확인하지 못함(표준 지역 이름이 아니거나 모호함 — 나열이면 전부 읽어야 채움)"
+                          if hit else "거주 요건 문구 없음")
     f["residence_quote"] = Field(FILLED, hit[1], hit[0], hit[1], "거주 요건 문장") if hit else \
         Field(HELD, "무주택세대구성원", how="거주 요건 문장 없음")
     hit = find_text(pages, ADULT)
@@ -1177,6 +1237,37 @@ ADULT_SENT = r"「민법」상미성년자\(만?19세미만\)는공급신청할�
 # 재당첨 제한: 계약·신청 불가 문구(N37·N38) + "재당첨제한기간내에있는분…신청할수없습니다"(G4 처음 보는 공고 결과를 본 뒤 보강 —
 # N42·N43에서 이 문장을 놓쳐 조항 장부가 '보류'로 막았다)
 REWIN = r"재당첨제한[^■.]{0,30}?(?:불가|없으며|없습니다)|재당첨제한기간내에있는분"
+# 비수도권 공공임대(docs/15 A안 4-3, 2026-12-06 운영 DB 원문 대조): 자격 문장이 "현재(당해)주택건설지역(…)에거주하는"이고
+# 경쟁 문장이 "해당주택건설지역(○○시)의거주자에게우선공급하고,남은주택이있을경우다른지역(○○시외□□도및△△광역시)거주자에게공급".
+# 시·군(○○시)은 순위(우선공급)일 뿐이고 자격은 두 지역의 합 = 다른 지역의 시·도 목록이다 — ○○시의 시·도가 그 목록 안에 있을 때만
+# 채운다. 경쟁 문장이 없거나 여러 개가 서로 다르거나 지역을 하나라도 못 읽으면 보류.
+BUILD_AREA = r"(?:당해|해당)?주택건설지역(?:\([^()]{0,40}\))?에거주(?:\(주민등록표등본기준\))?하는"
+COMPETE = (r"해당주택건설지역\((?P<x>[가-힣]{2,20})\)의?거주자에게우선공급하고,?남은주택이있을경우"
+           r"다른지역\((?P=x)외(?P<other>[가-힣,·ㆍ]{2,60})\)거주자에게공급")
+
+
+def _construction_area(pages, known, C):
+    """주택건설지역 자격의 시·도 목록과 근거 (쪽, 문장) — 못 읽으면 (None, 보류 이유, 근거)."""
+    hits = [(i, m) for i, p in enumerate(pages, 1) for m in re.finditer(COMPETE, p)]
+    if not hits:
+        return None, "주택건설지역의 범위(해당·다른 지역 경쟁 문장)를 찾지 못함", None
+    pairs = {(m.group("x"), m.group("other")) for _, m in hits}
+    where = (hits[0][0], hits[0][1].group(0))
+    if len(pairs) > 1:
+        return None, "주택건설지역 경쟁 문장이 여러 개이고 서로 다름", where
+    x, other = pairs.pop()
+    sidos = {n for n in known if n.endswith(SIDO_SUFFIX)}
+    parts = re.split(RESIDENCE_SEP, other)
+    if not all(p in sidos for p in parts):
+        return None, f"다른 지역 목록을 시·도 이름으로 읽지 못함: {other[:30]}", where
+    if C is None:
+        return None, "시·군 기준표 도우미가 없어 우선공급 시·군의 시·도를 확인하지 못함", where
+    city = C.resolve(x) if re.fullmatch(PLACE_SHAPE, x) else None
+    if city is None or city in known:                     # 경기 시·군·시·도 이름은 비수도권 주택건설지역이 아님
+        return None, f"우선공급 시·군을 읽지 못함: {x}", where
+    if C.sido_of(city) not in parts:
+        return None, f"우선공급 시·군({x})의 시·도가 다른 지역 목록에 없음", where
+    return list(dict.fromkeys(parts)), None, where
 
 
 def _public_rental(pages):
@@ -1194,6 +1285,11 @@ def _public_rental(pages):
             f["residence"] = Field(FILLED, "수도권", hit[0], hit[1], "수도권(서울·인천·경기) 거주")
         elif area.startswith("국내"):
             f["residence"] = Field(FILLED, None, hit[0], hit[1], "국내 거주(지역 제한 없음)")
+        elif re.fullmatch(BUILD_AREA, area):
+            sidos, why, where = _construction_area(pages, _known_regions()[0], _cities())
+            f["residence"] = Field(FILLED, sidos, where[0], where[1],
+                                   "주택건설지역 = 해당 시·군(우선공급) + 다른 지역 — 자격은 시·도 목록") if sidos else \
+                Field(HELD, None, *(where or hit), why)
         else:
             f["residence"] = Field(HELD, None, hit[0], hit[1], f"거주 요건 지역을 알아보지 못함: {area[:30]}")
     free, joined, least = find_text(pages, ACCOUNT_FREE), find_text(pages, ACCOUNT_JOINED), find_text(pages, ACCOUNT_MIN)
