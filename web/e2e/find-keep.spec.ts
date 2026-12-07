@@ -1,0 +1,75 @@
+// 과제 ②-B(2026-12-06 사용자 결정) — 같은 탭에서 재판소에 다녀와도 흥신소 입력·거르기가 남고, 찾았던 조회면 다시 찾는다.
+// 보관은 sessionStorage(탭을 닫으면 지워짐) — 새 탭에는 이어지지 않는다. 결과는 보관하지 않고 다시 찾아 API와 같아야 한다.
+import { expect, test, type Page } from "@playwright/test";
+
+const API = "http://127.0.0.1:8765";
+const DAY = "2026-11-10";
+const field = (page: Page, name: string) => page.locator(`[data-field="${name}"]`);
+
+async function fillAndFind(page: Page) {
+  await page.goto(`/find?at=${DAY}`);
+  await field(page, "master.birth_date").locator("input").fill("1998-03-01");
+  await field(page, "master.home_self").locator("select").selectOption("무주택");
+  await field(page, "master.home_household").locator("select").selectOption("무주택");
+  await field(page, "house_head_status").locator("select").selectOption("세대주");
+  for (const [name, v] of [["income_household", "3000000"], ["assets_household", "50000000"], ["car_household", "0"]])
+    await field(page, `master.${name}`).locator("input").fill(v);
+  await field(page, "residence_area").locator("select").selectOption("서울특별시");
+  await page.getByRole("radio", { name: "임대", exact: true }).check();
+  await page.getByRole("radio", { name: "전국" }).check();
+  await page.getByTestId("find-run").click();
+  await expect(page.getByTestId("find-list")).toBeVisible();
+}
+
+async function expectRestored(page: Page, request: import("@playwright/test").APIRequestContext) {
+  await expect(field(page, "master.birth_date").locator("input")).toHaveValue("1998-03-01");
+  await expect(field(page, "master.income_household").locator("input")).toHaveValue("3,000,000");
+  await expect(field(page, "residence_area").locator("select")).toHaveValue("서울특별시");
+  await expect(page.getByRole("radio", { name: "임대", exact: true })).toBeChecked();
+  await expect(page.getByRole("radio", { name: "전국" })).toBeChecked();
+  await expect(page.getByTestId("find-list")).toBeVisible();                       // 찾았던 조회는 다시 찾는다
+  const profile = {
+    schema: "ccj-profile/1",
+    master: { birth_date: "1998-03-01", home_self: "무주택", home_household: "무주택", income_household: 3000000,
+      assets_household: 50000000, car_household: 0 },
+    common: { marital_status: "미혼", household_size: 1, house_head_status: "세대주", residence_area: "서울특별시" },
+  };
+  const want = await (await request.post(`${API}/find`, {
+    data: { profile, at: `${DAY}T12:00:00+09:00`, kind: "임대" },
+  })).json();
+  for (const g of want.groups) await expect(page.getByTestId(`count-${g}`)).toHaveText(String(want.counts[g]));
+}
+
+test("재판소에 다녀와도('흥신소 결과로 돌아가기') 입력·거르기가 남고 다시 찾는다 — 결과가 API와 같다", async ({ page, request }) => {
+  await fillAndFind(page);
+  await page.locator('[data-testid="find-card"][data-basis="preview"]').first().getByTestId("card-upload").click();
+  await expect(page.getByTestId("from-notice")).toBeVisible();
+  await page.getByTestId("back-to-find").click();
+  await expect(page).toHaveURL(/\/find$/);
+  await expectRestored(page, request);
+});
+
+test("브라우저 '뒤로 가기'·메뉴로 돌아와도 남는다", async ({ page, request }) => {
+  await fillAndFind(page);
+  await page.getByRole("navigation", { name: "대표 메뉴" }).getByRole("link", { name: /재판소/ }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toContainText("재판소");
+  await page.goBack();
+  await expectRestored(page, request);
+  await page.getByRole("navigation", { name: "대표 메뉴" }).getByRole("link", { name: /재판소/ }).click();
+  await page.getByRole("navigation", { name: "대표 메뉴" }).getByRole("link", { name: /청약 흥신소/ }).click();
+  await expectRestored(page, request);
+});
+
+test("찾기 전에 다녀오면 입력만 남고(목록은 찾지 않음), 새 탭에는 이어지지 않는다", async ({ page, context }) => {
+  await page.goto(`/find?at=${DAY}`);
+  await field(page, "master.birth_date").locator("input").fill("1990-07-07");
+  await page.getByRole("navigation", { name: "대표 메뉴" }).getByRole("link", { name: /재판소/ }).click();
+  await page.getByRole("navigation", { name: "대표 메뉴" }).getByRole("link", { name: /청약 흥신소/ }).click();
+  await expect(field(page, "master.birth_date").locator("input")).toHaveValue("1990-07-07");
+  await expect(page.getByTestId("find-list")).toHaveCount(0);
+
+  const other = await context.newPage();                                           // 새 탭 = 새 sessionStorage
+  await other.goto("/find");
+  await expect(other.locator('[data-field="master.birth_date"] input')).toHaveValue("");
+  await other.close();
+});

@@ -1,5 +1,6 @@
 "use client";
 // 공고 판정(메인) — 공고문 PDF를 올리거나 목록에서 골라 계층을 정하고, 필요한 정보만 넣어 판정한다. PC는 2단, 휴대폰은 1단.
+import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import ProfileForm, { initialValues, toProfile, type Values } from "@/components/ProfileForm";
 import UploadProgress from "@/components/UploadProgress";
@@ -232,7 +233,8 @@ export default function Home() {
     {fromNotice && (
       <p className="rounded-md border border-blue-200 bg-blue-50 p-3 text-sm text-blue-900" data-testid="from-notice">
         &lsquo;{fromNotice}&rsquo; 공고문 PDF를 공식 공고 페이지에서 내려받아 올리면 바로 확정 판정합니다. 한 번 올라온 공고는 분석이 저장돼
-        청약 흥신소 목록에서도 모두 &lsquo;이 공고문 기준&rsquo;으로 바뀝니다.
+        청약 흥신소 목록에서도 모두 &lsquo;이 공고문 기준&rsquo;으로 바뀝니다.{" "}
+        <Link href="/find" className="font-medium underline hover:text-blue-700" data-testid="back-to-find">← 청약 흥신소 결과로 돌아가기</Link>
       </p>
     )}
     <div className="grid grid-cols-1 gap-6 lg:grid-cols-[22rem_1fr] lg:gap-8">

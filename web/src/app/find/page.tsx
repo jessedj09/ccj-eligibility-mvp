@@ -9,6 +9,7 @@ import FindList from "@/components/FindList";
 import ProfileForm, { clearDependents, initialValues, toProfile, valuesFrom, type Values } from "@/components/ProfileForm";
 import { AccountError, getMe, getProfile, type Me } from "@/lib/account";
 import { ApiError, findOpen, getFindForm, getMatchForm, type FindForm, type FindResult, type Form } from "@/lib/api";
+import { loadKept, saveKept } from "@/lib/findKeep";
 import { fromFile, toFile } from "@/lib/profileFile";
 import { revealOnNarrow } from "@/lib/reveal";
 
@@ -38,6 +39,8 @@ export default function Find() {
   const [autoRun, setAutoRun] = useState(false);
   const listRef = useRef<HTMLDivElement>(null);
   const at = useRef<string | null>(null);
+  const kept = useRef<"pending" | "restored" | "fresh">("pending");   // 이 탭에서 쓰던 조회를 되살렸는가(과제 ②-B)
+  const searched = useRef(false);                                      // 이 탭에서 찾기를 했는가(돌아오면 다시 찾을지)
 
   useEffect(() => {
     const q = new URLSearchParams(window.location.search).get("at");      // 기준일(점검·지난 날 보기) — 없으면 지금
@@ -51,11 +54,38 @@ export default function Find() {
     getMe().then(setMe).catch(() => setMe(null));
   }, []);
 
-  // 저장한 조건으로 바로 목록: ?profile=… 이 있으면 그것, 로그인했고 대표 조건(완성)이 있으면 그것
+  // 같은 탭에서 쓰던 조회 되살리기(재판소 등에 다녀왔을 때) — 입력·거르기를 채우고, 찾았던 조회면 다시 찾는다(결과는 보관하지 않음)
+  useEffect(() => {
+    if (!full || !basic || kept.current !== "pending") return;
+    const k = loadKept();
+    kept.current = k ? "restored" : "fresh";
+    if (!k) return;
+    try {
+      setValues(valuesFrom(full, fromFile(k.profile)));
+    } catch {
+      kept.current = "fresh";
+      return;
+    }
+    if (basic.filters.kind.options.includes(k.kind)) setKind(k.kind);
+    if (k.area === "capital" || k.area === "mine" || k.area === "all") setArea(k.area);
+    if (!at.current && k.at) at.current = k.at;
+    searched.current = k.ran;
+    if (k.ran) setAutoRun(true);
+  }, [full, basic]);
+
+  // 입력·거르기를 이 탭에 보관(되살린 뒤부터 — 처음 빈 값으로 보관값을 덮지 않게)
+  useEffect(() => {
+    if (!full || kept.current === "pending") return;
+    saveKept({ profile: toFile(toProfile(full, values).profile), kind, area, ran: searched.current, at: at.current });
+  }, [full, values, kind, area, result, busy]);
+
+  // 저장한 조건으로 바로 목록: ?profile=… 이 있으면 그것, 로그인했고 대표 조건(완성)이 있으면 그것.
+  // 이 탭에서 쓰던 조회를 되살렸으면 대표 조건으로 덮지 않는다(주소의 ?profile=은 사용자가 고른 것이라 그대로)
   useEffect(() => {
     if (!full) return;
-    const id = new URLSearchParams(window.location.search).get("profile")
-      ?? me?.profiles.find((p) => p.is_main && p.status === "done")?.id;
+    const explicit = new URLSearchParams(window.location.search).get("profile");
+    if (!explicit && kept.current === "restored") return;
+    const id = explicit ?? me?.profiles.find((p) => p.is_main && p.status === "done")?.id;
     if (!id) return;
     getProfile(id).then((p) => {
       setValues(valuesFrom(full, fromFile(p.profile)));
@@ -80,6 +110,7 @@ export default function Find() {
       setError(errors.join(" "));
       return;
     }
+    searched.current = true;
     setBusy(true);
     setError("");
     try {
