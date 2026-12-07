@@ -6,7 +6,7 @@
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import FindList from "@/components/FindList";
-import ProfileForm, { initialValues, toProfile, valuesFrom, type Values } from "@/components/ProfileForm";
+import ProfileForm, { clearDependents, initialValues, toProfile, valuesFrom, type Values } from "@/components/ProfileForm";
 import { AccountError, getMe, getProfile, type Me } from "@/lib/account";
 import { ApiError, findOpen, getFindForm, getMatchForm, type FindForm, type FindResult, type Form } from "@/lib/api";
 import { fromFile, toFile } from "@/lib/profileFile";
@@ -135,7 +135,7 @@ export default function Find() {
         <div className="space-y-4 lg:col-span-5">
           <div className={card} data-testid="find-basic">
             {loaded && <p className="mb-3 text-sm text-green-800" data-testid="profile-loaded">{loaded}</p>}
-            <ProfileForm form={basicForm} values={values} onChange={setValues} />
+            <ProfileForm form={basicForm} values={values} onChange={(v) => setValues(clearDependents(full, values, v))} />
             <fieldset className="mt-5 space-y-2 text-sm">
               <legend className="mb-1 font-medium">{basic.filters.kind.label}</legend>
               <div className="flex flex-wrap gap-4">
@@ -181,7 +181,7 @@ export default function Find() {
                 <p className="mb-3 text-xs text-slate-600">
                   {result.questions.map((q) => `${q.label}(공고 ${q.notices}건)`).join(" · ")} — 아는 대로 넣고 다시 찾으면 그 공고들이 판정됩니다.
                 </p>
-                <ProfileForm form={ask} values={values} onChange={setValues} />
+                <ProfileForm form={ask} values={values} onChange={setValues} asking />
                 <div className="mt-4 flex justify-end">
                   <button type="button" onClick={() => run(false)} disabled={busy} data-testid="find-rejudge"
                     className="w-full rounded-md bg-amber-600 px-6 py-2.5 text-sm font-semibold text-white hover:bg-amber-700 disabled:opacity-50 sm:w-auto">

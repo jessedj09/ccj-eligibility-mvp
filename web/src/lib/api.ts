@@ -47,6 +47,10 @@ export type Field = {
   detail?: string[];
   scope?: string[];
   show_if?: { field: string; in: (string | number)[] };
+  /** 선택지를 다른 항목 값으로 좁힌다(A안 거주 시·군 — 거주 시·도별 목록, docs/15). 값이 묶음에 없으면 모름. */
+  options_by?: { field: string; groups: Record<string, string[]> };
+  /** 처음 입력 화면에는 그리지 않고 추가 질문(정보가 필요할 때)에서만 묻는다(A안 사용자 결정 (가)). */
+  ask_only?: boolean;
 };
 
 export type Form = {
@@ -58,6 +62,8 @@ export type Form = {
   collapsed?: string[];
   region_options: string[];
   region_groups: Record<string, string[]>;
+  /** 옛 지역 이름 → 새 이름(예: 광주광역시·전라남도 → 전남광주통합특별시). 불러온 파일·보관값을 새 이름으로 바꿔 보인다. */
+  region_aliases?: Record<string, string>;
   unknown: string;
   fields: Field[];
   /** 추가 확인 사실 입력란 이름의 머리(예: "fact.") — 이 항목은 profile이 아니라 요청의 facts로 보낸다 */

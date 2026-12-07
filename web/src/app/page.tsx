@@ -356,7 +356,7 @@ export default function Home() {
                 ))}
               </ul>
             </details>
-            <ProfileForm form={ask.form} values={values} onChange={setValues} />
+            <ProfileForm form={ask.form} values={values} onChange={setValues} asking />
             <div className="mt-4 flex justify-end">
               <button type="button" onClick={onJudge} disabled={Boolean(busy)} data-testid="rejudge"
                 className="w-full rounded-md bg-amber-600 px-6 py-2.5 text-sm font-semibold text-white hover:bg-amber-700 disabled:opacity-50 sm:w-auto">
