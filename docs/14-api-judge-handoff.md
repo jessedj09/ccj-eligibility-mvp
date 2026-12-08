@@ -311,6 +311,10 @@ PC·세션이 늘 켜져 있어야 해서 운영이 어렵다(사용자 지적 1
     번호가 필요한 요청마다 질의 1번(PC→Neon 왕복 약 69ms, Render→Neon은 같은 싱가포르 — 배포 뒤 `/health/gens`로 실측). 서로 다른 순서로
     두 대상 표를 고치는 트랜잭션이 동시에 돌면 번호 행에서 교착이 날 수 있다 — 지금 여러 표를 한 트랜잭션에서 고치는 것은
     `revoke_judge_cascade`(clause_resolutions → judge_rounds 한 순서)뿐. 새로 만들 때 같은 순서를 지킬 것.
+    참고(운영 세션 검토 12-08, 고치지 않음): 문장 단위 트리거라 0행을 바꾼 UPDATE·DELETE도 번호를 올린다(기억을 더 버릴 뿐 위험 없음).
+    `/health/gens`는 인증 없이 열려 있고 부를 때마다 DB 질의 1번(표 이름은 공개 저장소에 이미 있음 — 비밀 없음).
+    구조를 만드는 프로세스는 Render API·수집·판정자·**Streamlit 운영자 화면**(master push마다 다시 배포, get_store → migrate) 넷 —
+    advisory 잠금으로 한 번씩만. 운영자 화면의 '사업 멈춤'(set_demoted)도 다음 요청부터 반영되는 대상이다.
   - 시험 `tests/test_cache_gen.py`(20개 — 실제 DB 8개는 `TEST_DATABASE_URL`일 때: 쓰는 경로마다 그 번호만, 손 SQL·TRUNCATE, 동시 migrate,
     옛 판 교체, 커밋 전 옛 번호·옛 기록(연결 둘), 되돌리기 순서, 되돌린 다음 요청 반영). 로컬 DB 시험은 scratchpad의 휴대용 PostgreSQL 17.7
     (EDB 압축본, 12-08 사용자 허락 — 운영 DB·비밀값과 연결 안 함).
