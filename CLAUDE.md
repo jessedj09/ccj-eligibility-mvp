@@ -230,6 +230,9 @@ Engine**이다.
   `tools/purge_accounts.py`(GitHub Actions `purge-accounts` 매주 — 비밀값 `PROD_DATABASE_URL`이 있을 때만). 계정 기능은 공유 저장소와 같은
   스위치 — NullStore(시험·`CCJ_STORE=off`)면 503, 화면 점검만 `CCJ_ACCOUNTS_MEMORY=1`(메모리 회원 저장소)·`CCJ_MAIL_BACKEND=file`
   (`CCJ_MAIL_FILE`에 인증 코드)로 켠다(`web/e2e/account.spec.ts`). `tests/test_accounts.py`.
+- **서비스 관리(관리자, 2026-12-08 사용자 결정)**: `api/admin_api.py`(`/admin/*`) — 공고 현황·사업별 자동 판정 멈춤·켜기(쓰기는 `store.set_demoted` 하나)·
+  이용 집계·회원 목록(이메일·가입일·마지막 로그인·저장한 조건 수만). 관리자 = 회원 중 Render 환경변수 `CCJ_ADMIN_EMAILS`의 이메일(DB 역할 칸 없음, `/me`의 `admin`),
+  **비관리자에게는 모든 /admin이 404**(`tests/test_admin_api.py`가 경로 전수 확인 — 관리자 경로를 더하면 그대로 통과해야 함). 로그·오류에 이메일을 남기지 않는다. 지정 방법 docs/11 4절.
 - **시·군 거주 요건(A안, 2026-12-06 사용자 결정, `docs/15`)**: 광역 단위 아래 시·군·구 `rules/reference/cities.json`(정규 이름 "경상북도 구미시")·
   도우미 `src/cities.py`(resolve — 모호하면 None·보류), 프로필 `residence_city`(흥신소 추가 질문에서만 — 양식 `ask_only`·`options_by`).
   **regions.json은 '전남광주통합특별시' 하나**(2026-07-01 출범) — 예전 이름은 `aliases`로 저장값·수집 지역 칸을 읽을 때만 바꾼다(`profile_io.upgrade_common`),
