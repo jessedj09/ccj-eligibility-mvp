@@ -164,6 +164,35 @@ CREATE TABLE IF NOT EXISTS judge_rounds (                  -- 문장 판정 운�
 """
 
 
+# 안전 스위치 변경 번호(12-08 사용자 결정, docs/14 '변경 번호') — 운영자의 위험 줄이기 조치(되돌리기·사업 멈춤·예비 판정 멈춤)를 API가
+# 다음 요청부터 반영하게, 아래 표가 바뀔 때마다 cache_gen의 그 표 번호를 **쓰는 트랜잭션 안에서** 1 올린다(문장 단위 트리거 — 손 SQL·다른
+# 작업도 빠짐없이). API는 요청마다 번호를 한 번 읽고 번호가 같으면 기억을 쓴다(api/main.py _gens). 시퀀스는 쓰지 않는다(커밋 전에 보임).
+GEN_TABLES = ("clause_resolutions", "judge_rounds", "program_health", "preview_checks", "preview_resumed")
+GEN_TRIGGER = "ccj_gen_v1"   # 트리거 판 — 트리거 정의(대상 동작·시점)를 바꾸면 v2로 올린다: migrate가 새 판을 만들고 옛 판(ccj_gen_v*)을 지운다
+GEN_LOCK = 72_011_208        # 구조 만들기 advisory 잠금(스키마별) — API·수집·판정자가 동시에 시작해도 함수·트리거를 한 번씩만
+GEN_SCHEMA = """
+CREATE TABLE IF NOT EXISTS cache_gen (table_name text PRIMARY KEY, gen bigint NOT NULL DEFAULT 0, changed_at timestamptz NOT NULL DEFAULT now());
+CREATE OR REPLACE FUNCTION ccj_bump_gen() RETURNS trigger LANGUAGE plpgsql AS $f$
+BEGIN
+    -- 트리거가 걸린 표와 같은 스키마의 cache_gen(시험 스키마도) — 쓰는 쪽 search_path와 상관없이
+    EXECUTE format('INSERT INTO %I.cache_gen AS g (table_name, gen, changed_at) VALUES ($1, 1, now())
+                    ON CONFLICT (table_name) DO UPDATE SET gen = g.gen + 1, changed_at = now()', TG_TABLE_SCHEMA) USING TG_TABLE_NAME;
+    RETURN NULL;
+EXCEPTION WHEN undefined_table THEN
+    RETURN NULL;   -- 번호 표만 먼저 지운 경우에도 쓰기는 막지 않는다(API는 표가 없으면 시간 기준으로 돌아감 — 되돌리기 순서는 docs/14)
+END $f$;
+"""
+
+
+class _GensMissing:
+    """cache_gen 표가 없음(되돌린 상태·구조 만들기 실패) — DB 장애(None)와 구별: API는 예전 시간 기준 기억으로 돌아간다."""
+    def __repr__(self):
+        return "GENS_MISSING"
+
+
+GENS_MISSING = _GensMissing()
+
+
 @dataclass(frozen=True)
 class Job:
     id: int
@@ -196,6 +225,7 @@ class _AllPrograms(frozenset):
 
 
 UNKNOWN_DEMOTED = _AllPrograms()
+UNKNOWN_STOPPED = _AllPrograms()   # 예비 판정 멈춘 틀 목록을 읽지 못함 — 모든 틀의 '어려움'을 쓰지 않는다(변경 번호, 12-08)
 
 
 class NullStore:
@@ -260,6 +290,19 @@ class NullStore:
     def judge_rounds_or_none(self):
         """judge_rounds와 같되 읽기 실패면 None(빈 표와 구별) — DB 없음·시험용 가짜는 judge_rounds 그대로."""
         return self.judge_rounds()
+
+    def resolutions_for_or_none(self, sha, template=""):
+        """resolutions_for와 같되 읽기 실패면 None — API가 실패한 읽기를 기억하지 않게(변경 번호). DB 없음·가짜는 그대로."""
+        return self.resolutions_for(sha, template)
+
+    def preview_stopped_or_none(self):
+        """preview_stopped와 같되 읽기 실패면 None — 빈 목록('멈춘 틀 없음' = 위험 쪽)과 구별."""
+        return self.preview_stopped()
+
+    def cache_gens(self, detail=False):
+        return GENS_MISSING
+
+    def revoked_resolutions(self): return []
 
 
 def _safe(default):
@@ -338,7 +381,39 @@ class Store(NullStore):
     @_safe(False)
     def migrate(self):
         self._run(lambda c: c.execute(SCHEMA))
+        self._run(self._migrate_gens)
         return True
+
+    @staticmethod
+    def _migrate_gens(c):
+        """변경 번호 표·함수·트리거 — 한 트랜잭션, 스키마별 advisory 잠금. 함수는 매번 새 정의로 덮고, 트리거는 지금 판(GEN_TRIGGER)이 없을
+        때만 만든다(이미 있으면 표 잠금 없이 지나감). 옛 판 트리거(ccj_gen_v*)는 지운다."""
+        with c.transaction():
+            c.execute("SELECT pg_advisory_xact_lock(%s, hashtext(current_schema()))", (GEN_LOCK,))
+            c.execute(GEN_SCHEMA)
+            c.execute("INSERT INTO cache_gen (table_name) SELECT unnest(%s::text[]) ON CONFLICT (table_name) DO NOTHING", (list(GEN_TABLES),))
+            for table in GEN_TABLES:
+                have = {r[0] for r in c.execute(
+                    """SELECT tgname FROM pg_trigger WHERE NOT tgisinternal AND starts_with(tgname::text, 'ccj_gen_v')
+                       AND tgrelid = to_regclass(quote_ident(current_schema()) || '.' || %s)""", (table,)).fetchall()}
+                if GEN_TRIGGER not in have:
+                    c.execute(f'CREATE TRIGGER {GEN_TRIGGER} AFTER INSERT OR UPDATE OR DELETE OR TRUNCATE ON "{table}" '
+                              "FOR EACH STATEMENT EXECUTE FUNCTION ccj_bump_gen()")
+                for old in sorted(have - {GEN_TRIGGER}):
+                    c.execute(f'DROP TRIGGER "{old}" ON "{table}"')
+
+    @_safe(None)
+    def cache_gens(self, detail=False):
+        """표별 변경 번호 {표: 번호} — detail이면 {표: {"gen", "changed_at"}}(/health/gens). 표가 없으면 GENS_MISSING, 읽기 실패면 None."""
+        import psycopg
+
+        def go(c):
+            try:
+                rows = c.execute("SELECT table_name, gen, changed_at FROM cache_gen").fetchall()
+            except psycopg.errors.UndefinedTable:
+                return GENS_MISSING
+            return {n: {"gen": g, "changed_at": at} for n, g, at in rows} if detail else {n: g for n, g, _ in rows}
+        return self._run(go)
 
     @_safe(False)
     def save_notice(self, sha, issuer=None, program=None, title=None, announcement_date=None, origin="upload",
@@ -596,13 +671,20 @@ class Store(NullStore):
         rows = self._run(lambda c: c.execute("SELECT sha256 FROM preview_checks WHERE sha256 = ANY(%s)", (shas,)).fetchall())
         return {r[0] for r in rows}
 
-    @_safe(frozenset())
-    def preview_stopped(self) -> frozenset:
-        """놓침이 기록된 판정 틀(운영자가 다시 켠 뒤의 놓침만) — 이 틀은 예비 '어려움'을 쓰지 않는다."""
+    def _preview_stopped(self) -> frozenset:
         rows = self._run(lambda c: c.execute(
             """SELECT DISTINCT p.template FROM preview_checks p LEFT JOIN preview_resumed r ON r.template = p.template
                WHERE p.missed > 0 AND (r.resumed_at IS NULL OR p.checked_at > r.resumed_at)""").fetchall())
         return frozenset(r[0] for r in rows)
+
+    @_safe(frozenset())
+    def preview_stopped(self) -> frozenset:
+        """놓침이 기록된 판정 틀(운영자가 다시 켠 뒤의 놓침만) — 이 틀은 예비 '어려움'을 쓰지 않는다."""
+        return self._preview_stopped()
+
+    @_safe(None)
+    def preview_stopped_or_none(self) -> Optional[frozenset]:
+        return self._preview_stopped()
 
     @_safe(False)
     def resume_preview(self, template) -> bool:
@@ -671,9 +753,7 @@ class Store(NullStore):
             out.append(CR.Resolution(**d))
         return out
 
-    @_safe([])
-    def resolutions_for(self, sha, template="") -> list:
-        """그 공고의 기록 + 같은 사업(판정 틀)의 다른 공고 기록(문장 사전). 취소된 것과 정규화 판·장부 문장 자르기 판(ledger_units)이 다른 것은 빼고 돌려준다(다른 판 기록은 지우지 않고 남김)."""
+    def _resolutions_for(self, sha, template) -> list:
         import clause_resolution as CR
         rows = self._run(lambda c: c.execute(
             f"""SELECT {', '.join(self._RES_COLS)} FROM clause_resolutions
@@ -681,6 +761,22 @@ class Store(NullStore):
                       AND units_version = %s
                 ORDER BY id""", (sha, template, template, CR.NORMALIZE_VERSION, CR.UNITS_VERSION)).fetchall())
         return self._resolutions(rows)
+
+    @_safe([])
+    def resolutions_for(self, sha, template="") -> list:
+        """그 공고의 기록 + 같은 사업(판정 틀)의 다른 공고 기록(문장 사전). 취소된 것과 정규화 판·장부 문장 자르기 판(ledger_units)이 다른 것은 빼고 돌려준다(다른 판 기록은 지우지 않고 남김)."""
+        return self._resolutions_for(sha, template)
+
+    @_safe(None)
+    def resolutions_for_or_none(self, sha, template="") -> Optional[list]:
+        return self._resolutions_for(sha, template)
+
+    @_safe(None)
+    def revoked_resolutions(self) -> Optional[list]:
+        """취소된 판정 기록(노출 시간 측정 — 읽기만): [{sha256, created_at, revoked_at}] — 취소 시각은 updated_at(취소가 마지막 변경)."""
+        rows = self._run(lambda c: c.execute(
+            "SELECT sha256, created_at, updated_at FROM clause_resolutions WHERE status = 'revoked' ORDER BY id").fetchall())
+        return [{"sha256": s, "created_at": a, "revoked_at": b} for s, a, b in rows]
 
     @_safe([])
     def list_resolutions(self, status=None, limit=500) -> list:

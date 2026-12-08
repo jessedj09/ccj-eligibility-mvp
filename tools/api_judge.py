@@ -517,6 +517,53 @@ def _deadline(sc: Dict[str, Any]) -> str:
     return sc.get("end") or sc.get("start") or "9999-12-31"
 
 
+def exposure(store) -> Optional[Dict[str, Any]]:
+    """노출 시간(12-08 사용자 결정 — 읽기 전용 질의만): 취소된 판정 기록마다 기록 → 취소까지 걸린 시간과, 그 사이 그 공고가 흥신소에
+    접수 중·예정으로 보였는지(이어진 수집 공고의 마감일이 기록일 이후거나 모름). 수집 목록에 안 이어진 기록은 업로드로만 보였을 수 있어 따로
+    센다. → {n, open, unlinked, max_h, sum_h} — 읽지 못하면 None. 운영 세션이 12-12 주간 점검부터 모아 본다."""
+    import find
+    import live_notices as LN
+    from schedule import KST
+    rows = store.revoked_resolutions()
+    if rows is None:
+        return None
+    out = {"n": len(rows), "open": 0, "unlinked": 0, "max_h": 0.0, "sum_h": 0.0}
+    if not rows:
+        return out
+    live = LN.merge_duplicates(store.live_notices(open_only=False, limit=5000))
+    analyzed = store.analyzed_notices(version=None)
+    ends: Dict[str, List[Any]] = {}
+    for row in find.relink(live):
+        sha = find.match_analyzed(row, analyzed, live)
+        if sha:
+            ends.setdefault(sha, []).append(find._d(row.get("window_end")))   # 날짜(문자열·date 모두) 또는 None(모름)
+    for r in rows:
+        hours = max(0.0, (r["revoked_at"] - r["created_at"]).total_seconds() / 3600)
+        got = ends.get(r["sha256"])
+        if got is None:
+            out["unlinked"] += 1
+            continue
+        made = r["created_at"].astimezone(KST).date()
+        if any(e is None or e >= made for e in got):
+            out["open"] += 1
+            out["max_h"] = max(out["max_h"], hours)
+            out["sum_h"] += hours
+    return out
+
+
+def exposure_line(store) -> str:
+    try:
+        e = exposure(store)
+    except Exception as err:   # noqa: BLE001 — 측정 줄이 판정 실행을 막지 않게
+        return f"노출 시간(취소된 판정 기록): 읽지 못함({type(err).__name__})"
+    if e is None:
+        return "노출 시간(취소된 판정 기록): 읽지 못함"
+    if not e["n"]:
+        return "노출 시간(취소된 판정 기록): 0건"
+    return (f"노출 시간(취소된 판정 기록): {e['n']}건 — 접수 중·예정 동안 {e['open']}건(최장 {e['max_h']:.1f}시간, 합계 {e['sum_h']:.1f}시간)"
+            f" · 수집 공고에 안 이어짐 {e['unlinked']}건")
+
+
 def pending_for(store, judges: Sequence[Judge], today=None) -> List[Tuple[Dict[str, Any], int]]:
     """판정할 공고 — 지금 판 분석에 미분류 문장이 있고(clause_resolution.pending_rounds) 판정 완료한 판정자가 둘 미만이거나, 이 판정자들이
     완료했지만 판정 기록이 빠진 문장이 있으며(빈틈 4 — 그 문장만 보충), 접수 중·예정인 공고(live_scope). 마감 임박 순.
@@ -542,6 +589,7 @@ def cmd_run(a) -> int:
     todo = pending_for(s, judges)[: a.limit]
     _require_db(s)
     print(f"판정할 공고 {len(todo)}건(최대 {a.limit}) · 기록 {'함' if a.record else '안 함(답 파일만)'}")
+    print(exposure_line(s))
     if not todo:
         return 0
     client, spent, failed = client_from_env(), 0.0, 0

@@ -279,6 +279,42 @@ PC·세션이 늘 켜져 있어야 해서 운영이 어렵다(사용자 지적 1
   이제 장부·추출기 변경으로 새 미분류가 생기거나 UNITS_VERSION·NORMALIZE_VERSION을 올려도 다음 판정 실행이 빠진 문장을 판정한다
   (판 올리기는 문장 id가 모두 바뀌어 전체 보충 = 그때 한 번 약 $2.1, 판정 전까지는 그 공고 문장이 보류로 돌아감). 실행 로그에 '보충 문장 N개'.
 
+- **안전 스위치 변경 번호(2026-12-08 사용자 결정 '보완판', 이 세션 담당 — 브랜치 `cache-gen`)**: 원칙 — "위험을 줄이는 운영자 조치(되돌리기·
+  사업 멈춤·예비 판정 멈춤)는 다음 요청부터 반영하고, 확인하지 못하면 보수적으로 판정한다." 전에는 되돌리기 ≤1분(해소 기록·판정 완료 표 기억),
+  예비 판정 멈춤 ≤5분(수집 목록 기억 안의 `preview_stopped`, 읽기 실패면 빈 목록을 5분 기억 = 위험 쪽), 사업 멈춤은 즉시지만 카드마다 질의.
+  - **DB(`src/store.py` GEN_SCHEMA·`_migrate_gens`)**: 작은 표 `cache_gen(table_name PK, gen, changed_at)` + 대상 표 5개(clause_resolutions·
+    judge_rounds·program_health·preview_checks·preview_resumed)에 문장 단위 트리거 `ccj_gen_v1`(INSERT·UPDATE·DELETE·TRUNCATE) → 함수
+    `ccj_bump_gen()`이 **쓰는 트랜잭션 안에서** 그 표 행을 +1(시퀀스 금지 — 커밋 전에 보여 옛 기록이 새 번호로 기억됨). 함수는 트리거가 걸린 표의
+    스키마(`TG_TABLE_SCHEMA`)의 cache_gen을 고친다(시험 스키마도). 손 SQL·다른 작업(수집·판정자·운영자 화면)도 빠짐없이 오른다. 번호는
+    '바뀌었는가'만 본다(INSERT … ON CONFLICT DO UPDATE 한 번에 2가 오르는 등 몇 번 올랐는지는 뜻 없음).
+  - **구조 만들기**: `migrate`가 SCHEMA 뒤 한 트랜잭션에서 스키마별 advisory xact 잠금 → 표 IF NOT EXISTS → 함수 CREATE OR REPLACE(매번 새
+    정의) → 행 5개(없으면 0) → 트리거는 **지금 판 이름이 없을 때만** 만들고(있으면 표 잠금 없이 지나감) 옛 판 `ccj_gen_v*`는 지운다.
+    **트리거 정의를 바꿀 때**(대상 동작·시점·표 추가): `GEN_TRIGGER`를 `ccj_gen_v2`로 올린다 → 다음 시작 때 새 판이 생기고 옛 판이 지워진다
+    (같은 이름으로 정의만 바꾸면 운영 DB에 반영되지 않음). **함수 본문만 바꿀 때**는 판을 올리지 않아도 된다(매 migrate 덮어씀).
+    대상 표를 늘리면 `GEN_TABLES`에 넣고 판을 올린다(새 표에만 트리거가 생기므로 사실 올리지 않아도 되지만 기록을 위해 올림).
+  - **API(`api/main.py`)**: 요청마다 번호를 한 번(필요한 요청만 — `_gens`, ASGI `_GenScope`가 요청별 기억 자리) 읽고 **번호를 먼저 읽은 뒤**
+    기록을 읽어 그 번호로 기억 — 해소 기록(`_with_resolutions`)·판정 완료 표(`_shared_rounds`)·멈춘 사업(`_demoted_programs`, 카드마다 하던
+    질의 → 요청당 0~1번)·예비 멈춤 틀(`_stopped`, 수집 목록 5분 기억에서 분리). 안전망: 번호와 상관없이 10분(`SAFETY_TTL`)이면 다시 읽기.
+    실패한 읽기는 기억하지 않는다. **번호를 못 읽으면(DB 장애)** 새 공고 자동 판정 멈춤(STORE_DOWN) + 예비 '어려움' 쓰지 않음(모든 틀 멈춤 —
+    `UNKNOWN_STOPPED`) + 해소 기록 없이(보류 쪽). **cache_gen 표가 없으면**(되돌린 상태) 예전 방식(해소 기록·판정 완료 표 1분, 예비 멈춤 5분,
+    멈춘 사업 매번)으로 자동 복귀 — DB 장애와 구별. NullStore(DB 없음)도 이 경로라 판정은 DB 없이도 같다.
+  - **확인**: `GET /health/gens`(운영 세션 점검용 — 화면은 부르지 않음, `/health`는 서버 깨우기라 DB를 건드리지 않게 그대로) — 표별 번호·바뀐
+    시각, 그 질의 시간(ms), 이 프로세스의 번호 질의 시간 p50·p95, 기억을 버리고 다시 읽은 횟수(표별 — 판정자 실행 중 다시 읽기 측정).
+    판정자 실행 보고(`api_judge run` 출력)에 **노출 시간** 한 줄(읽기 전용): 취소된 판정 기록마다 기록 → 취소 시간, 그 사이 이어진 수집 공고가
+    접수 중·예정이었는지(마감일 ≥ 기록일 또는 모름), 수집 공고에 안 이어진 기록 수. 워크플로 파일은 바꾸지 않음. 운영 세션이 12-12 주간 점검부터.
+  - **되돌리기**: ① 코드를 먼저 되돌린다(이 브랜치 이전 커밋 배포 — 남은 트리거는 번호만 올릴 뿐 옛 코드와 무관). 코드를 되돌리지 않고 DB만
+    지우면 다음 시작의 migrate가 다시 만든다. ② DB는 **트리거 → 함수 → 표** 순서로: 표마다 `DROP TRIGGER IF EXISTS ccj_gen_v1 ON <표>`(5개) →
+    `DROP FUNCTION IF EXISTS ccj_bump_gen()` → `DROP TABLE IF EXISTS cache_gen`. 순서를 어겨 표만 먼저 지워도 함수가 undefined_table을 삼켜
+    쓰기는 막히지 않는다(시험 `test_db_rollback_order_keeps_writes_working_and_api_falls_back`). 코드를 그대로 두고 표만 없으면 API는 1분 방식.
+  - **리스크**: 운영 DB 구조 변경(병합 승인 = 구조 변경 승인 — 첫 시작 때 트리거 생성이 표마다 짧은 잠금), 쓰기와 트리거의 결합(번호 올리기가
+    실패하면 그 쓰기도 실패 — 표 없음만 예외로 통과), 판정자 실행 중 해소 기록 다시 읽기 증가(기록마다 번호가 바뀌므로 — 실행이 끝나면 멈춤),
+    번호가 필요한 요청마다 질의 1번(PC→Neon 왕복 약 69ms, Render→Neon은 같은 싱가포르 — 배포 뒤 `/health/gens`로 실측). 서로 다른 순서로
+    두 대상 표를 고치는 트랜잭션이 동시에 돌면 번호 행에서 교착이 날 수 있다 — 지금 여러 표를 한 트랜잭션에서 고치는 것은
+    `revoke_judge_cascade`(clause_resolutions → judge_rounds 한 순서)뿐. 새로 만들 때 같은 순서를 지킬 것.
+  - 시험 `tests/test_cache_gen.py`(20개 — 실제 DB 8개는 `TEST_DATABASE_URL`일 때: 쓰는 경로마다 그 번호만, 손 SQL·TRUNCATE, 동시 migrate,
+    옛 판 교체, 커밋 전 옛 번호·옛 기록(연결 둘), 되돌리기 순서, 되돌린 다음 요청 반영). 로컬 DB 시험은 scratchpad의 휴대용 PostgreSQL 17.7
+    (EDB 압축본, 12-08 사용자 허락 — 운영 DB·비밀값과 연결 안 함).
+
 ## 출처(크레딧·약관, 2026-12-03 원문 확인)
 
 - https://platform.claude.com/docs/en/about-claude/api-credits-for-subscribers

@@ -165,6 +165,9 @@ Engine**이다.
   **2단계 API 판정자(2026-12-05, docs/14 13절)**: 미분류 문장을 Claude API 모델 둘(`api-opus-5-5-high`·`api-sonnet-5-5-high` — 이름 불변)이
   따로 판정해 R-③ 두 판정자 규칙으로 기록 — `tools/api_judge.py`, 워크플로 `api-judge.yml`(수집 작업이 끝나면 바로, 1회 공고 20건·$2 고정 상한, 변수 `CCJ_API_JUDGE_ENABLED`로 켜고 끔).
   대상은 접수 중·예정 공고, 두 답이 모두 성공할 때만 기록. 판정 완료 뒤 다시 분석해 새로 생긴 미분류 문장(판정 기록 없음)은 그 문장만 보충 판정(빈틈 4, `clause_resolution.unjudged`). 키는 `CCJ_ANTHROPIC_API_KEY`(절대 `ANTHROPIC_API_KEY` 아님).
+  **안전 스위치 변경 번호(2026-12-08)**: 되돌리기·사업 멈춤·예비 판정 멈춤은 API 다음 요청부터 — 대상 표 5개의 트리거가 `cache_gen` 번호를
+  올리고 API는 번호가 같을 때만 기억을 쓴다(번호를 못 읽으면 보수적으로, 표가 없으면 예전 시간 기준). 트리거 정의를 바꾸면 `store.GEN_TRIGGER` 판을 올릴 것,
+  되돌리기는 코드 먼저 → 트리거 → 함수 → 표(docs/14 '안전 스위치 변경 번호'). 점검 `GET /health/gens`(화면은 부르지 않음).
   정의·산정형 새 조건('…도 세대구성원에 포함' 등)은 아직 못 잡음((a) 실제 새 공고에서 비용 측정 중 — 결과 화면 '확인하지 않은 것'에 산정 특례 표시).
   ③-1 등급·사용자 단위 확정 `src/grading.py`: 계층 등급(자동 확정/일부 확인), 결론이 갈리는 사용자만 보류('원문 확인 N건' + 쪽·조건),
   계층 구성 빈칸이 보류면 없는 계층을 '해당 없음'으로 단정하지 않음(`grading.offered`). 초안에 조항 장부 연결(`Draft.unclassified`),
@@ -234,7 +237,7 @@ Engine**이다.
   도우미 `src/cities.py`(resolve — 모호하면 None·보류), 프로필 `residence_city`(흥신소 추가 질문에서만 — 양식 `ask_only`·`options_by`).
   **regions.json은 '전남광주통합특별시' 하나**(2026-07-01 출범) — 예전 이름은 `aliases`로 저장값·수집 지역 칸을 읽을 때만 바꾼다(`profile_io.upgrade_common`),
   공고문 요건의 맨 이름 '광주광역시'는 풀지 않는다. **regions.json·cities.json은 분석 판(analysis.CODE)** — 고치면 재분석. `tests/test_city_residence.py`.
-- pytest: 총 **2054개 전부 통과**(24개는 환경에 따라 건너뜀)(캐시가 있으면 약 2분, 처음엔 PDF 추출로 +2분). 화면 점검: `python tools/ui_smoke.py`(4~6분, 18단계).
+- pytest: 총 **2066개 전부 통과**(32개는 환경에 따라 건너뜀 — 실제 DB 시험은 `TEST_DATABASE_URL`이 있을 때)(캐시가 있으면 약 2분, 처음엔 PDF 추출로 +2분). 화면 점검: `python tools/ui_smoke.py`(4~6분, 18단계).
   **생성 스크립트(tools/gen_*.py)를 고친 뒤에는 반드시 다시 돌려 `git status rules/`가 의도한 변경만 보이는지 확인할 것.**
 - **다음 과제**: 사용자가 넣을 실제 새 공고로 B1 등록·B2 두 번째 시험(**등록 전 먼저** `--draft --save-draft` → 등록 →
   `draft_compare.py`) → C1 초안 판정 공개 여부 결정. (선택) 2단계 T2.2 독립 검증 대조 도구.

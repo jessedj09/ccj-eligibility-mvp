@@ -30,7 +30,8 @@ import os
 import sys
 import threading
 import time
-from collections import OrderedDict
+from collections import Counter, OrderedDict, deque
+from contextvars import ContextVar
 from functools import lru_cache
 from datetime import date, datetime
 from pathlib import Path
@@ -51,7 +52,7 @@ from notices_data import ALL_NOTICES  # noqa: E402
 from profile_io import ProfileFormatError, household_from_dict, master_from_dict  # noqa: E402
 from rule_engine import evaluate, validate_profile  # noqa: E402
 from schedule import CLOSED, KST, OPEN, UPCOMING, load_schedules, now_kst, statuses  # noqa: E402
-from store import UNKNOWN_DEMOTED, get_store  # noqa: E402
+from store import GENS_MISSING, UNKNOWN_DEMOTED, UNKNOWN_STOPPED, get_store  # noqa: E402
 import whatif  # noqa: E402
 
 app = FastAPI(title="공공임대 자격 판정 API", version="1",
@@ -59,6 +60,60 @@ app = FastAPI(title="공공임대 자격 판정 API", version="1",
 app.add_middleware(CORSMiddleware, allow_origins=[o.strip() for o in os.environ.get(
     "CCJ_CORS_ORIGINS", "http://localhost:3000").split(",") if o.strip()], allow_methods=["GET", "POST", "PUT", "DELETE"],
     allow_headers=["*"])
+
+# 안전 스위치 변경 번호(12-08 사용자 결정, docs/14 '변경 번호') — "위험을 줄이는 운영자 조치(되돌리기·사업 멈춤·예비 판정 멈춤)는 다음
+# 요청부터 반영하고, 확인하지 못하면 보수적으로 판정한다." 요청마다 cache_gen 번호를 한 번(필요한 요청만) 읽고, 기억(해소 기록·판정 완료 표·
+# 멈춘 사업·예비 멈춤 틀)은 번호가 같을 때만 쓴다. 번호를 먼저 읽고 기록을 읽으므로 옛 기록이 새 번호로 기억되지 않는다.
+SAFETY_TTL = 600             # 안전망 — 번호와 상관없이 10분 지나면 다시 읽기(트리거가 빠진 경로 대비)
+_req_gens: ContextVar[Optional[Dict[str, Any]]] = ContextVar("ccj_req_gens", default=None)
+_gen_ms: "deque[float]" = deque(maxlen=500)   # 번호 질의 시간(ms) — /health/gens에 p50·p95
+_rereads: Counter = Counter()                 # 기억을 버리고 다시 읽은 횟수(표별) — 판정자 실행 중 다시 읽기 측정
+
+
+class _GenScope:
+    """요청마다 번호 기억 자리 하나(ASGI) — 같은 요청 안의 공고·카드는 같은 번호를 쓴다(질의 1번)."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+        token = _req_gens.set({})
+        try:
+            await self.app(scope, receive, send)
+        finally:
+            _req_gens.reset(token)
+
+
+app.add_middleware(_GenScope)
+
+
+def _gens(s):
+    """→ {표: 번호} | GENS_MISSING(번호 표 없음 — 시간 기준으로) | None(읽기 실패 — 보수적으로). 요청 안에서는 한 번만 읽는다."""
+    memo = _req_gens.get()
+    if memo is not None and memo.get("store") is s:
+        return memo["gens"]
+    t0 = time.perf_counter()
+    got = s.cache_gens()
+    if got is not GENS_MISSING:
+        _gen_ms.append((time.perf_counter() - t0) * 1000)
+    if got is None:
+        _rereads["gens_failed"] += 1
+    if memo is not None:
+        memo.update(store=s, gens=got)
+    return got
+
+
+def _token(gens, *names):
+    """기억 열쇠 — 번호가 있으면 그 표들의 번호(없는 행은 0), 번호 표가 없으면 None(시간 기준)."""
+    return tuple(gens.get(n, 0) for n in names) if isinstance(gens, dict) else None
+
+
+def _fresh(at, tok, cur, now, ttl_missing):
+    """기억을 써도 되나 — 열쇠가 같고, 번호가 있으면 안전망(SAFETY_TTL) 안, 없으면 예전 시간 제한 안."""
+    return at is not None and tok == cur and now - at < (SAFETY_TTL if cur is not None else ttl_missing)
+
 
 from api.accounts_api import router as accounts_router  # noqa: E402 — 회원가입·로그인·내 조건(2026-11-03)
 app.include_router(accounts_router)
@@ -123,6 +178,25 @@ def _explanation_json(exp) -> Dict[str, Any]:
 @app.get("/health")
 def health():
     return {"status": "ok", "notices": len(ALL_NOTICES)}
+
+
+def _pct(xs, q):
+    xs = sorted(xs)
+    return round(xs[min(len(xs) - 1, int(q * len(xs)))], 1) if xs else None
+
+
+@app.get("/health/gens")
+def health_gens():
+    """변경 번호 확인(운영 세션 점검용 — 화면은 부르지 않는다: /health는 서버 깨우기라 DB를 건드리지 않게 둠). 표별 번호·바뀐 시각,
+    이 질의 시간, 이 프로세스의 번호 질의 시간 p50·p95, 기억을 버리고 다시 읽은 횟수."""
+    s = get_store()
+    t0 = time.perf_counter()
+    got = s.cache_gens(detail=True)
+    ms = round((time.perf_counter() - t0) * 1000, 1)
+    state = "failed" if got is None else "missing" if got is GENS_MISSING else "ok"
+    recent = list(_gen_ms)
+    return {"state": state, "gens": got if state == "ok" else None, "ms": ms,
+            "query_ms": {"n": len(recent), "p50": _pct(recent, 0.5), "p95": _pct(recent, 0.95)}, "rereads": dict(_rereads)}
 
 
 @app.get("/notices")
@@ -210,30 +284,39 @@ ROUNDS_TTL = 60              # 공용 표를 다시 읽는 간격(초)
 ROUNDS_RETRY = 10            # 읽기 실패 뒤 다시 시도까지(초) — 그동안 직전 표를 쓴다
 ROUNDS_WARN = 20_000         # 표가 이보다 크면 '필요한 공고만 읽기'(sha 목록으로 좁혀 읽기) 전환 검토
 _rounds_lock = threading.Lock()
-_rounds: Dict[str, Any] = {"store": None, "at": None, "ttl": ROUNDS_TTL, "data": None, "gen": 0}
+_rounds: Dict[str, Any] = {"store": None, "at": None, "ttl": ROUNDS_TTL, "data": None, "gen": 0, "tok": None}
+_ASK = object()
 
 
-def _shared_rounds(s):
-    """공용 판정 완료 표 → (표, 판 번호). 저장소가 바뀌면(시험 등) 다시 읽고 판 번호를 올린다. 읽기 실패(None)면 직전 표를 지키고
-    ROUNDS_RETRY 뒤 다시 시도 — 직전 표가 없으면 빈 표(DB 없을 때처럼 판정 기록 없이). 잠금 안에서 읽어 옛 표가 새 표를 덮지 않는다."""
+def _shared_rounds(s, gens=_ASK):
+    """공용 판정 완료 표 → (표, 판 번호). 변경 번호가 있으면 judge_rounds 번호가 같고 안전망 안일 때만 기억을 쓰고, 읽기 실패면 (None, 판)
+    — 기억하지 않음(부르는 쪽은 해소 기록 없이 = 보류 쪽). 번호 표가 없으면(GENS_MISSING) 예전 방식: ROUNDS_TTL마다 읽고, 실패면 직전 표를
+    지키며 ROUNDS_RETRY 뒤 다시 시도(직전 표가 없으면 빈 표). 저장소가 바뀌면(시험 등) 다시 읽고 판 번호를 올린다. 잠금 안에서 읽어 옛 표가
+    새 표를 덮지 않는다."""
+    if gens is _ASK:
+        gens = _gens(s)
+    cur = _token(gens, "judge_rounds")
     with _rounds_lock:
         c, now = _rounds, time.monotonic()
         same = c["store"] is s
-        if same and c["at"] is not None and now - c["at"] < c["ttl"]:
+        if same and c["at"] is not None and c["tok"] == cur and now - c["at"] < (SAFETY_TTL if cur is not None else c["ttl"]):
             return c["data"], c["gen"]
+        _rereads["judge_rounds"] += 1
         got = s.judge_rounds_or_none()
         if got is None:
+            if cur is not None:
+                return None, c["gen"]                 # 번호 방식 — 실패한 읽기는 기억하지 않는다(다음 요청이 다시 읽음)
             if not same or c["data"] is None:
                 c["gen"] += 1
                 c["data"] = {}
-            c.update(store=s, at=now, ttl=ROUNDS_RETRY)
+            c.update(store=s, at=now, ttl=ROUNDS_RETRY, tok=cur)
             return c["data"], c["gen"]
         if not same or got != c["data"]:
             c["gen"] += 1                             # 표가 바뀜 — 모든 공고의 해소 기록 묶음을 다음 요청에 다시 읽는다
         size = sum(len(v) for v in got.values())
         if size > ROUNDS_WARN:
             logging.getLogger("ccj.api").warning("판정 완료 표 %d행 — 공고별로 좁혀 읽기 전환 검토(ROUNDS_WARN)", size)
-        c.update(store=s, at=now, ttl=ROUNDS_TTL, data=got)
+        c.update(store=s, at=now, ttl=ROUNDS_TTL, data=got, tok=cur)
         return got, c["gen"]
 
 
@@ -244,11 +327,21 @@ def _with_resolutions(d, sha: str):
     if not getattr(d, "unclassified", None) and not CR.FULL_SCAN:
         return d
     s = get_store()
-    rounds, gen = _shared_rounds(s)
+    gens = _gens(s)
+    if gens is None:
+        return d                                       # 번호를 못 읽음(DB 장애) — 해소 기록 없이(보류 쪽)
+    rounds, gen = _shared_rounds(s, gens)
+    if rounds is None:
+        return d
+    cur = _token(gens, "clause_resolutions")
     key, now = (sha, d.template or ""), time.monotonic()
-    hit = _resolutions.get(key)
-    if hit is None or now - hit[0] > RESOLUTION_TTL or hit[2] != gen:
-        hit = (now, s.resolutions_for(sha, d.template or ""), gen)
+    hit = _resolutions.get(key)              # (읽은 시각, 기록, 표 판 번호, 번호 열쇠)
+    if hit is None or hit[2] != gen or not _fresh(hit[0], hit[3], cur, now, RESOLUTION_TTL):
+        _rereads["clause_resolutions"] += 1
+        rows = s.resolutions_for_or_none(sha, d.template or "")
+        if rows is None:
+            return d                                   # 읽기 실패 — 기억하지 않고 해소 기록 없이
+        hit = (now, rows, gen, cur)
         _resolutions[key] = hit
     return CR.apply(d, sha, hit[1], done=frozenset(rounds.get(sha) or ()), rounds=rounds)
 
@@ -295,10 +388,35 @@ def _paused(d, store) -> Optional[str]:
     멈춘 사업 목록을 읽지 못하면(DB 장애) 모든 사업을 멈춘 것으로 본다(피드백 A4) — 등록 공고 판정은 계속된다."""
     if d is None or not d.template:
         return None
-    demoted = store.demoted_programs()
+    demoted = _demoted_programs(store)
     if demoted is UNKNOWN_DEMOTED:
         return STORE_DOWN
     return PAUSED.format(d.program) if d.template in demoted else None
+
+
+_demoted_lock = threading.Lock()
+_demoted_cache: Dict[str, Any] = {"store": None, "at": None, "tok": None, "data": None}
+
+
+def _demoted_programs(store) -> frozenset:
+    """멈춘 사업 목록 — program_health 번호가 같으면 기억(카드마다 하던 질의를 요청당 0~1번으로). 번호를 못 읽으면 UNKNOWN_DEMOTED
+    (모든 사업 멈춤 = STORE_DOWN), 번호 표가 없으면 예전처럼 매번 읽는다. 읽기 실패(UNKNOWN_DEMOTED)는 기억하지 않는다."""
+    gens = _gens(store)
+    if gens is None:
+        return UNKNOWN_DEMOTED
+    cur = _token(gens, "program_health")
+    if cur is None:
+        return store.demoted_programs()
+    with _demoted_lock:
+        c = _demoted_cache
+        if c["store"] is store and _fresh(c["at"], c["tok"], cur, time.monotonic(), 0):
+            return c["data"]
+    _rereads["program_health"] += 1
+    got = store.demoted_programs()
+    if got is not UNKNOWN_DEMOTED:
+        with _demoted_lock:
+            _demoted_cache.update(store=store, at=time.monotonic(), tok=cur, data=got)
+    return got
 
 
 PAUSED = "이 사업({})은 정확도 점검 중이라 자동 판정을 잠시 멈췄습니다. 점검이 끝나면 다시 판정합니다."
@@ -546,7 +664,7 @@ def evaluate_one(req: EvaluateRequest):
 
 def _demoted() -> frozenset:
     """멈춘 사업 목록 — 읽지 못하면(DB 장애) 빈 목록으로 표시만 한다(판정 멈춤은 _paused가 따로 막는다)."""
-    d = get_store().demoted_programs()
+    d = _demoted_programs(get_store())
     return frozenset() if d is UNKNOWN_DEMOTED else d
 
 
@@ -656,7 +774,7 @@ class AnalysisRequest(BaseModel):
 
 
 LIVE_TTL = 300                                # 수집 공고는 3시간마다 바뀌므로 프로세스 안에서 5분 둔다
-_live = {"t": 0.0, "rows": [], "analyzed": [], "ok": False, "stopped": frozenset(), "peers": []}
+_live = {"t": 0.0, "rows": [], "analyzed": [], "ok": False, "peers": []}
 _live_lock = threading.Lock()
 _requested: Dict[str, float] = {}             # 분석 요청 반복 막기(접속자 해시·공고 → 시각, 메모리에만)
 
@@ -682,14 +800,38 @@ def _live_rows():
     import analysis
     # 지금 판의 분석만(_draft_for와 같은 기준) — 직전 판 분석으로 잇기가 켜져 있으면 판과 상관없이 분석된 공고(_stale_analysis가 고른다)
     analyzed = store.analyzed_notices(version=None if analysis.STALE_OK else analysis.analysis_version()) if ok else []
-    stopped = store.preview_stopped() if ok else frozenset()      # 예비 판정 감시가 '어려움'을 멈춘 판정 틀
     import live_notices as LN
     # 업로드 분석을 '같은 날 같은 사업 공고가 하나뿐'으로 잇는 규칙(find.match_analyzed 3)의 비교 대상 — 마감된 공고까지 센다
     # (접수 중만 세면 같은 날 다른 공고가 마감된 뒤 '하나뿐'이 거짓으로 참이 된다, 2026-11-30)
     peers = LN.merge_duplicates(store.live_notices(open_only=False, limit=5000)) if analyzed else []
     with _live_lock:
-        _live.update(t=now, rows=rows, analyzed=analyzed, ok=ok and bool(rows), stopped=stopped, peers=peers)
+        _live.update(t=now, rows=rows, analyzed=analyzed, ok=ok and bool(rows), peers=peers)
         return rows, analyzed, _live["ok"]
+
+
+_stopped_lock = threading.Lock()
+_stopped_cache: Dict[str, Any] = {"store": None, "at": None, "tok": None, "data": None}
+
+
+def _stopped(store) -> frozenset:
+    """예비 판정 감시가 '어려움'을 멈춘 판정 틀 — preview_checks·preview_resumed 번호가 같으면 기억(수집 목록 5분 기억과 분리 — 멈춤이
+    다음 요청부터). 번호나 목록을 못 읽으면 모든 틀을 멈춘 것으로(UNKNOWN_STOPPED — 예전엔 빈 목록을 5분 기억 = 위험 쪽), 기억하지 않는다.
+    번호 표가 없으면 예전 간격(LIVE_TTL)으로 기억한다."""
+    gens = _gens(store)
+    if gens is None:
+        return UNKNOWN_STOPPED
+    cur = _token(gens, "preview_checks", "preview_resumed")
+    with _stopped_lock:
+        c = _stopped_cache
+        if c["store"] is store and _fresh(c["at"], c["tok"], cur, time.monotonic(), LIVE_TTL):
+            return c["data"]
+    _rereads["preview"] += 1
+    got = store.preview_stopped_or_none()
+    if got is None:
+        return UNKNOWN_STOPPED
+    with _stopped_lock:
+        _stopped_cache.update(store=store, at=time.monotonic(), tok=cur, data=got)
+    return got
 
 
 @app.get("/find/form")
@@ -717,7 +859,7 @@ def find_open_notices(req: FindRequest):
         return None if d is None or _paused(d, store) else d
     try:
         return find.find_open(master, rows, _at(req.at), from_upload, req.regions,
-                              req.kind if req.kind in (find.RENT, find.SALE) else None, ok, _live["stopped"])
+                              req.kind if req.kind in (find.RENT, find.SALE) else None, ok, _stopped(store) if ok else frozenset())
     except (TypeError, ValueError) as e:
         raise HTTPException(422, f"프로필 값 오류: {e}")
 
