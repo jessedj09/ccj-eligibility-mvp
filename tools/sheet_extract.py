@@ -1094,12 +1094,20 @@ def _sh_permanent_rental(pages):
 # ------------------------------------------------------------------ LH 고령자복지주택(G5)
 # N55 p.5 "입주자모집공고일(2026.08.20.)현재만65세이상(1961.08.20.이전출생자)으로서무주택세대구성원요건을만족하고",
 # N61·N62 p.4 "…현재만65세이상으로서무주택세대구성원요건을만족하고"(출생일 없음)
-ELD_ELIGIBILITY = r"현재만65세이상(?:\(\d{4}\.\d{2}\.\d{2}\.이전출생자?\))?으로서무주택세대구성원요건을만족하고"
+# 출생일은 "(1961.11.27.이전출생자)" 또는 "(1961년11월27일(포함)이전출생자)"(영월주천, 2026-12-08 운영 DB 원문) — 뜻이 같은 표기
+ELD_ELIGIBILITY = (r"현재만65세이상(?:\((?:\d{4}\.\d{2}\.\d{2}\.|\d{4}년\d{1,2}월\d{1,2}일(?:\(포함\))?)이전출생자?\))?"
+                   r"으로서무주택세대구성원요건을만족하고")
 # 2순위: N55 "…으로서월평균소득70%(1인90%,2인80%)이하인사람", N61·N62 "…으로서소득70%(1인90%,2인80%)이하인자"
 ELD_MERIT = r"(?:월평균)?소득70%\(1인90%,2인80%\)이하인자?"
 ELD_GENERAL = r"50%\(1인70%,2인60%\)이하인자"
 # 판정 틀은 영구임대형 리터럴(총자산 24,500만·자동차 4,542만) — 제목·첫 쪽에 '고령자복지주택(영구임대)'가 있을 때만
 ELD_KIND = r"고령자복지주택\(영구임대\)"
+# 줄임 표기 '고령자복지주택(영구)'(남해창선 제목, 2026-12-08 운영 DB 원문)는 자산·자동차 한도가 영구임대형 금액과 같을 때만 받는다 —
+# 국민임대형 등을 영구임대형 판정 틀로 잘못 판정하지 않게
+ELD_KIND_SHORT = r"고령자복지주택\(영구\)"
+# 자산·자동차 한도: 등록 공고 표기 그대로 또는 금액을 괄호에 넣은 표기("가액합산기준(24,500)만원이하" — 남해창선·영월주천) — 원문 표기를 인용한다
+ELD_LIMITS = (("asset_quote", ("가액합산기준24,500만원이하", "가액합산기준(24,500)만원이하"), "총자산 한도 2억4,500만원"),
+              ("car_quote", ("개별자동차가액4,542만원이하", "개별자동차가액(4,542)만원이하"), "자동차 한도 4,542만원"))
 
 
 # SH 다자녀 매입임대(2026.5.29. p.6·p.9): 공통 자격 문장, 3순위 소득·자산 금액은 이 공고의 리터럴일 때만 채운다(다른 해 금액이면 보류)
@@ -1136,20 +1144,30 @@ def _sh_multichild(pages):
 
 
 def _elderly_welfare(pages):
+    f = {}
+    for key, lits, how in ELD_LIMITS:
+        found = next(((page, lit) for lit in lits for page in [on_page(pages, lit)] if page), None)
+        f[key] = Field(FILLED, found[1], found[0], found[1], how) if found else \
+            Field(HELD, lits[0], how=f"{how} 문구가 없음(다른 기준일 수 있음)")
     hit = find_text(pages[:3], ELD_KIND)
-    f = {"kind": Field(FILLED, "영구임대", hit[0], hit[1], "제목·첫 쪽의 '고령자복지주택(영구임대)'") if hit else
-         Field(HELD, None, how="영구임대형 고령자복지주택인지 확인하지 못함(국민임대형 등은 판정 틀이 다름)")}
+    short = None if hit else find_text(pages[:3], ELD_KIND_SHORT)
+    permanent_limits = all(f[k].status == FILLED for k, _, _ in ELD_LIMITS)
+    if hit:
+        f["kind"] = Field(FILLED, "영구임대", hit[0], hit[1], "제목·첫 쪽의 '고령자복지주택(영구임대)'")
+    elif short and permanent_limits:
+        f["kind"] = Field(FILLED, "영구임대", short[0], short[1],
+                          "제목·첫 쪽의 '고령자복지주택(영구)' + 자산·자동차 한도가 영구임대형 금액")
+    else:
+        f["kind"] = Field(HELD, None, short[0] if short else None, short[1] if short else None,
+                          "'고령자복지주택(영구)' 표기지만 자산·자동차 한도가 영구임대형 금액과 같은지 확인하지 못함" if short else
+                          "영구임대형 고령자복지주택인지 확인하지 못함(국민임대형 등은 판정 틀이 다름)")
     for key, rx, how, fallback in (
             ("eligibility_quote", ELD_ELIGIBILITY, "공통 신청자격 문장(65세 이상·무주택세대구성원)", "무주택세대구성원"),
             ("merit_quote", ELD_MERIT, "2순위(국가유공자 등) 소득 70% 문구", "월평균소득"),
             ("general_quote", ELD_GENERAL, "3순위(일반) 소득 50% 문구", "월평균소득")):
         hit = find_text(pages, rx)
         f[key] = Field(FILLED, hit[1], hit[0], hit[1], how) if hit else Field(HELD, fallback, how=f"{how}을 찾지 못함")
-    for key, lit, how in (("asset_quote", "가액합산기준24,500만원이하", "총자산 한도 2억4,500만원"),
-                          ("car_quote", "개별자동차가액4,542만원이하", "자동차 한도 4,542만원")):
-        page = on_page(pages, lit)
-        f[key] = Field(FILLED, lit, page, lit, how) if page else Field(HELD, lit, how=f"{how} 문구가 없음(다른 기준일 수 있음)")
-    return f
+    return {k: f[k] for k in ("kind", "eligibility_quote", "merit_quote", "general_quote", "asset_quote", "car_quote")}
 
 
 # ------------------------------------------------------------------ LH 나눔형 공공분양(G6)
