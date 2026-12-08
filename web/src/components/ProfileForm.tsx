@@ -2,6 +2,7 @@
 // 판정 API /form이 준 양식대로 입력란을 그린다 — 어떤 항목을 언제 묻는지는 서버(src/form_spec.py)가 정한다.
 import { useMemo } from "react";
 import type { Field, Form } from "@/lib/api";
+import DateText from "@/components/DateText";
 
 export type Values = Record<string, unknown>;
 type AgeValue = { mode: "birth" | "age"; birth: string; age: string };
@@ -166,6 +167,12 @@ export function valuesFrom(form: Form, profile: Record<string, unknown>): Values
   return v;
 }
 
+// 오늘(이 기기의 날짜) YYYY-MM-DD — 생년월일 상한
+const today = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+};
+
 const input =
   "w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-base sm:text-sm focus:border-blue-600 focus:outline-none focus:ring-1 focus:ring-blue-600";
 
@@ -192,8 +199,8 @@ function FieldControl({ f, form, value, values, set }: {
             ))}
           </div>
           {a.mode === "birth" ? (
-            <input id={id} type="date" className={input} value={a.birth} max={new Date().toISOString().slice(0, 10)}
-              onChange={(e) => set({ ...a, birth: e.target.value })} aria-label="생년월일" />
+            <DateText id={id} className={input} value={a.birth} max={today()} maxMsg="오늘보다 늦은 생년월일은 넣을 수 없습니다."
+              onChange={(v) => set({ ...a, birth: v })} label="생년월일" birthday />
           ) : (
             <input id={id} type="number" min={0} max={120} className={input} value={a.age} placeholder="공고일 기준 만 나이"
               onChange={(e) => set({ ...a, age: e.target.value })} aria-label="만 나이" />
@@ -275,7 +282,10 @@ function FieldControl({ f, form, value, values, set }: {
       );
     }
     case "date":
-      return <input id={id} type="date" className={input} value={String(value)} onChange={(e) => set(e.target.value)} />;
+      return (
+        <DateText id={id} className={input} value={String(value)} onChange={set} label={f.label}
+          birthday={f.name === "master.birth_date"} {...(f.name.endsWith("birth_date") ? { max: today(), maxMsg: "오늘보다 늦은 생년월일은 넣을 수 없습니다." } : {})} />
+      );
     case "children": {
       const c = value as ChildrenValue;
       const max = f.max ?? 8;
@@ -294,11 +304,11 @@ function FieldControl({ f, form, value, values, set }: {
           {c.has && (
             <div className="space-y-2">
               {c.dates.map((d, i) => (
-                <div key={i} className="flex items-center gap-2">
-                  <span className="w-16 text-sm text-slate-600">자녀 {i + 1}</span>
-                  <input type="date" className={input} value={d} max={latest} aria-label={`자녀 ${i + 1} 생년월일`}
-                    onChange={(e) => set({ ...c, dates: c.dates.map((x, j) => (j === i ? e.target.value : x)) })} />
-                  <button type="button" className="text-sm text-slate-500 hover:text-red-600"
+                <div key={i} className="flex items-start gap-2">
+                  <span className="w-16 pt-2 text-sm text-slate-600">자녀 {i + 1}</span>
+                  <DateText className={input} value={d} max={latest} maxMsg="출산예정일은 앞으로 10개월 안의 날짜로 넣어 주세요."
+                    label={`자녀 ${i + 1} 생년월일`} onChange={(v) => set({ ...c, dates: c.dates.map((x, j) => (j === i ? v : x)) })} />
+                  <button type="button" className="pt-2 text-sm text-slate-500 hover:text-red-600"
                     onClick={() => set({ has: c.dates.length > 1, dates: c.dates.filter((_, j) => j !== i) })}>
                     삭제
                   </button>

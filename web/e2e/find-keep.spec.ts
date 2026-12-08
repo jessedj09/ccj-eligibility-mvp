@@ -22,7 +22,7 @@ async function fillAndFind(page: Page) {
 }
 
 async function expectRestored(page: Page, request: import("@playwright/test").APIRequestContext) {
-  await expect(field(page, "master.birth_date").locator("input")).toHaveValue("1998-03-01");
+  await expect(field(page, "master.birth_date").locator("input")).toHaveValue("19980301");
   await expect(field(page, "master.income_household").locator("input")).toHaveValue("3,000,000");
   await expect(field(page, "residence_area").locator("select")).toHaveValue("서울특별시");
   await expect(page.getByRole("radio", { name: "임대", exact: true })).toBeChecked();
@@ -65,7 +65,7 @@ test("찾기 전에 다녀오면 입력만 남고(목록은 찾지 않음), 새 
   await field(page, "master.birth_date").locator("input").fill("1990-07-07");
   await page.getByRole("navigation", { name: "대표 메뉴" }).getByRole("link", { name: /재판소/ }).click();
   await page.getByRole("navigation", { name: "대표 메뉴" }).getByRole("link", { name: /청약 흥신소/ }).click();
-  await expect(field(page, "master.birth_date").locator("input")).toHaveValue("1990-07-07");
+  await expect(field(page, "master.birth_date").locator("input")).toHaveValue("19900707");
   await expect(page.getByTestId("find-list")).toHaveCount(0);
 
   const other = await context.newPage();                                           // 새 탭 = 새 sessionStorage
@@ -91,7 +91,7 @@ test("보관값의 옛 지역 이름(광주광역시)은 되살릴 때 새 이�
     kind: "둘 다", area: "all", ran: false, at: null,
   })));
   await page.goto("/find");
-  await expect(field(page, "master.birth_date").locator("input")).toHaveValue("1985-02-02");
+  await expect(field(page, "master.birth_date").locator("input")).toHaveValue("19850202");
   await expect(field(page, "residence_area").locator("select")).toHaveValue(NEW);
 });
 

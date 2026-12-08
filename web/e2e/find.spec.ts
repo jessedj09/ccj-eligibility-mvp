@@ -64,8 +64,8 @@ test("내 조건 파일로 저장한 것을 불러오면 입력란이 그대로 
     name: "내조건.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(profile)),
   });
   await expect(page.getByTestId("profile-loaded")).toBeVisible();
-  await expect(field(page, "master.birth_date").locator("input")).toHaveValue("1996-01-01");
-  await expect(field(page, "marriage_date").locator("input")).toHaveValue("2024-03-02");
+  await expect(field(page, "master.birth_date").locator("input")).toHaveValue("19960101");
+  await expect(field(page, "marriage_date").locator("input")).toHaveValue("20240302");
   await expect(field(page, "master.income_household").locator("input")).toHaveValue("4,000,000");
   await expect(field(page, "residence_area").locator("select")).toHaveValue("서울특별시");
   expect(await saved(page)).toEqual(profile);
