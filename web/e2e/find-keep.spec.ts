@@ -94,3 +94,15 @@ test("보관값의 옛 지역 이름(광주광역시)은 되살릴 때 새 이�
   await expect(field(page, "master.birth_date").locator("input")).toHaveValue("1985-02-02");
   await expect(field(page, "residence_area").locator("select")).toHaveValue(NEW);
 });
+
+test("이 탭에 흥신소 조회가 없으면(새 탭으로 연 재판소·받은 주소) '결과로 돌아가기' 링크를 보이지 않는다 — 빈 화면으로 보내지 않게", async ({ page, context }) => {
+  await fillAndFind(page);
+  const href = await page.locator('[data-testid="find-card"][data-basis="preview"]').first().getByTestId("card-upload").getAttribute("href");
+  const other = await context.newPage();                                           // Ctrl+클릭·길게 눌러 새 탭·받은 주소와 같다(새 sessionStorage)
+  await other.goto(href!);
+  await expect(other.getByTestId("from-notice")).toBeVisible();                    // 안내 상자는 그대로
+  await expect(other.getByTestId("back-to-find")).toHaveCount(0);
+  await other.close();
+  await page.goto(href!);                                                          // 찾았던 탭이면 링크가 있다
+  await expect(page.getByTestId("back-to-find")).toBeVisible();
+});

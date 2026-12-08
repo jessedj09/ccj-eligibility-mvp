@@ -9,6 +9,7 @@ import {
   ApiError, evaluate, getForm, listNotices, upload,
   type Form, type NoticeSummary, type Result, type Target, type UnsupportedLayer, type UploadResult,
 } from "@/lib/api";
+import { loadKept } from "@/lib/findKeep";
 import { reveal, revealOnNarrow } from "@/lib/reveal";
 
 type Picked = { target: Target; title: string; layers: string[]; unsupported: UnsupportedLayer[] };
@@ -104,7 +105,11 @@ export default function Home() {
   const errorRef = useRef<HTMLParagraphElement>(null);
 
   const [fromNotice, setFromNotice] = useState("");     // 흥신소 예비 판정 카드에서 '공고문 올리면 바로 확정'으로 왔을 때
-  useEffect(() => setFromNotice(new URLSearchParams(window.location.search).get("from") ?? ""), []);
+  const [canBack, setCanBack] = useState(false);       // 이 탭에 흥신소 조회가 남아 있을 때만 '결과로 돌아가기' — 새 탭·받은 주소면 돌아갈 결과가 없다
+  useEffect(() => {
+    setFromNotice(new URLSearchParams(window.location.search).get("from") ?? "");
+    setCanBack(loadKept()?.ran === true);
+  }, []);
   useEffect(() => revealOnNarrow(formRef.current), [form]);
   useEffect(() => reveal(resultRef.current), [result]);
   useEffect(() => reveal(errorRef.current), [error]);
@@ -233,8 +238,8 @@ export default function Home() {
     {fromNotice && (
       <p className="rounded-md border border-blue-200 bg-blue-50 p-3 text-sm text-blue-900" data-testid="from-notice">
         &lsquo;{fromNotice}&rsquo; 공고문 PDF를 공식 공고 페이지에서 내려받아 올리면 바로 확정 판정합니다. 한 번 올라온 공고는 분석이 저장돼
-        청약 흥신소 목록에서도 모두 &lsquo;이 공고문 기준&rsquo;으로 바뀝니다.{" "}
-        <Link href="/find" className="font-medium underline hover:text-blue-700" data-testid="back-to-find">← 청약 흥신소 결과로 돌아가기</Link>
+        청약 흥신소 목록에서도 모두 &lsquo;이 공고문 기준&rsquo;으로 바뀝니다.
+        {canBack && <>{" "}<Link href="/find" className="font-medium underline hover:text-blue-700" data-testid="back-to-find">← 청약 흥신소 결과로 돌아가기</Link></>}
       </p>
     )}
     <div className="grid grid-cols-1 gap-6 lg:grid-cols-[22rem_1fr] lg:gap-8">
