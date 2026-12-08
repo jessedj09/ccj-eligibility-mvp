@@ -25,3 +25,6 @@ services:
         sync: false
       - key: CCJ_MAIL_FROM        # 보내는 주소(도메인 인증 뒤, 베타 전)
         sync: false
+      # 서비스 관리(관리자, 2026-12-08) — 관리자 회원 이메일(쉼표로 여럿). 저장소에 두지 않는다. 비우면 관리자 없음 — docs/11 4절
+      - key: CCJ_ADMIN_EMAILS
+        sync: false

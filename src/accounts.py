@@ -61,6 +61,19 @@ def normalize_email(email: str) -> str:
     return e
 
 
+KST = timezone(timedelta(hours=9))
+ADMIN_ENV = "CCJ_ADMIN_EMAILS"   # 서비스 관리(관리자) 이메일 — 쉼표로 여럿. 운영 Render 환경변수(sync:false)에만 둔다(공개 저장소에 쓰지 않음, 2026-12-08)
+
+
+def admin_emails() -> frozenset:
+    """관리자 이메일 목록 — 요청마다 환경변수를 읽는다(바꾸면 재시작 뒤 바로). 비어 있으면 관리자 없음."""
+    return frozenset(e.strip().lower() for e in os.environ.get(ADMIN_ENV, "").split(",") if e.strip())
+
+
+def is_admin_email(email: Optional[str]) -> bool:
+    return bool(email) and email.strip().lower() in admin_emails()
+
+
 def check_password(pw: str) -> None:
     if len(pw or "") < PASSWORD_MIN or not re.search(r"[A-Za-z]", pw) or not re.search(r"\d", pw):
         raise AccountError(400, f"비밀번호는 {PASSWORD_MIN}자 이상, 영문과 숫자를 함께 써 주세요.")
@@ -164,6 +177,13 @@ class MemoryRepo:
 
     def inactive_users(self, before):
         return [u["id"] for u in self.users.values() if u["last_login"] < before]
+
+    def members(self):
+        n = {}
+        for p in self.profiles.values():
+            n[p["user_id"]] = n.get(p["user_id"], 0) + 1
+        return [{"email": u["email"], "created_at": u["created_at"], "last_login": u["last_login"], "profiles": n.get(u["id"], 0)}
+                for u in sorted(self.users.values(), key=lambda u: u["created_at"], reverse=True)]
 
     def put_code(self, email, purpose, row):
         self.codes[(email, purpose)] = dict(row)
@@ -296,6 +316,12 @@ class PgRepo:
 
     def inactive_users(self, before):
         return [r["id"] for r in self._all("SELECT id::text FROM acct_users WHERE last_login < %s", (before,), ("id",))]
+
+    def members(self):
+        """서비스 관리(관리자) 회원 목록 — 이메일·가입일·마지막 로그인·저장한 조건 수만(비밀번호 해시·동의·조건 내용은 읽지 않는다)."""
+        return self._all("SELECT u.email, u.created_at, u.last_login, count(p.id) FROM acct_users u "
+                         "LEFT JOIN acct_profiles p ON p.user_id = u.id GROUP BY u.id ORDER BY u.created_at DESC",
+                         cols=("email", "created_at", "last_login", "profiles"))
 
     C = ("code_hash", "expires", "attempts", "sent_at", "payload")
 
@@ -462,7 +488,27 @@ class Accounts:
 
     def me(self, uid: str) -> Dict:
         u = self.repo.user_by_id(uid)
-        return {"email": u["email"], "created_at": u["created_at"].isoformat(), "consents": u["consents"]}
+        return {"email": u["email"], "created_at": u["created_at"].isoformat(), "consents": u["consents"],
+                "admin": is_admin_email(u["email"])}
+
+    def is_admin(self, uid: str) -> bool:
+        u = self.repo.user_by_id(uid)
+        return bool(u) and is_admin_email(u["email"])
+
+    def members(self, days: int = 14) -> Dict:
+        """서비스 관리 — 회원 목록(최근 가입 순)과 집계(전체·최근 30일 접속·날짜별 가입 days일). 조건 내용은 열지 않는다."""
+        rows, now = self.repo.members(), self.clock()
+        today = now.astimezone(KST).date()
+        days_list = [today - timedelta(days=i) for i in range(days - 1, -1, -1)]
+        per_day = {d: 0 for d in days_list}
+        for r in rows:
+            d = r["created_at"].astimezone(KST).date()
+            if d in per_day:
+                per_day[d] += 1
+        return {"total": len(rows), "active_30d": sum(1 for r in rows if r["last_login"] >= now - timedelta(days=30)),
+                "signups": [{"day": d.isoformat(), "count": per_day[d]} for d in days_list],
+                "items": [{"email": r["email"], "created_at": r["created_at"].isoformat(), "last_login": r["last_login"].isoformat(),
+                           "profiles": int(r["profiles"])} for r in rows]}
 
     def withdraw(self, uid: str) -> None:
         """탈퇴 — 계정·세션·조건·인증 코드를 즉시 지운다."""

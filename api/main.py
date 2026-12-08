@@ -117,6 +117,8 @@ def _fresh(at, tok, cur, now, ttl_missing):
 
 from api.accounts_api import router as accounts_router  # noqa: E402 — 회원가입·로그인·내 조건(2026-11-03)
 app.include_router(accounts_router)
+from api.admin_api import router as admin_router  # noqa: E402 — 서비스 관리(관리자, 2026-12-08)
+app.include_router(admin_router)
 
 PUBLIC_ENV = "CCJ_AUTO_JUDGE_PUBLIC"
 MAX_UPLOAD = 20 * 1024 * 1024
