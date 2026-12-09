@@ -265,7 +265,7 @@ def _stale_analysis(sha: str):
         return hit[1]
     got = get_store().latest_analysis_any(sha)
     d = None
-    if got is not None and analysis.stale_usable(got[2]):
+    if got is not None and analysis.stale_usable(got[2], (got[0] or {}).get("template")):
         try:
             d = draft.from_snapshot(got[0])
             _used_version[sha] = got[1]

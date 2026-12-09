@@ -71,3 +71,21 @@ def test_registered_capital_notices_still_pass(pdf):
     """등록 든든전세(N16·N17 — 서울지역본부, 수도권 권역)는 그대로 판정한다."""
     import source_verify as sv
     assert X.capital_area_block(DD, sv.extract_pages(pdf)) is None
+
+
+def test_old_deundeun_analysis_is_not_bridged(monkeypatch):
+    """직전 판 잇기(analysis.STALE_OK)가 든든전세 예전 'ok' 분석(수도권 밖 공고를 수도권 틀로 판정한 것)을 다시 쓰지 않는다 —
+    흥신소(analyzed → _draft_for)와 재판소 재업로드(/evaluate) 모두 api._stale_analysis를 지난다(검토 세션 지적, 사용자 결정 12-10)."""
+    from datetime import datetime, timezone
+    import analysis
+    made = datetime(2026, 12, 8, 12, 0, tzinfo=timezone.utc)              # NO_STALE_BEFORE 이후
+    assert analysis.stale_usable(made, "lh.national_rental")
+    assert not analysis.stale_usable(made, DD)
+    import api.main as api
+    seen = []
+    monkeypatch.setattr(analysis, "stale_usable", lambda at, template=None: seen.append(template) or False)
+    monkeypatch.setattr(api, "get_store", lambda: type("S", (), {
+        "latest_analysis_any": lambda self, sha: ({"template": DD}, "v3-old", made)})())
+    api._stale.clear()
+    assert api._stale_analysis("sha-dd") is None and seen == [DD]           # 판정 틀이 함께 넘어간다
+    api._stale.clear()
