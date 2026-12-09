@@ -1,5 +1,5 @@
 "use client";
-// 내 조건 등록하기 — 로그인한 사용자의 조건을 여러 개 저장(별칭·대표·작성 중/완료·완성도). 잡코리아 이력서 등록을 참고했다(2026-11-03).
+// 내 조건 — 로그인한 사용자의 조건을 여러 개 저장(별칭·대표·작성 중/완료·완성도). 잡코리아 이력서 등록을 참고했다(2026-11-03).
 // 입력 양식은 청약 흥신소와 같고(/match/form), 민감 항목(수급·장애·국가유공자 등)은 저장하지 않아 양식에서 뺀다 — 판정 때 따로 입력.
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -90,7 +90,7 @@ export default function MyProfiles() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-xl font-bold sm:text-2xl">내 조건 등록하기</h1>
+        <h1 className="text-xl font-bold sm:text-2xl">내 조건</h1>
         <p className="mt-1 text-sm text-slate-600">
           조건을 여러 개 저장해 두고(예: 나 / 배우자와 함께 / 내년 결혼 가정) 청약 흥신소에서 바로 판정하세요. 저장한 조건은 암호화해 보관하며
           본인만 볼 수 있습니다. 장애·국가유공자·수급자 같은 민감 항목은 저장하지 않으니 판정할 때 따로 입력해 주세요.

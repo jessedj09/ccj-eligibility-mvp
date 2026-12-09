@@ -1,4 +1,4 @@
-// 입력란 값 ↔ 내 조건 형식(ccj-profile/1). 청약 흥신소(파일 저장·불러오기)와 내 조건 등록하기(서버 저장)가 같이 쓴다.
+// 입력란 값 ↔ 내 조건 형식(ccj-profile/1). 청약 흥신소(파일 저장·불러오기)와 내 조건(서버 저장)이 같이 쓴다.
 import type { ProfileFile } from "@/lib/api";
 
 const MASTER = "master.";

@@ -1,7 +1,7 @@
 "use client";
 // 내 조건으로 공고 찾기 — 한 번 입력해 모든 공고·계층을 판정한다(판정 API /match). 입력 양식은 서버(/match/form)가 정한다.
 // 입력한 조건은 로그인하지 않으면 서버에 저장하지 않는다 — 내 조건 파일(ccj-profile/1)로 이 기기에 내려받고 다시 불러온다.
-// 로그인했으면 '내 조건 등록하기'에 저장한 조건을 불러오거나(?profile=…) 지금 입력을 저장할 수 있다(2026-11-03).
+// 로그인했으면 '내 조건'에 저장한 조건을 불러오거나(?profile=…) 지금 입력을 저장할 수 있다(2026-11-03).
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import MatchList from "@/components/MatchList";
@@ -44,7 +44,7 @@ export default function Find() {
     getMe().then(setMe).catch(() => setMe(null));
   }, []);
 
-  // ?profile=… — 내 조건 등록하기에서 고른 조건으로 입력란을 채운다(로그인한 본인 조건만)
+  // ?profile=… — 내 조건에서 고른 조건으로 입력란을 채운다(로그인한 본인 조건만)
   useEffect(() => {
     const id = new URLSearchParams(window.location.search).get("profile");
     if (!form || !id) return;
@@ -165,7 +165,7 @@ export default function Find() {
               )}
             </div>
             <p className="mt-2 text-xs text-slate-500">
-              {me ? <>로그인하면 조건을 <Link href="/me" className="underline">내 조건 등록하기</Link>에 암호화해 저장할 수 있습니다(민감 항목 제외). </>
+              {me ? <>로그인하면 조건을 <Link href="/me" className="underline">내 조건</Link>에 암호화해 저장할 수 있습니다(민감 항목 제외). </>
                 : <>로그인하지 않으면 입력한 조건을 서버에 저장하지 않습니다. </>}
               파일로 저장하면 이 기기에만 있고, 다음에 불러오면 입력란이 채워집니다.
             </p>

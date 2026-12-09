@@ -74,7 +74,7 @@ export default function Privacy() {
 
       <section className={card}>
         <h2 className="mb-2 text-base font-semibold">5. 이용자의 권리</h2>
-        <p>&lsquo;내 조건 등록하기&rsquo;에서 저장한 조건을 언제든 보고 고치고 지울 수 있고, 같은 화면에서 회원 탈퇴(즉시 파기)를 할 수 있습니다.
+        <p>&lsquo;내 조건&rsquo;에서 저장한 조건을 언제든 보고 고치고 지울 수 있고, 같은 화면에서 회원 탈퇴(즉시 파기)를 할 수 있습니다.
           개인정보 보호책임자와 문의처는 베타 공개 전에 이 방침에 적습니다.</p>
       </section>
     </div>

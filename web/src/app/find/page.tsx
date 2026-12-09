@@ -193,7 +193,7 @@ export default function Find() {
             </button>
             {error && <p role="alert" className="mt-3 text-sm text-red-700">{error}</p>}
             <p className="mt-3 text-xs text-slate-500">
-              {me ? <>저장한 조건은 <Link href="/me" className="underline">내 조건 등록하기</Link>에서 고칠 수 있습니다.</>
+              {me ? <>저장한 조건은 <Link href="/me" className="underline">내 조건</Link>에서 고칠 수 있습니다.</>
                 : <>입력한 조건은 서버에 저장하지 않습니다.</>}
             </p>
           </div>

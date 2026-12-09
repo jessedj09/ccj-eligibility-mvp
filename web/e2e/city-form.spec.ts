@@ -134,7 +134,7 @@ test("재판소(공고 하나 양식)에서는 거주 시·군을 바로 묻고(
   await expect(field(page, "residence_city")).toHaveCount(0);
 });
 
-// 내 조건 등록하기는 로그인 뒤 화면 — 회원가입(메모리 회원 저장소·파일 메일, playwright.config.ts) 흐름은 account.spec.ts와 같다
+// 내 조건은 로그인 뒤 화면 — 회원가입(메모리 회원 저장소·파일 메일, playwright.config.ts) 흐름은 account.spec.ts와 같다
 const MAIL_FILE = path.join(__dirname, "..", "test-results", "mail.txt");
 async function codeFor(email: string): Promise<string> {
   for (let i = 0; i < 60; i++) {
@@ -146,7 +146,7 @@ async function codeFor(email: string): Promise<string> {
   throw new Error("인증 코드 메일이 오지 않았습니다");
 }
 
-test("내 조건 등록하기(처음 입력 화면)에는 거주 시·군을 그리지 않는다(ask_only)", async ({ page }, info) => {
+test("내 조건(처음 입력 화면)에는 거주 시·군을 그리지 않는다(ask_only)", async ({ page }, info) => {
   await mockForms(page);
   const email = `e2e-city-${info.project.name}-${Date.now()}@example.com`;
   await page.goto("/signup");

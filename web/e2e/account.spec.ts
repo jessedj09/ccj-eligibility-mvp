@@ -37,7 +37,7 @@ test("회원가입부터 탈퇴까지 — 내 조건 저장·대표·흥신소�
   const email = `e2e-${info.project.name}-${Date.now()}@example.com`;
   const password = "abcd1234";
   await signup(page, email, password);
-  await expect(page.getByRole("heading", { name: "내 조건 등록하기" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "내 조건", exact: true })).toBeVisible();
   await expect(page.getByTestId("account-nav")).toContainText("로그아웃");
   await expect(page.getByTestId("nav-profile")).toHaveAttribute("href", "/me");   // 로그인 뒤에만 계정 영역에 '내 조건'(베타 A단계)
 
