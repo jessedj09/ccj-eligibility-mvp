@@ -42,6 +42,7 @@ export default defineConfig({
         CCJ_CORS_ORIGINS: `http://127.0.0.1:${WEB_PORT},http://localhost:${WEB_PORT}`,
         PYTHONIOENCODING: "utf-8",
         CCJ_ACCOUNTS_MEMORY: "1",
+        CCJ_ADMIN_EMAILS: "e2e-admin-pc-chromium@example.com,e2e-admin-mobile-chromium@example.com", // 서비스 관리 점검(admin.spec.ts)
         CCJ_MAIL_BACKEND: "file",
         CCJ_MAIL_FILE: MAIL_FILE,
         CCJ_PROFILE_KEY: "ZTJlLXRlc3Qta2V5LW5vdC1zZWNyZXQtMzItYnl0ZXM=", // 화면 점검 전용 키(비밀 아님)

@@ -8,6 +8,7 @@ export type StoredProfile = ProfileSummary & { profile: ProfileFile };
 export type Me = {
   email: string; created_at: string; consents: Record<string, string>; profiles: ProfileSummary[];
   profile_saving: boolean; not_saved: string[];
+  admin?: boolean;                    // 서비스 관리 열람 가능(API 환경변수 CCJ_ADMIN_EMAILS)
 };
 
 export class AccountError extends Error {
@@ -58,3 +59,22 @@ export const deleteProfile = (id: string) => call(`me/profiles/${id}`, { method:
 export function nextPath(raw: string | null, fallback = "/me"): string {
   return raw && raw.startsWith("/") && !raw.startsWith("//") ? raw : fallback;
 }
+
+// ---------------------------------------------------------------- 서비스 관리(관리자 — 아니면 API가 404)
+export type AdminNotice = {
+  title: string; issuer: string | null; program: string | null; region: string | null;
+  window_start: string | null; window_end: string | null; state: string; state_label: string; reason: string | null;
+  grade: "auto" | "partial" | null; judge_waiting: number; url: string | null;
+};
+export type AdminNotices = { store: boolean; ok: boolean; labels: Record<string, string>; counts: Record<string, number>; items: AdminNotice[] };
+export type AdminProgram = {
+  template: string; name: string; compared: number; same: number; cautious: number; danger: number; paused: boolean; paused_at: string | null;
+};
+export type AdminPrograms = { store: boolean; items: AdminProgram[] };
+export type AdminUsage = { store: boolean; items: { day: string; uploads: number; judged: number; unjudged: number }[] };
+
+export const adminNotices = () => call<AdminNotices>("admin/notices");
+export const adminPrograms = () => call<AdminPrograms>("admin/programs");
+export const adminUsage = () => call<AdminUsage>("admin/usage");
+export const adminSetPaused = (template: string, paused: boolean) =>
+  call<{ template: string; paused: boolean; items: AdminProgram[] }>(`admin/programs/${template}/${paused ? "pause" : "resume"}`, { method: "POST" });
