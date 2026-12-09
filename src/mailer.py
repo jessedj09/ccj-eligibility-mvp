@@ -48,6 +48,9 @@ class FileMailer:
 
 class ResendMailer:
     URL = "https://api.resend.com/emails"
+    # User-Agent를 꼭 지정한다 — urllib 기본값(Python-urllib/3.x)은 Resend 앞단(Cloudflare)이 403 error 1010으로 막는다
+    # (Resend 문서 knowledge-base/403-error-1010, 2026-12-10 운영 가입 실패 원인).
+    USER_AGENT = "ccj-api/1.0"
 
     def __init__(self, api_key: str, sender: str):
         self.api_key, self.sender = api_key, sender
@@ -55,7 +58,8 @@ class ResendMailer:
     def send(self, to: str, subject: str, text: str) -> None:
         body = json.dumps({"from": self.sender, "to": [to], "subject": subject, "text": text}).encode("utf-8")
         req = urllib.request.Request(self.URL, data=body, method="POST",
-                                     headers={"Authorization": f"Bearer {self.api_key}", "Content-Type": "application/json"})
+                                     headers={"Authorization": f"Bearer {self.api_key}", "Content-Type": "application/json",
+                                              "User-Agent": self.USER_AGENT})
         try:
             with urllib.request.urlopen(req, timeout=15) as r:
                 if r.status >= 300:
