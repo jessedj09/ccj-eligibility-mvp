@@ -68,15 +68,11 @@ def _walk(routes):
 
 
 def admin_routes():
-    out = set()
-    for r in _walk(api.app.routes):
-        if getattr(r, "path", "").startswith("/admin"):
-            for m in r.methods - {"HEAD", "OPTIONS"}:
-                out.add((m, r.path.replace("{template}", "lh.permanent_rental")))
-    schema = {(m.upper(), p.replace("{template}", "lh.permanent_rental"))
-              for p, ops in api.app.openapi()["paths"].items() if p.startswith("/admin") for m in ops}
-    assert schema <= out                     # 경로 목록을 놓치지 않았는지(문서에 나온 /admin 경로는 모두 포함)
-    return sorted(out)
+    walked = {(m, r.path) for r in _walk(api.app.routes) if hasattr(r, "methods") for m in r.methods - {"HEAD", "OPTIONS"}}
+    paths = api.app.openapi()["paths"]
+    assert {(m.upper(), p) for p, ops in paths.items() for m in ops} <= walked   # 순회가 경로를 놓치지 않는지(문서에 나온 경로로 확인)
+    assert not [p for p in paths if p.startswith("/admin")]                       # 관리 경로는 공개 문서(/openapi.json)에 없다
+    return sorted((m, p.replace("{template}", "lh.permanent_rental")) for m, p in walked if p.startswith("/admin"))
 
 
 def test_every_admin_route_is_404_for_non_admins(env):
