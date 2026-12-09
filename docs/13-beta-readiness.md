@@ -634,6 +634,9 @@ R1 0단계 결과(파싱 세션, 11-14, 브랜치 dual-read 커밋 전): 등록 
   → deundeun-region-2 **56b3539 통과**: NO_STALE_TEMPLATES={lh.deundeun}, _stale_analysis가 스냅샷 template 전달(흥신소·재업로드 공통), 다른 틀 잇기 불변.
   흥신소는 잇지 않으면 예비로 내려가고 수도권 밖 공고는 지역 대조(_preview_layers region)로 '공고문 확인'. template=None이면 잇지만 ok 분석엔 template이
   늘 있음(draft.py:149) — `is None` 보강은 선택. 시험 31 통과(test_deundeun_area·test_d4_api_upload).
+  사용자 병합 승인(12-10) → 운영 순서: ① ops-batch-help-admin 213ebfd(help-r2+admin-hide-r2와 0줄 차이) ② deundeun-region-3(None 보강·시험 수) 재검토 뒤 병합.
+- front-admin a7effe7(/admin 서비스 관리, web/만): **통과**. 화면 404는 안내용이고 실제로 막는 곳은 API admin_user. 중계 허용에 members 없음, 쓰기는 Origin==x-forwarded-host
+  + 쿠키 SameSite=Lax 이중. 참고: API가 잠들면 관리자도 404, 운영 Render CCJ_ADMIN_EMAILS 필요(없으면 404 — 안전 쪽).
 - R2(gemma, 미분류 문장 빼기): **불합격** — 독립 30×5에서 놓침 4(6·17번), 효과도 작음(82계층 중 풀리는 것 a 7·b 2·c 0). 대기열 정렬 신호로만.
 - R1(gemma, 이중 읽기 71건·조건 873): **관문 불합격** — 헛경보 19.4%(기준 5%), 바꿔 넣은 오류 잡기 48.2%(기준 90%), 바꿔치기 잘못된 일치 0. 값 하나를 지운 초안
   3,993건 중 14건을 '일치'로 넘김 — '일치'는 "초안 값이 원문에 있음"이지 "빠진 값 없음"이 아니라 통과 신호로도 못 씀. 대기열 정렬 신호로만.
