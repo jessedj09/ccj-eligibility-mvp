@@ -415,6 +415,29 @@ SH 수집 공고 중 판정 틀이 없어 '판정 안 함'이던 사업에 틀�
   - '지원 가능'·'어려움'은 0건 바뀌었다. 영구임대 카드는 묶음이 같고 이유 문구만 바로잡혔다.
 - 판 불변(`analysis.CODE` 밖)이라 재분석·판정자 비용은 없다. 시험 `tests/test_live_judge_region.py`.
 
+### B단계 — 흥신소 3상태와 '다음 할 일' (2026-12-10, 사용자 결정 — 서버 쪽)
+6묶음(result)은 그대로 두고, 화면 3상태 필드를 덧붙인다(`src/find.py` `three_state`·`three_state_summary`). 판정 흐름은 바꾸지 않는다.
+- **카드 필드:**
+  - `status3`: eligible / check / unlikely / null(판정하지 않는 사업 — 칸에서 빼고 맨 아래 한 줄)
+  - `hint`(`recent_ok` 또는 null)와 `hint_text`
+  - `next_action`: {kind: info / source / upload / notice, text, fields}
+  - `check_rank`, 계층마다 `status3`
+- **응답 필드:** `status3_labels`, `status3_order`, `status3_counts`, `status3_hint_count`, `status3_keys`(칸별 카드 key — 화면은 이 순서대로), `unjudged_count`
+- **대응:**
+  - 확정 eligible → 지원 가능. 확정이 아닌 eligible이 오면 방어로 확인 필요로 내린다.
+  - 예비 likely, needs_info, verify → 확인 필요
+  - unlikely → 지원 어려움. 예비 판정 감시가 놓침을 기록한 틀은 기존대로 verify가 되어 확인 필요로 간다.
+- **충족 표시:** 예비 likely에만 붙인다(최근 같은 사업 공고 기준 조건 충족).
+  - 근거: 운영 DB 22,800건 비교에서 예비 '지원 가능'은 확정에서 지원 가능 5%, 결론 못 냄 92%, 지원 불가 1%였다.
+  - 예외: 청년매입임대(`NO_HINT_TEMPLATES`)에는 붙이지 않는다. 예비 '지원 가능'의 33%가 확정에서 불가였다.
+- **확인 필요 칸 안 순서:** 충족 표시 → 정보 필요 → 원문 확인 → 공고문 올리기 → 공식 공고. 같은 순위 안은 기존 순서(접수 중·예정·마감일)를 따른다.
+- **다음 할 일:** 결정론 문구(`NEXT_TEXT`), 30자 안팎이다(카드 오른쪽 한 줄). '지원 가능'을 약속하는 말은 쓰지 않고, 새 단추·링크도 만들지 않는다.
+  - 정보 필요: 그 카드에서 비어 있는 항목 최대 2개. 이미 준 항목은 빼며, 추가 질문(questions)과 같은 기준이다.
+  - 잔여세대·자격 완화·선착순: 종류별 문구
+  - 확정 수동 확인: 원문 쪽 번호가 있으면 그 쪽을 가리킨다.
+  - 예비: 공고문을 올릴 수 있으면 올리기 안내, 막혔으면 공식 공고 확인 안내
+- 화면(web/)은 운영 세션이 만든 시안을 사용자가 승인한 뒤 화면 개선 세션이 바꾼다. `tests/test_find_status3.py`.
+
 ### 백로그 (2026-11-13 사용자 결정)
 
 - **수집 작업 실행 위치 — Render 유료 전환 때 Render Cron Job(싱가포르)으로 이전**(2026-11-14 사용자 승인)(12-05: 지금은 Vercel Cron이 GitHub 작업을 부르는 방식 — 위 '수집 간격 다시 정함'): 비밀값(`DATA_GO_KR_KEY`·운영 DB) 이전, 실패 알림, 실행 비용 확인. 그때까지 GitHub Actions.
