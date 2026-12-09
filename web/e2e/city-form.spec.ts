@@ -5,6 +5,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
+import { openNotice } from "./notice";
 
 const DAY = "2026-11-10";
 const NEW = "전남광주통합특별시";
@@ -121,8 +122,7 @@ test("재판소(공고 하나 양식)에서는 거주 시·군을 바로 묻고(
     await route.fulfill({ response: res, json: withCity(await res.json(), true, false) });
   });
   await page.goto("/");
-  await page.getByRole("button", { name: "목록에서 고르기" }).click();
-  await page.getByTestId("notice-select").selectOption("N10");
+  await openNotice(page, "N10");
   await page.getByRole("button", { name: "청년", exact: true }).click();
   await expect(field(page, "residence_area")).toBeVisible();
   await expect(field(page, "residence_city")).toHaveCount(0);                       // 거주 시·도를 고르기 전에는 숨김(show_if)

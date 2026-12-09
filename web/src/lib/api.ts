@@ -106,16 +106,6 @@ export type Result = {
   resolved?: { page: number; sentence: string; status: "active" | "provisional" | "disputed"; label: string }[];
 };
 
-export type NoticeSummary = {
-  notice_id: string;
-  title: string;
-  issuer: string | null;
-  program: string | null;
-  announcement_date: string;
-  layers: string[];
-  schedule: { code: string; text: string; applicable: boolean };
-};
-
 export type Target = { notice_id: string } | { sha256: string };
 
 /** 내 조건 저장 파일(ccj-profile/1) — 판정 API /match·/whatif 요청 본문과 같은 형식. 서버는 저장하지 않는다. */
@@ -281,11 +271,6 @@ export function evaluate(target: Target, layer: string, profile: Record<string, 
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ ...target, layer, profile, ...(facts && Object.keys(facts).length ? { facts } : {}) }),
   });
-}
-
-export async function listNotices(): Promise<NoticeSummary[]> {
-  const j = await call<{ notices: NoticeSummary[] }>("/notices");
-  return j.notices;
 }
 
 export function getMatchForm(): Promise<Form> {

@@ -39,6 +39,7 @@ test("회원가입부터 탈퇴까지 — 내 조건 저장·대표·흥신소�
   await signup(page, email, password);
   await expect(page.getByRole("heading", { name: "내 조건 등록하기" })).toBeVisible();
   await expect(page.getByTestId("account-nav")).toContainText("로그아웃");
+  await expect(page.getByTestId("nav-profile")).toHaveAttribute("href", "/me");   // 로그인 뒤에만 계정 영역에 '내 조건'(베타 A단계)
 
   // 새 조건 저장(모르는 항목은 '모름' 그대로 — 완성도로 보인다)
   await page.getByTestId("profile-new").click();
@@ -51,14 +52,18 @@ test("회원가입부터 탈퇴까지 — 내 조건 저장·대표·흥신소�
   await expect(list).toContainText("완성도");
 
   // 청약 흥신소에서 불러와 판정
+  await page.getByRole("navigation", { name: "대표 메뉴" }).getByRole("link", { name: /청약 흥신소/ }).click();
+  await page.getByTestId("nav-profile").click();                                   // 다른 화면에서도 계정 영역의 '내 조건'으로 돌아온다
+  await expect(page).toHaveURL(/\/me$/);
   await list.getByRole("link", { name: "이 조건으로 공고 찾기" }).click();
   await expect(page).toHaveURL(/\/find\?profile=/);
   await expect(page.getByTestId("profile-loaded")).toContainText("'나' 조건으로 입력란을 채웠습니다");
   await expect(page.getByTestId("find-list")).toBeVisible();            // 저장한 조건이면 바로 목록(2026-11-11 흥신소 주 흐름)
 
-  // 로그아웃 → 내 조건 등록하기는 로그인 화면으로 → 다시 로그인하면 돌아온다
+  // 로그아웃 → '내 조건' 링크가 사라지고, /me로 바로 오면 로그인 화면으로 → 다시 로그인하면 돌아온다
   await page.getByTestId("account-nav").getByRole("button", { name: "로그아웃" }).click();
   await expect(page.getByTestId("account-nav")).toContainText("로그인");
+  await expect(page.getByTestId("nav-profile")).toHaveCount(0);
   await page.goto("/me");
   await expect(page).toHaveURL(/\/login\?next=%2Fme|\/login\?next=\/me/);
   await page.getByTestId("login-form").getByLabel("이메일").fill(email);

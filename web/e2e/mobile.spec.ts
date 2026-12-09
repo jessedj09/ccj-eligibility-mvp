@@ -1,5 +1,6 @@
 // 휴대폰 화면(1단 배치)과 서버 시동 안내. 판정 흐름 자체는 judge·find 점검이 PC·휴대폰 둘 다에서 확인한다.
 import { expect, test, type Page } from "@playwright/test";
+import { openNotice } from "./notice";
 
 const API = "http://127.0.0.1:8765";
 
@@ -12,8 +13,7 @@ test("휴대폰: 공고 판정 — 가로 넘침 없이 1단으로 쌓이고, �
   test.skip(!isMobile, "휴대폰 화면 전용");
   await page.goto("/");
   await noSideScroll(page);
-  await page.getByRole("button", { name: "목록에서 고르기" }).click();
-  await page.getByTestId("notice-select").selectOption("N12");
+  await openNotice(page, "N12");
   await page.getByRole("button", { name: "청년", exact: true }).click();
   // 입력란은 1열: 두 항목의 왼쪽 끝이 같다
   const a = await page.locator('[data-field="age"]').boundingBox();
@@ -56,8 +56,7 @@ test("서버가 늦게 깨어나면 '서버 시동 중' 안내(돌아가는 모�
   expect(anim).toBe("hourglass-turn");
   await expect(page.getByTestId("server-waking")).toHaveCount(0, { timeout: 15_000 });
   // 깨어난 뒤의 요청에는 안내하지 않는다
-  await page.getByRole("button", { name: "목록에서 고르기" }).click();
-  await page.getByTestId("notice-select").selectOption("N12");
+  await openNotice(page, "N12");
   await expect(page.getByTestId("server-waking")).toHaveCount(0);
 });
 
@@ -71,18 +70,21 @@ test("이용 안내: 판정 범위·한계·개인정보 처리를 보이고, �
 });
 
 
-test("상단: 서비스 이름과 대표 메뉴(재판소·청약 흥신소·내 조건 등록하기 — 텍스트만), 로그인 전에는 로그인 화면으로", async ({ page }) => {
+test("상단: 서비스 이름과 대표 메뉴(재판소·청약 흥신소 — 텍스트만), 로그인 전에는 '내 조건'이 없고 /me는 로그인 화면으로", async ({ page }) => {
   await page.goto("/");
   await expect(page).toHaveTitle("청약 포청천 — 청약 지원자격 판정 AI");
   await expect(page.getByRole("heading", { level: 1 })).toContainText("재판소");
   await expect(page.getByRole("navigation", { name: "대표 메뉴" })).not.toContainText("⚖️");
-  const menu = page.getByRole("navigation", { name: "대표 메뉴" }).getByRole("link");     // 순서: 재판소 → 청약 흥신소 → 내 조건 등록하기(2026-12-06)
+  const menu = page.getByRole("navigation", { name: "대표 메뉴" }).getByRole("link");     // 순서: 재판소 → 청약 흥신소(2026-12-06)
+  await expect(menu).toHaveCount(2);                                                         // 내 조건은 로그인 뒤 계정 영역에만(베타 A단계)
   await expect(menu.nth(0)).toHaveAttribute("href", "/");
   await expect(menu.nth(1)).toHaveAttribute("href", "/find");
-  await expect(menu.nth(2)).toHaveAttribute("href", "/me");
+  await expect(page.getByTestId("account-nav")).toBeVisible();
+  await expect(page.getByTestId("nav-profile")).toHaveCount(0);
+  await expect(page.locator('a[href="/me"]')).toHaveCount(0);
   await page.getByRole("navigation", { name: "대표 메뉴" }).getByRole("link", { name: /청약 흥신소/ }).click();
   await expect(page.getByRole("heading", { level: 1 })).toContainText("청약 흥신소");
-  await page.getByTestId("menu-profile").click();
+  await page.goto("/me");                                                                   // 주소로 바로 오면 로그인으로
   await expect(page).toHaveURL(/\/login\?next=/);
   await expect(page.getByRole("heading", { name: "로그인" })).toBeVisible();
   await noSideScroll(page);

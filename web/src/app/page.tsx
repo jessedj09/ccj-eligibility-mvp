@@ -1,13 +1,14 @@
 "use client";
-// 공고 판정(메인) — 공고문 PDF를 올리거나 목록에서 골라 계층을 정하고, 필요한 정보만 넣어 판정한다. PC는 2단, 휴대폰은 1단.
+// 공고 판정(메인) — 공고문 PDF를 올려 계층을 정하고, 필요한 정보만 넣어 판정한다. PC는 2단, 휴대폰은 1단.
+// '목록에서 고르기'(등록 공고 고르기)는 베타 A단계(12-08 사용자 지시)에서 뺐다 — 등록 공고가 모두 마감이라 쓸 일이 없었다.
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import ProfileForm, { initialValues, toProfile, type Values } from "@/components/ProfileForm";
 import UploadProgress from "@/components/UploadProgress";
 import ResultView from "@/components/ResultView";
 import {
-  ApiError, evaluate, getForm, listNotices, upload,
-  type Form, type NoticeSummary, type Result, type Target, type UnsupportedLayer, type UploadResult,
+  evaluate, getForm, upload,
+  type Form, type Result, type Target, type UnsupportedLayer, type UploadResult,
 } from "@/lib/api";
 import { loadKept } from "@/lib/findKeep";
 import { reveal, revealOnNarrow } from "@/lib/reveal";
@@ -71,11 +72,6 @@ function Identified({ up, confirmed, onConfirm }: { up: UploadResult; confirmed:
           새 공고 자동 판정 지원 사업: {j.supported_programs.join(", ")}. 다른 사업은 판정 틀을 만드는 대로 차례로 추가합니다(사업별 검증 상태는 이용 안내에서 볼 수 있습니다).
         </p>
       )}
-      {j.registered ? (
-        <p className="text-xs text-slate-600">
-          이미 등록된 공고 {j.registered}건은 위 &lsquo;목록에서 고르기&rsquo;로 판정할 수 있습니다.
-        </p>
-      ) : null}
       {(id.program || id.announcement) && (
         <p className="text-xs text-slate-600">
           {[id.issuer, id.program].filter(Boolean).join(" ")} {id.announcement && `· 공고일 ${id.announcement}`}
@@ -87,8 +83,6 @@ function Identified({ up, confirmed, onConfirm }: { up: UploadResult; confirmed:
 }
 
 export default function Home() {
-  const [mode, setMode] = useState<"upload" | "list">("upload");
-  const [notices, setNotices] = useState<NoticeSummary[]>([]);
   const [up, setUp] = useState<UploadResult | null>(null);
   const [busy, setBusy] = useState("");
   const [uploadBytes, setUploadBytes] = useState(0);
@@ -113,11 +107,6 @@ export default function Home() {
   useEffect(() => revealOnNarrow(formRef.current), [form]);
   useEffect(() => reveal(resultRef.current), [result]);
   useEffect(() => reveal(errorRef.current), [error]);
-
-  useEffect(() => {
-    if (mode === "list" && notices.length === 0)
-      listNotices().then(setNotices).catch((e: ApiError) => setError(e.message));
-  }, [mode, notices.length]);
 
   function reset() {
     setPicked(null);
@@ -160,12 +149,6 @@ export default function Home() {
       const j = up.judge;
       setPicked({ target: { notice_id: j.notice_id }, title: j.title, layers: j.layers, unsupported: j.unsupported_layers });
     }
-  }
-
-  function onPickNotice(nid: string) {
-    reset();
-    const n = notices.find((x) => x.notice_id === nid);
-    if (n) setPicked({ target: { notice_id: n.notice_id }, title: n.title, layers: n.layers, unsupported: [] });
   }
 
   async function onLayer(l: string) {
@@ -245,39 +228,18 @@ export default function Home() {
     <div className="grid grid-cols-1 gap-6 lg:grid-cols-[22rem_1fr] lg:gap-8">
       <aside className="space-y-4">
         <div className={card}>
-          <h2 className="mb-3 text-base font-semibold">1. 공고 고르기</h2>
-          <div className="mb-3 flex rounded-md bg-slate-100 p-1 text-sm">
-            {(["upload", "list"] as const).map((m) => (
-              <button key={m} type="button"
-                className={`flex-1 rounded px-2 py-1.5 ${mode === m ? "bg-white font-semibold shadow-sm" : "text-slate-600"}`}
-                onClick={() => { setMode(m); reset(); setUp(null); }}>
-                {m === "upload" ? "공고문 PDF 올리기" : "목록에서 고르기"}
-              </button>
-            ))}
+          <h2 className="mb-3 text-base font-semibold">1. 공고문 올리기</h2>
+          <div className="space-y-3">
+            <label className="flex cursor-pointer flex-col items-center justify-center rounded-md border-2 border-dashed border-slate-300 px-4 py-6 text-center text-sm text-slate-600 hover:border-blue-500 hover:bg-blue-50"
+              onDragOver={(e) => e.preventDefault()}
+              onDrop={(e) => { e.preventDefault(); onFile(e.dataTransfer.files[0]); }}>
+              <span className="font-medium text-slate-800">공고문 PDF를 끌어 놓거나 눌러서 고르세요</span>
+              <span className="mt-1 text-xs">LH 청약플러스·SH 인터넷청약의 입주자모집공고문 PDF({MAX_MB}MB까지)</span>
+              <input type="file" accept="application/pdf,.pdf" className="hidden" data-testid="pdf-input"
+                onChange={(e) => onFile(e.target.files?.[0])} />
+            </label>
+            {up && <Identified up={up} confirmed={confirmed} onConfirm={onConfirm} />}
           </div>
-          {mode === "upload" ? (
-            <div className="space-y-3">
-              <label className="flex cursor-pointer flex-col items-center justify-center rounded-md border-2 border-dashed border-slate-300 px-4 py-6 text-center text-sm text-slate-600 hover:border-blue-500 hover:bg-blue-50"
-                onDragOver={(e) => e.preventDefault()}
-                onDrop={(e) => { e.preventDefault(); onFile(e.dataTransfer.files[0]); }}>
-                <span className="font-medium text-slate-800">공고문 PDF를 끌어 놓거나 눌러서 고르세요</span>
-                <span className="mt-1 text-xs">LH 청약플러스·SH 인터넷청약의 입주자모집공고문 PDF({MAX_MB}MB까지)</span>
-                <input type="file" accept="application/pdf,.pdf" className="hidden" data-testid="pdf-input"
-                  onChange={(e) => onFile(e.target.files?.[0])} />
-              </label>
-              {up && <Identified up={up} confirmed={confirmed} onConfirm={onConfirm} />}
-            </div>
-          ) : (
-            <select className="w-full rounded-md border border-slate-300 px-3 py-2 text-base sm:text-sm" defaultValue=""
-              onChange={(e) => onPickNotice(e.target.value)} data-testid="notice-select">
-              <option value="" disabled>공고를 고르세요</option>
-              {notices.map((n) => (
-                <option key={n.notice_id} value={n.notice_id}>
-                  {n.notice_id} — {n.title} ({n.schedule.text})
-                </option>
-              ))}
-            </select>
-          )}
         </div>
 
         {picked && (
@@ -306,8 +268,8 @@ export default function Home() {
         {error && <p ref={errorRef} className="scroll-mt-4 rounded-md bg-red-50 px-4 py-3 text-sm text-red-800" role="alert">{error}</p>}
         {!picked && !busy && (
           <div className={`${card} text-sm text-slate-600`}>
-            <span className="hidden lg:inline">왼쪽</span><span className="lg:hidden">위</span>에서 공고문 PDF를 올리거나 목록에서 공고를
-            고르면, 그 공고의 공급 계층과 필요한 입력 항목이 나옵니다.
+            <span className="hidden lg:inline">왼쪽</span><span className="lg:hidden">위</span>에서 공고문 PDF를 올리면, 그 공고의 공급 계층과 필요한 입력 항목이
+            나옵니다.
           </div>
         )}
         {picked && !layer && (

@@ -14,10 +14,10 @@ export const metadata: Metadata = {
 
 // 상단 대표 메뉴 — 이름과 하는 일(이모지 없이 텍스트만, 2026-11-01 결정). '내 조건 등록하기'는 회원가입·로그인과 함께 연다(2026-11-03).
 // 2026-12-06 사용자 요청: 재판소(첫 화면 /)가 맨 앞, 청약 흥신소가 두 번째
+// 베타 A단계(12-08 사용자 지시): '내 조건 등록하기'는 로그인 전 대표 메뉴에서 빼고, 로그인 뒤 오른쪽 계정 영역(AccountNav)의 '내 조건'으로
 const MENU = [
   { href: "/", label: "재판소", desc: "공고문 올리고 지원 자격 판정" },
   { href: "/find", label: "청약 흥신소", desc: "지금 지원 가능한 공고 찾기" },
-  { href: "/me", label: "내 조건 등록하기", desc: "내 조건 저장·관리(로그인)" },
 ];
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
@@ -32,8 +32,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
             </Link>
             <nav className="flex flex-wrap items-center gap-x-5 gap-y-1 text-sm sm:gap-x-7" aria-label="대표 메뉴">
               {MENU.map((m) => (
-                <Link key={m.href} href={m.href} title={m.desc} className="group text-slate-700 hover:text-blue-700"
-                  data-testid={m.href === "/me" ? "menu-profile" : undefined}>
+                <Link key={m.href} href={m.href} title={m.desc} className="group text-slate-700 hover:text-blue-700">
                   <span className="font-medium">{m.label}</span>
                   <span className="ml-1.5 hidden text-xs text-slate-500 group-hover:text-blue-600 lg:inline">{m.desc}</span>
                 </Link>
