@@ -240,7 +240,7 @@ Engine**이다.
   도우미 `src/cities.py`(resolve — 모호하면 None·보류), 프로필 `residence_city`(흥신소 추가 질문에서만 — 양식 `ask_only`·`options_by`).
   **regions.json은 '전남광주통합특별시' 하나**(2026-07-01 출범) — 예전 이름은 `aliases`로 저장값·수집 지역 칸을 읽을 때만 바꾼다(`profile_io.upgrade_common`),
   공고문 요건의 맨 이름 '광주광역시'는 풀지 않는다. **regions.json·cities.json은 분석 판(analysis.CODE)** — 고치면 재분석. `tests/test_city_residence.py`.
-- pytest: 총 **2080개 전부 통과**(33개는 환경에 따라 건너뜀 — 실제 DB 시험은 `TEST_DATABASE_URL`이 있을 때)(캐시가 있으면 약 2분, 처음엔 PDF 추출로 +2분). 화면 점검: `python tools/ui_smoke.py`(4~6분, 18단계).
+- pytest: 총 **2094개 전부 통과**(33개는 환경에 따라 건너뜀 — 실제 DB 시험은 `TEST_DATABASE_URL`이 있을 때)(캐시가 있으면 약 2분, 처음엔 PDF 추출로 +2분). 화면 점검: `python tools/ui_smoke.py`(4~6분, 18단계).
   **생성 스크립트(tools/gen_*.py)를 고친 뒤에는 반드시 다시 돌려 `git status rules/`가 의도한 변경만 보이는지 확인할 것.**
 - **다음 과제**: 사용자가 넣을 실제 새 공고로 B1 등록·B2 두 번째 시험(**등록 전 먼저** `--draft --save-draft` → 등록 →
   `draft_compare.py`) → C1 초안 판정 공개 여부 결정. (선택) 2단계 T2.2 독립 검증 대조 도구.

@@ -20,6 +20,7 @@
 판정 로직은 엔진·매처·예비 판정을 그대로 부른다. 입력한 조건은 저장하지 않는다.
 """
 import dataclasses
+import logging
 import re
 from datetime import date, datetime
 from difflib import SequenceMatcher
@@ -55,6 +56,8 @@ RENT, SALE = "임대", "분양"
 # 판정 틀이 있는데 이 공고문으로 확정하지 못한 카드의 '공고문 분석 상태'(2026-12-06 — 흥신소 '분석 요청'은 누르면 건수만 쌓이고 분석·결과가
 # 없는 빈 약속이었고, 이미 자동 분석했는데 막힌 공고에도 '공고문 올리면 바로 확정'을 약속했다: 같은 공고문을 올리면 같은 분석이 나와 다시 막힌다).
 # card["analysis"] = {state, upload, reason} — upload: 공고문을 올리면 이 공고문으로 판정할 길이 남았는가(화면이 '올리면 확정' 단추를 보일지).
+log = logging.getLogger(__name__)
+
 NO_PDF, QUEUED, FAILED, BLOCKED, UNUSED = "no_pdf", "queued", "failed", "blocked", "unused"
 AUTO_DEAD_END = frozenset({"blocked", "unsupported", "unreadable", "not_notice"})   # 자동 분석이 끝났고 올려도 같은 결과
 PREVIEW_NOTE_BLOCKED = ("같은 사업 최근 공고({title}, {date} 공고) 기준입니다. 이 공고문은 자동 분석했지만 아직 자동 판정할 수 없는 "
@@ -104,6 +107,76 @@ def preview_group(lp) -> str:
     if lp.outcome == J.UNLIKELY:
         return UNLIKELY
     return NEEDS_INFO if lp.verdict == "NEEDS_INFO" else VERIFY
+
+
+# ------------------------------------------------------------------ 3상태(B단계, 2026-12-10 사용자 결정)
+# 흥신소 6묶음(result) 위에 덧붙이는 화면 3상태 — 판정 흐름은 그대로 두고 마지막에 대응표 하나로만 정한다(result·label·counts는 호환용으로 남김).
+# '지원 가능'은 이 공고문으로 확정한 판정만. 예비 '지원 가능'(같은 사업 최근 공고 기준)은 '확인 필요' + 충족 표시(hint)로 칸 맨 위에 —
+# 운영 DB 비교(12-10, 22,800건)에서 예비 '지원 가능'이 확정에서도 지원 가능은 5%, 결론 못 냄 92%, 지원 불가 1%였다.
+S_ELIGIBLE, S_CHECK, S_UNLIKELY = "eligible", "check", "unlikely"
+STATUS3 = (S_ELIGIBLE, S_CHECK, S_UNLIKELY)
+STATUS3_LABELS = {S_ELIGIBLE: "지원 가능", S_CHECK: "확인 필요", S_UNLIKELY: "지원 어려움"}
+STATUS3_OF = {ELIGIBLE: S_ELIGIBLE, LIKELY: S_CHECK, NEEDS_INFO: S_CHECK, VERIFY: S_CHECK, UNLIKELY: S_UNLIKELY, UNJUDGED: None}
+HINT_RECENT_OK = "recent_ok"
+HINT_TEXT = {HINT_RECENT_OK: "최근 같은 사업 공고 기준 조건 충족"}
+# 예비 '지원 가능'이 확정에서 자주 '지원 불가'였던 판정 틀 — 충족 표시를 붙이지 않는다(12-10 운영 DB: 청년매입임대 예비 '지원 가능'의 33%).
+NO_HINT_TEMPLATES = frozenset({"lh.youth_rental"})
+# 다음 할 일 — 결정론 문구만(LLM 없음), 새 단추·링크 없음(2026-12-06 원칙). '지원 가능'을 약속하는 말은 쓰지 않는다.
+# 화면은 카드 오른쪽 한 줄로 쓴다 — 고정 문구는 30자 안팎(긴 사유는 basis_note).
+INFO, SOURCE, UPLOAD, NOTICE = "info", "source", "upload", "notice"
+NEXT_TEXT = {
+    INFO: "{labels}을(를) 알려 주시면 판정합니다.",
+    SOURCE: "공고문에서 확인할 조건이 있습니다.",
+    SOURCE + "_page": "공고문 {page}쪽 조건을 확인하세요.",
+    UPLOAD: "공고문을 올리면 바로 판정합니다.",
+    NOTICE: "공식 공고에서 자격을 확인하세요.",
+    LN.REMAINDER_NOTE: "잔여세대 모집이라 공고문 확인이 필요합니다.",
+    LN.RELAXED_NOTE: "자격 완화 공고라 완화 내용을 확인하세요.",
+    LN.FIRST_COME_NOTE: "선착순 모집이라 남은 주택을 확인하세요.",
+}
+CHECK_RANK = {"hint": 0, INFO: 1, SOURCE: 2, UPLOAD: 3, NOTICE: 4}   # 확인 필요 칸 안 순서(12-10 결정: 충족 표시 → 정보 필요 → 나머지)
+
+
+def status3_of(result: str, basis: str) -> Optional[str]:
+    """6묶음 → 3상태. '지원 가능'은 확정(CONFIRMED)일 때만 — 그 밖의 경로로 eligible이 오면 확인 필요로 내린다(방어)."""
+    s = STATUS3_OF[result]
+    if s == S_ELIGIBLE and basis != CONFIRMED:
+        log.warning("확정이 아닌 '지원 가능'(basis=%s) — 확인 필요로 내림", basis)
+        return S_CHECK
+    return s
+
+
+def _next_action(card: Dict, matches: List[Match], m: MasterProfile, verify_note: Optional[str], checks) -> Optional[Dict]:
+    """확인 필요 카드의 '다음 할 일' — 처음 맞는 규칙 하나(정보 → 공고 종류 안내 → 원문 확인 → 공고문 올리기/공식 공고)."""
+    result, basis, state = card["result"], card["basis"], card.get("analysis")
+    if result == NEEDS_INFO:
+        given = _given(m)
+        fields = [f for f, _ in missing_fields(matches).items() if f not in given][:MAX_QUESTIONS]
+        if fields:
+            out = [{"field": f, "label": FIELD_LABELS.get(f, f)} for f in fields]
+            return {"kind": INFO, "text": NEXT_TEXT[INFO].format(labels="·".join(x["label"] for x in out)), "fields": out}
+    if verify_note:
+        return {"kind": NOTICE, "text": NEXT_TEXT.get(verify_note, NEXT_TEXT[NOTICE]), "fields": []}
+    if basis == CONFIRMED:
+        page = next((c.page for c in checks if getattr(c, "page", None)), None)
+        text = NEXT_TEXT[SOURCE + "_page"].format(page=page) if page else NEXT_TEXT[SOURCE]
+        return {"kind": SOURCE, "text": text, "fields": []}
+    if state and state.get("upload"):
+        return {"kind": UPLOAD, "text": NEXT_TEXT[UPLOAD], "fields": []}
+    return {"kind": NOTICE, "text": NEXT_TEXT[NOTICE], "fields": []}
+
+
+def three_state(card: Dict, matches: List[Match], m: MasterProfile, verify_note: Optional[str] = None,
+                rep=None, checks=()) -> Dict:
+    """카드에 덧붙일 3상태 필드 — status3·hint·next_action·check_rank, 계층마다 status3."""
+    s = status3_of(card["result"], card["basis"])
+    for layer in card["layers"]:
+        layer["status3"] = status3_of(layer["result"], card["basis"])
+    hint = (HINT_RECENT_OK if card["result"] == LIKELY and card["basis"] == PREVIEW and rep is not None
+            and rep.template not in NO_HINT_TEMPLATES else None)
+    nxt = _next_action(card, matches, m, verify_note, checks) if s == S_CHECK else None
+    rank = None if s != S_CHECK else (CHECK_RANK["hint"] if hint else CHECK_RANK[nxt["kind"]])
+    return {"status3": s, "hint": hint, "hint_text": HINT_TEXT.get(hint), "next_action": nxt, "check_rank": rank}
 
 
 # ------------------------------------------------------------------ 대표 공고 후보(등록 공고)
@@ -280,7 +353,7 @@ def judge_row(m: MasterProfile, row: Dict, today: date, analyzed: Optional[Calla
               stopped: frozenset = frozenset()) -> Tuple[Dict, List[Match]]:
     """수집 공고(같은 공고 묶은 행) 하나 → 공고 카드와 판정(추가 질문 집계용)."""
     announced = _d(row.get("announced"))
-    basis, rep, layers, matches, state = NONE, None, [], [], None
+    basis, rep, layers, matches, state, checks = NONE, None, [], [], None, []
     rid = row.get("registered_id")
     verify_note = {LN.FIRST_COME_ROUTE: LN.FIRST_COME_NOTE, LN.RELAXED_ROUTE: LN.RELAXED_NOTE}.get(row.get("route"))
     if verify_note:
@@ -295,8 +368,13 @@ def judge_row(m: MasterProfile, row: Dict, today: date, analyzed: Optional[Calla
         if d is not None and d.notice is not None and not clash:
             import grading
             basis = CONFIRMED
-            layers, matches = _confirmed_layers(m, d.notice, lambda p, layer: grading.judge(d, p, layer)[0],
-                                                facts=getattr(d, "facts", None))
+
+            def _judge(p, layer):              # 원문에서 확인할 곳(수동 확인일 때만) — '다음 할 일'의 쪽 번호
+                r, cs = grading.judge(d, p, layer)
+                if r.verdict == "MANUAL_REVIEW":
+                    checks.extend(cs)
+                return r
+            layers, matches = _confirmed_layers(m, d.notice, _judge, facts=getattr(d, "facts", None))
         else:
             state = {"state": BLOCKED, "upload": False, "reason": clash} if clash else analysis_state(row)
             if is_remainder(row):
@@ -333,6 +411,7 @@ def judge_row(m: MasterProfile, row: Dict, today: date, analyzed: Optional[Calla
         "info": _info(row.get("extra")),
         "analysis": state,          # 판정 틀이 있는데 이 공고문으로 확정하지 못한 카드만(그 밖은 None) — analysis_state
     }
+    card.update(three_state(card, matches, m, verify_note, rep, checks))
     return card, matches
 
 
@@ -446,7 +525,19 @@ def find_open(m: MasterProfile, live_rows: List[Dict], at: datetime, analyzed: O
     return {"at": at.isoformat(), "collected_at": collected.isoformat() if isinstance(collected, datetime) else None,
             "stale": stale, "notice": notice, "labels": LABELS, "groups": list(GROUPS), "collapsed": list(COLLAPSED),
             "counts": {g: sum(1 for c in cards if c["result"] == g) for g in GROUPS},
-            "questions": questions(matches, m), "items": cards}
+            "questions": questions(matches, m), "items": cards, **three_state_summary(cards)}
+
+
+def three_state_summary(cards: List[Dict]) -> Dict:
+    """응답 맨 위 3상태 필드 — 화면은 status3_keys 순서대로 그린다(칸 안 순서: 지원 가능·지원 어려움은 기존 순서, 확인 필요는
+    충족 표시 → 정보 필요 → 나머지, 같은 묶음 안은 기존 순서 = 접수 중·예정·마감일). 판정하지 않는 사업은 칸에서 빼고 맨 아래 한 줄."""
+    keys = {s: [c["key"] for c in cards if c["status3"] == s] for s in STATUS3}
+    rank = {c["key"]: c["check_rank"] for c in cards}
+    keys[S_CHECK].sort(key=lambda k: rank[k])        # 안정 정렬 — 같은 순위 안은 기존 순서
+    return {"status3_labels": STATUS3_LABELS, "status3_order": list(STATUS3),
+            "status3_counts": {s: len(keys[s]) for s in STATUS3},
+            "status3_hint_count": sum(1 for c in cards if c["hint"]),
+            "status3_keys": keys, "unjudged_count": sum(1 for c in cards if c["status3"] is None)}
 
 
 # ------------------------------------------------------------------ 올려서 분석된 공고 잇기(F35)
