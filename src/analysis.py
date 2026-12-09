@@ -50,11 +50,15 @@ def analysis_version() -> str:
 STALE_OK = True
 # 2026-12-02 장부 수정판(3309d48 — 놓치던 새 조건을 더 잡음, 안전 관련) master 07:15 + 배포 여유 1시간 — 그 이전 분석은 잇지 않음(사용자 12-03)
 NO_STALE_BEFORE: Optional[str] = "2026-12-02T08:15:00+09:00"   # ISO 시각 — 이보다 먼저 만든 분석은 잇지 않음(None = 모두 이음)
+# 판정 틀별로 잇지 않음(2026-12-10 사용자 결정): 든든전세는 수도권 밖 공고를 판정 중지로 바꾼 판(sheet_extract.capital_area_block) — 그 전 판의
+# 'ok' 분석에는 수도권 고정 틀로 판정한 비수도권 공고가 있어, 다시 분석될 때까지(흥신소·재판소 재업로드 모두) 잇지 않는다(예비·판정 없음으로).
+# 틀 단위라 이후 판 변경 때도 든든전세는 잇지 않는다 — 재분석 몇 시간 동안 예비로 보이는 비용만 있다.
+NO_STALE_TEMPLATES = frozenset({"lh.deundeun"})
 
 
-def stale_usable(created_at) -> bool:
-    """이전 판 분석을 이어 써도 되는가(STALE_OK이고 NO_STALE_BEFORE 이후에 만든 것)."""
-    if not STALE_OK:
+def stale_usable(created_at, template: Optional[str] = None) -> bool:
+    """이전 판 분석을 이어 써도 되는가(STALE_OK이고 NO_STALE_BEFORE 이후에 만든 것, 잇지 않는 판정 틀이 아님)."""
+    if not STALE_OK or template in NO_STALE_TEMPLATES:
         return False
     if not NO_STALE_BEFORE:
         return True
