@@ -1652,6 +1652,10 @@ def gate(ext: Dict, pdf, pages: List[str], nid: str = "NEW", llm: Optional[LLM] 
     if variant:                      # 다른 사업(일자리연계형·자립준비청년·민간임대 등) — 이 틀로 판정하지 않음
         out["blocked"] = variant
         return out
+    area = capital_area_block(ext["template"], pages)
+    if area:                         # 수도권 고정 틀인데 수도권 권역 공고라고 확인되지 않음(든든전세, 2026-12-10)
+        out["blocked"] = area
+        return out
     # 입주자격 완화 공고(2026-11-15 사용자 결정): 차단 대신 규칙은 만들되 어떤 결론도 확정하지 않고 '확인 필요 + 사유'(grading.judge)
     out["relaxed"] = relaxed_notice(pages)
     try:
@@ -1855,6 +1859,34 @@ VARIANT = {"sh.youth_safe": (re.compile(r"민간임대"), True,      # 2026-11-1
            "lh.public_rental": (re.compile(r"예비입주자"), False,
                                 "공공임대 최초 입주자 모집 공고(p.1에 '예비입주자' 없음) — 특별·일반공급과 소득·자산 기준이 있어 "
                                 "예비입주자 모집 틀로 판정하지 않습니다")}
+
+
+# 든든전세 모집권역(2026-12-10 사용자 결정): lh.deundeun 판정 틀의 거주 조건은 수도권(서울·인천·경기) 고정이다. 수도권 밖 권역 공고
+# (전국 8권역 목록 '❶서울·인천·경기❷대전·세종·충남…'·모집권역 구분 없이·권역 제한 완화)를 그 틀로 판정하면 틀린 '지원 가능'·'지원 불가'가
+# 난다 — 원문에서 수도권 권역이라고 확인될 때만 판정하고, 다른 권역이거나 확인하지 못하면 막는다(안전 쪽). 모집권역을 읽어 그 권역으로
+# 판정하는 것은 이번 범위가 아니다. 수도권 표기(2026 수집 공고 원문): '(수도권거주자만신청가능)', '수도권(서울·경기·인천)에거주하는자에
+# 한하여신청가능', '모집권역[서울·경기·인천]에거주하는자만신청가능'.
+CAPITAL_AREA_TEMPLATES = frozenset({"lh.deundeun"})
+_CAP3 = r"(?:서울|경기|인천)[·ㆍ,](?:서울|경기|인천)[·ㆍ,](?:서울|경기|인천)"
+_NONCAP = r"(?:대전|세종|충남|충북|충청|광주|전남|전북|전라|제주|대구|경북|경남|경상|부산|울산|강원)"
+CAPITAL_AREA = re.compile(rf"수도권거주자만신청가능|수도권\({_CAP3}\)에거주하는자(?:에한하여|만)신청가능|모집권역\[{_CAP3}\]에거주하는자만신청가능")
+# 목록 안의 '❶서울·인천·경기'는 수도권 표기가 아니다 — ❷ 이후 권역이 있으면 다른 권역 공고. '모집권역구분:서울·경기·인천(예시)…대전거주→
+# 경기신청(X)'처럼 괄호 뒤 예시의 지역 이름은 권역이 아니므로 권역 칸은 괄호·기호 앞까지만 본다.
+OTHER_AREA = re.compile(rf"모집권역구분없이|모집권역제한을?완화|[❷❸❹❺❻❼❽]{_NONCAP}"
+                        rf"|모집권역(?:구분)?:[가-힣·ㆍ,]{{0,20}}?{_NONCAP}|{_NONCAP}[가-힣·ㆍ]{{0,10}}거주자만신청가능")
+
+
+def capital_area_block(template: Optional[str], pages: List[str]) -> Optional[str]:
+    """수도권 고정 판정 틀(든든전세)인데 공고가 수도권 권역이라고 확인되지 않으면 막는 이유. 판정해도 되면 None."""
+    if template not in CAPITAL_AREA_TEMPLATES:
+        return None
+    for i, p in enumerate(pages):
+        m = OTHER_AREA.search(p)
+        if m:
+            return f"수도권 밖 모집권역 공고(p.{i + 1} '{m.group()}') — 판정 틀이 수도권 거주 기준이라 자동 판정하지 않습니다"
+    if not any(CAPITAL_AREA.search(p) for p in pages):
+        return "모집권역이 수도권(서울·인천·경기)인지 공고문에서 확인하지 못해 자동 판정하지 않습니다"
+    return None
 
 
 def variant_notice(template: Optional[str], pages: List[str]) -> Optional[str]:
