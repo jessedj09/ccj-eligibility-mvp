@@ -7,6 +7,7 @@
 - 실제 PostgreSQL 시험은 TEST_DATABASE_URL이 있을 때만(CI postgres 서비스) — 임시 스키마를 만들고 지운다.
 """
 import base64
+import json
 import os
 import re
 import uuid
@@ -226,6 +227,37 @@ def test_postgres_repo_round_trip():
     finally:
         with psycopg.connect(TEST_URL, autocommit=True) as c:
             c.execute(f'DROP SCHEMA IF EXISTS "{schema}" CASCADE')
+
+
+def test_resend_mailer_sends_own_user_agent(monkeypatch):
+    """Resend 요청에 User-Agent를 지정한다 — urllib 기본값(Python-urllib)은 Cloudflare가 403 error 1010으로 막는다(12-10 운영 가입 실패)."""
+    import mailer
+    seen = {}
+
+    class Resp:
+        status = 200
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    def fake_urlopen(req, timeout=None):
+        seen["ua"], seen["auth"], seen["url"] = req.get_header("User-agent"), req.get_header("Authorization"), req.full_url
+        seen["body"] = json.loads(req.data.decode("utf-8"))
+        return Resp()
+
+    monkeypatch.setattr(mailer.urllib.request, "urlopen", fake_urlopen)
+    monkeypatch.setenv("CCJ_MAIL_BACKEND", "resend")
+    monkeypatch.setenv("RESEND_API_KEY", "re_test")
+    monkeypatch.setenv("CCJ_MAIL_FROM", "청약 포청천 <no-reply@mail.example.com>")
+    m = mailer.mailer_from_env()
+    assert isinstance(m, mailer.ResendMailer)
+    m.send("a@example.com", "s", "코드는 123456 입니다")
+    assert seen["ua"] == "ccj-api/1.0" and not seen["ua"].startswith("Python-urllib")
+    assert seen["auth"] == "Bearer re_test" and seen["url"] == "https://api.resend.com/emails"
+    assert seen["body"]["from"] == "청약 포청천 <no-reply@mail.example.com>" and seen["body"]["to"] == ["a@example.com"]
 
 
 def test_e2e_switches_file_mailer_and_memory_accounts(monkeypatch, tmp_path):
