@@ -81,6 +81,7 @@ def test_old_deundeun_analysis_is_not_bridged(monkeypatch):
     made = datetime(2026, 12, 8, 12, 0, tzinfo=timezone.utc)              # NO_STALE_BEFORE 이후
     assert analysis.stale_usable(made, "lh.national_rental")
     assert not analysis.stale_usable(made, DD)
+    assert not analysis.stale_usable(made, None)                          # 판정 틀을 모르면 잇지 않음(안전 쪽)
     import api.main as api
     seen = []
     monkeypatch.setattr(analysis, "stale_usable", lambda at, template=None: seen.append(template) or False)

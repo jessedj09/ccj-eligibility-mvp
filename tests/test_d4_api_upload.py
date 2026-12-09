@@ -290,8 +290,8 @@ def test_previous_engine_analysis_is_used_until_reanalyzed(n12, unregistered, mo
     monkeypatch.setattr(analysis, "NO_STALE_BEFORE", "2026-12-03T00:00:00+09:00")
     assert client.post("/evaluate", json=body).status_code == 404
     monkeypatch.undo()
-    assert not analysis.stale_usable(datetime(2026, 12, 1, 12, 0, tzinfo=timezone.utc))   # 기본값: 장부 수정판 전 분석은 잇지 않음
-    assert analysis.stale_usable(made)
+    assert not analysis.stale_usable(datetime(2026, 12, 1, 12, 0, tzinfo=timezone.utc), snap["template"])   # 기본값: 장부 수정판 전 분석은 잇지 않음
+    assert analysis.stale_usable(made, snap["template"])
     monkeypatch.setenv(api.PUBLIC_ENV, "1")
     monkeypatch.setattr(api, "get_store", lambda: Old())
     api._stale.clear()

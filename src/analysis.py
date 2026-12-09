@@ -56,9 +56,10 @@ NO_STALE_BEFORE: Optional[str] = "2026-12-02T08:15:00+09:00"   # ISO 시각 — 
 NO_STALE_TEMPLATES = frozenset({"lh.deundeun"})
 
 
-def stale_usable(created_at, template: Optional[str] = None) -> bool:
-    """이전 판 분석을 이어 써도 되는가(STALE_OK이고 NO_STALE_BEFORE 이후에 만든 것, 잇지 않는 판정 틀이 아님)."""
-    if not STALE_OK or template in NO_STALE_TEMPLATES:
+def stale_usable(created_at, template: Optional[str]) -> bool:
+    """이전 판 분석을 이어 써도 되는가(STALE_OK이고 NO_STALE_BEFORE 이후에 만든 것, 판정 틀이 있고 잇지 않는 틀이 아님).
+    판정 틀을 모르면(None) 잇지 않는다 — 안전 쪽(검토 지적 12-10)."""
+    if not STALE_OK or template is None or template in NO_STALE_TEMPLATES:
         return False
     if not NO_STALE_BEFORE:
         return True
