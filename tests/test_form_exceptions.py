@@ -41,16 +41,38 @@ def test_asset_exclusions_match_the_notice_text_the_ledger_treats_as_definition(
 
 
 def test_help_is_shown_on_every_home_and_asset_question():
+    """예외·제외 목록은 입력란 아래 짧은 help가 아니라 '자세히'(detail)에 있다(2026-12-10 베타 UX A단계 — help는 한 줄)."""
     forms = [F.fields_for({"home_ownership", "total_assets"}), F.master_form()["fields"], F.basic_form()["fields"]]
+    seen = 0
     for fields in forms:
         by = {f["name"]: f for f in fields}
         for name in ("home_ownership", "master.home_household"):
             if name in by:
-                assert by[name]["help"] == F.OWNERSHIP_HELP
+                seen += 1
+                assert by[name]["help"] == F.OWNERSHIP_HELP and "자세히" in F.OWNERSHIP_HELP
+                detail = " ".join(by[name]["detail"])
+                assert all(t in detail for _, t in F.OWNERSHIP_EXCEPTIONS) and "부속토지는 총자산에는 넣습니다" in detail
         for name in ("total_assets", "master.assets_household"):
             if name in by:
-                assert by[name]["help"] == F.ASSETS_HELP
-    assert "부속토지는 총자산에는 넣습니다" in F.OWNERSHIP_HELP and "종중" in F.ASSETS_HELP
+                seen += 1
+                assert by[name]["help"] == F.ASSETS_HELP and "자세히" in F.ASSETS_HELP
+                detail = " ".join(by[name]["detail"])
+                assert all(t in detail for _, t in F.ASSET_EXCLUSIONS) and "종중" in detail and "부속토지는 넣습니다" in detail
+    assert seen == 6
+
+
+def test_help_is_one_short_line():
+    """입력란 아래 help는 한 줄(40자 안팎) — 길면 사용자가 다 읽지 못한다(베타 피드백 '총자산 설명이 너무 구구절절'). 긴 설명은 detail로.
+    추가 확인 사실(fact.*)의 help는 extra_facts(분석 판) 소관이라 여기서 보지 않는다."""
+    import notices_data
+    inputs = set()
+    for n in notices_data.ALL_NOTICES.values():
+        for ls in n.layers.values():
+            inputs |= set(ls.inputs)
+    forms = [F.fields_for(inputs), F.master_form()["fields"], F.basic_form()["fields"]]
+    long = {(f["name"], f["help"]) for fields in forms for f in fields
+            if f.get("help") and not f["name"].startswith(F.FACT_PREFIX) and len(f["help"]) > 50}
+    assert not long, long
 
 
 def test_named_asset_exclusion_category_matches_when_the_ledger_has_it():

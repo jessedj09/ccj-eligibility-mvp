@@ -24,13 +24,19 @@ STUDENT = ["재학중", "입학예정", "복학예정", "취업준비생"]
 
 HOUSEHOLD_HELP = ("신혼부부는 부부 2인 이상입니다. 예비신혼부부는 신청자 본인과 예비배우자, 공고일 기준 동일 세대에 등재된 "
                   "직계존속·비속을 포함한 '혼인으로 구성될 세대' 기준이며 2인 이상입니다. 한부모는 본인과 자녀를 포함합니다.")
-CHILD_HELP = ("출생자녀 가산은 공고문 기준대로 자동 계산합니다: 2023.3.28. 이후 출생(입양·태아 포함) 자녀가 1명이라도 있으면 "
-              "그 이전에 태어난 기존 미성년 자녀도 합산해 최대 2명, 이후 출생 자녀가 없으면 0명입니다. 가산 기준일 이후 출생 여부와 "
-              "미성년 여부는 선택한 공고의 공고일로 판단합니다.")
-SUBSCRIPTION_HELP = ("미가입이어도 대부분의 계층은 '입주 전까지'만 가입하면 되므로 현재 자격에는 영향이 없습니다"
-                     "(우선공급 배점에는 영향 가능).")
-REGION_HELP = ("이 공고는 순위 지역(서울특별시·연접 시 등)이 신청 자격을 가릅니다. 시·군 단위로 골라 주세요. '해당없음'은 그런 곳이 "
-               "없다는 뜻입니다(예: 소득이 없어 소득 근거지가 없음, 대학생이 아님).")
+# 입력란 아래 help는 한 줄(40자 안팎), 나머지는 '자세히'(detail)로 접는다(2026-12-10 베타 UX A단계 — "총자산 설명이 너무 길어 다 읽지
+# 못함"). 문구만 옮겼다: 판정·항목·순서 불변. HOUSEHOLD_HELP·OWNERSHIP_EXCEPTIONS·ASSET_EXCLUSIONS는 판정자 문맥(judge_context.basis —
+# API 판정자에게 보내는 판정 틀 설명)도 읽으므로 이름·내용을 그대로 두고, 입력란에는 짧은 문구(HOUSEHOLD_SHORT 등)를 쓴다.
+HOUSEHOLD_SHORT = "본인을 포함한 세대 인원입니다(넣는 사람은 '자세히')."
+CHILD_HELP = "출생자녀 가산은 공고문 기준대로 자동 계산합니다."
+CHILD_DETAIL = (
+    "2023.3.28. 이후 출생(입양·태아 포함) 자녀가 1명이라도 있으면 그 이전에 태어난 기존 미성년 자녀도 합산해 최대 2명입니다.",
+    "이후 출생 자녀가 없으면 0명입니다.",
+    "가산 기준일 이후 출생 여부와 미성년 여부는 선택한 공고의 공고일로 판단합니다.",
+)
+SUBSCRIPTION_HELP = "대부분 입주 전까지만 가입하면 됩니다(우선공급 배점엔 영향 가능)."
+REGION_HELP = "순위 지역(서울특별시·연접 시 등)이 자격을 가릅니다. 시·군으로 고르세요."
+REGION_DETAIL = ("'해당없음'은 그런 곳이 없다는 뜻입니다(예: 소득이 없어 소득 근거지가 없음, 대학생이 아님).",)
 # 전국 공통 예외(2026-11-16 사용자 결정 (i) — 피드백 세션 전달): 공고문의 이 문장들은 조항 장부에서 '무관'(OWNERSHIP_EXCEPTION·정의)으로
 # 두는 대신 입력할 때 알려 준다. 모르고 그대로 입력하면 틀린 '지원 불가'가 나올 수 있어서(예: 종중 토지를 총자산에 넣음).
 # 목록은 장부 범주와 짝(tests/test_form_exceptions.py가 대조) — 장부에 예외를 더하면 여기에도 더할 것.
@@ -50,11 +56,14 @@ ASSET_EXCLUSIONS = (
     ("초지로서소유자", "축산업 허가를 받은 소유자의 사업장 주소 초지"),
     ("산지로서소유자", "소유자와 농업확인서상 농업인이 같은 산지"),
 )
-OWNERSHIP_HELP = ("아래 경우는 공고문에서 '주택을 소유하지 않은 것'으로 보기도 합니다 — 가진 주택이 이것뿐이고 신청할 공고문에 같은 규정이 "
-                  "있으면 '무주택'을 고르세요: " + " · ".join(t for _, t in OWNERSHIP_EXCEPTIONS) +
-                  ". 단, 그 주택과 부속토지는 총자산에는 넣습니다.")
-ASSETS_HELP = ("총자산은 부동산(건물+토지)·자동차 등(공고에 따라 금융자산·부채 포함) 가액입니다. 다음 부동산은 빼고 입력하세요: " +
-               " · ".join(t for _, t in ASSET_EXCLUSIONS) + ". '주택으로 보지 않는' 주택이라도 그 주택과 부속토지는 넣습니다.")
+OWNERSHIP_HELP = "집 지분·분양권도 '주택보유'입니다. 무주택으로 보는 예외는 '자세히'."
+OWNERSHIP_DETAIL = ("아래 경우는 공고문에서 '주택을 소유하지 않은 것'으로 보기도 합니다 — 가진 주택이 이것뿐이고 신청할 공고문에 같은 "
+                    "규정이 있으면 '무주택'을 고르세요: " + " · ".join(t for _, t in OWNERSHIP_EXCEPTIONS) +
+                    ". 단, 그 주택과 부속토지는 총자산에는 넣습니다.")
+ASSETS_HELP = "부동산·자동차 등 가액(공고에 따라 금융자산·부채 포함). 빼는 부동산은 '자세히'."
+ASSET_EXCLUSION_DETAIL = ("부동산은 건물+토지입니다. 다음 부동산은 빼고 입력하세요: " +
+                          " · ".join(t for _, t in ASSET_EXCLUSIONS) + ".",
+                          "'주택으로 보지 않는' 주택이라도 그 주택과 부속토지는 넣습니다.")
 # 입력 도움말 '자세히'(2026-12-02 사용자 승인 초안 B-2, 피드백 세션 전달) — 공고 전체 훑기 측정(실공고 4건, 274줄 중 전국 공통 266)에서
 # 공고마다 되풀이되는 산정 규정을 기존 입력란 아래 접힌 목록으로 알린다(질문 수 불변). 판정에는 쓰지 않는다 — 사용자가 맞게 입력하도록.
 HOME_DETAIL = (
@@ -63,9 +72,13 @@ HOME_DETAIL = (
     "공고문에 같은 내용이 있으면 '무주택'으로 볼 수 있는 경우: 상속받은 집 지분을 부적격 통보 후 3개월 안에 판 경우 · "
     "사업자가 팔려고 지은 집이나 직원 숙소로 지은 집 · 사람이 살 수 없는 폐가, 없어진 집, 집이 아닌 용도로 쓰는 건물 · "
     "무허가 건물 · 상속·증여로 받은 분양권.",
+    OWNERSHIP_DETAIL,
     "기준일은 공고가 나온 날(입주자모집공고일)입니다.",
 )
 HOUSEHOLD_DETAIL = (
+    "신혼부부는 부부 2인 이상, 한부모는 본인과 자녀를 포함합니다.",
+    "예비신혼부부는 본인·예비배우자와 공고일 기준 같은 세대에 등재된 직계존속·비속을 포함한 '혼인으로 구성될 세대' 기준이며 "
+    "2인 이상입니다.",
     "넣는 사람: 본인, 배우자(따로 살아 등본이 달라도), 같은 등본의 부모·조부모(배우자 쪽 포함), 같은 등본의 자녀·손자녀와 "
     "그 배우자(며느리·사위), 배 속의 태아.",
     "배우자가 등본을 따로 두고 있으면, 그 등본에 있는 배우자의 부모·조부모와 두 사람의 자녀도 넣습니다"
@@ -81,6 +94,7 @@ CAR_DETAIL = (
     "총자산에는 승합차·화물차·오토바이까지 세대의 차 값을 모두 더합니다.",
 )
 ASSET_DETAIL = (
+    *ASSET_EXCLUSION_DETAIL,
     "땅은 면적 × 개별공시지가, 건물은 공시가격(없으면 시가표준액)으로 계산합니다.",
     "입출금 통장은 최근 3개월 평균 잔액, 예금·적금은 지금 잔액입니다.",
     "주식·펀드는 시세, 보험은 지금 해지하면 받을 돈, 연금저축은 잔액입니다.",
@@ -92,7 +106,7 @@ SINGLE_PARENT_DETAIL = ("한부모는 자녀와 같은 등본에 있어야 합�
 STUDENT_DETAIL = ("방송통신대 같은 원격대학, 사내대학, 대학원은 여기서 말하는 대학이 아닙니다.",
                   "입학·복학 예정이면 공고일 현재 합격하거나 복학이 정해져 있어야 합니다.")
 ROOKIE_DETAIL = ("예술활동증명을 받은 예술인도 사회초년생이 될 수 있습니다.",)
-EXTRA_HELP = "순위·유형마다 필요한 정보가 다릅니다. 모르는 항목은 '모름'으로 두면 그 순위는 '추가 정보 필요'로 표시됩니다."
+EXTRA_HELP = "모르는 항목은 '모름'으로 두세요(그 순위는 '추가 정보 필요')."
 
 REGION_LABELS = {
     "residence_area": "본인 거주지(주민등록상)",
@@ -115,7 +129,7 @@ CHOICE_FIELDS = {
                           ["장애인", "국가유공자(상이 1~7급)", "보훈보상대상자(상이 1~7급)", "5·18민주화운동부상자(장해 1~14급)",
                            "고엽제후유의증환자(경도 이상)", "국가유공자에 준하는 군경(상이 1~7급)", "해당없음"]),
 }
-REGIONAL_INDUSTRY_NOTE = "콘텐츠산업 종사자·부천시 추천자는 신청 후 부천시가 자격을 확인하므로 '수동 확인'으로 표시됩니다."
+REGIONAL_INDUSTRY_NOTE = "콘텐츠산업 종사자·부천시 추천자는 부천시가 확인해 '수동 확인'으로 표시됩니다."
 # C4(매입임대 등): 복지 자격·부모 정보·취업 여부 — 순위·유형 판정에 쓰는 항목
 WELFARE_OPTIONS = ["생계·의료·주거급여 수급자", "교육급여만 수급", "차상위계층", "해당없음"]
 C4_CHOICES = {
@@ -176,8 +190,9 @@ def region_options() -> List[str]:
 
 
 CITY_LABEL = "거주 시·군·구(주민등록상)"
-CITY_HELP = ("시·군 단위 거주 요건이 있는 공고(비수도권 영구임대 등)에만 씁니다. 경기도는 위 거주지(시·군)로 충분해 묻지 않습니다. "
-             "모르면 '모름'으로 두세요 — 그 공고는 '추가 정보 필요'로 남습니다.")
+CITY_HELP = "시·군 거주 요건이 있는 공고에만 묻습니다. 모르면 '모름'으로 두세요."
+CITY_DETAIL = ("비수도권 영구임대 등 시·군 단위 거주 요건이 있는 공고에만 씁니다. 경기도는 위 거주지(시·군)로 충분해 묻지 않습니다.",
+               "'모름'이면 그 공고는 '추가 정보 필요'로 남습니다.")
 
 
 def city_field(section: str) -> Dict:
@@ -188,7 +203,7 @@ def city_field(section: str) -> Dict:
     groups = city_groups()
     return _f(CITY_FIELD, CITY_LABEL, "select", section, options=[n for names in groups.values() for n in names],
               unknown=True, options_by={"field": "residence_area", "groups": groups},
-              show_if={"field": "residence_area", "in": list(groups)}, ask_only=True, help=CITY_HELP)
+              show_if={"field": "residence_area", "in": list(groups)}, ask_only=True, help=CITY_HELP, detail=CITY_DETAIL)
 
 
 def _regions_meta() -> Dict:
@@ -205,7 +220,7 @@ def fields_for(inputs) -> List[Dict]:
         _f("marital_status", "혼인 상태", "select", BASIC, options=MARITAL, default="미혼", detail=SINGLE_PARENT_DETAIL),
         _f("home_ownership", "주택 소유", "select", BASIC, options=["무주택", "주택보유"], default="무주택", help=OWNERSHIP_HELP,
            detail=HOME_DETAIL),
-        _f("household_size", "가구원수(판정 대상)", "int", BASIC, min=1, max=10, default=1, help=HOUSEHOLD_HELP,
+        _f("household_size", "가구원수(판정 대상)", "int", BASIC, min=1, max=10, default=1, help=HOUSEHOLD_SHORT,
            detail=HOUSEHOLD_DETAIL),
         _f("dual_income", "맞벌이 여부", "bool", BASIC, default=False),
     ]
@@ -224,7 +239,7 @@ def fields_for(inputs) -> List[Dict]:
         out.append(_f("marriage_date", "혼인신고일", "date", BASIC, nullable=True,
                       show_if={"field": "marital_status", "in": ["혼인중"]}))
     out.append(_f("children_birth_dates", "자녀(태아 포함) — 세대별 주민등록표에 등재된 미성년 자녀 생년월일", "children", BASIC,
-                  help=CHILD_HELP, max=8))
+                  help=CHILD_HELP, detail=CHILD_DETAIL, max=8))
     out += [
         _f("monthly_income", "월소득(원)", "amount", MONEY),
         _f("total_assets", "총자산(원)", "amount", MONEY, help=ASSETS_HELP, detail=ASSET_DETAIL),
@@ -235,7 +250,8 @@ def fields_for(inputs) -> List[Dict]:
             for f, label in SUBSCRIPTION_INTS.items() if f in inputs]
     regions = [f for f in REGION_LABELS if f in inputs]
     for i, f in enumerate(regions):
-        out.append(_f(f, REGION_LABELS[f], "region", REGION, unknown=True, **({"help": REGION_HELP} if i == 0 else {})))
+        out.append(_f(f, REGION_LABELS[f], "region", REGION, unknown=True,
+                      **({"help": REGION_HELP, "detail": REGION_DETAIL} if i == 0 else {})))
         if f == "residence_area" and CITY_FIELD in inputs:
             out.append({**city_field(REGION), "ask_only": False})     # 공고 하나의 양식 — 그 공고가 읽으므로 바로 묻는다
     for f, (label, opts) in CHOICE_FIELDS.items():
@@ -287,7 +303,7 @@ def master_form() -> Dict:
         *[_f(f, label, "int", MONEY, min=0, max=600, default=0, show_if={"field": "has_subscription_account", "in": [True]})
           for f, label in SUBSCRIPTION_INTS.items()],
         _f("children_birth_dates", "세대별 주민등록표에 등재된 미성년 자녀 생년월일(태아는 출산예정일)", "children", CHILDREN,
-           help=CHILD_HELP, max=8),
+           help=CHILD_HELP, detail=CHILD_DETAIL, max=8),
     ]
     fields += [_f(f, REGION_LABELS[f], "region", REGION, unknown=True)
                for f in ("residence_area", "income_base_area", "school_area", "spouse_residence_area",
