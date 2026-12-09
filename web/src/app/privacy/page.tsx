@@ -19,8 +19,8 @@ export default function Privacy() {
           <table className="w-full min-w-[30rem]">
             <thead><tr><th className={th}>구분</th><th className={th}>항목</th><th className={th}>목적</th></tr></thead>
             <tbody>
-              <tr><td className={td}>회원가입(필수)</td><td className={td}>이메일, 비밀번호(복원할 수 없는 형태로 변환해 저장), 동의 일시</td>
-                <td className={td}>회원 확인·로그인, 비밀번호 재설정 안내</td></tr>
+              <tr><td className={td}>회원가입(필수)</td><td className={td}>이메일, 비밀번호(복원할 수 없는 형태로 변환해 저장), 동의 일시, 가입·마지막 로그인 일시</td>
+                <td className={td}>회원 확인·로그인, 비밀번호 재설정 안내, 회원 관리(1년 미접속 파기, 가입 현황 집계)</td></tr>
               <tr><td className={td}>내 조건(선택)</td><td className={td}>생년월일, 혼인 상태·혼인일, 자녀 생년월일, 가구원수, 소득·자산·자동차가액, 주택 소유,
                 거주지, 청약통장 가입 정보 등 이용자가 입력한 판정 조건</td><td className={td}>저장한 조건으로 공고 지원 자격 판정</td></tr>
               <tr><td className={td}>판정만 할 때</td><td className={td}>판정에 입력한 조건</td>
@@ -43,20 +43,21 @@ export default function Privacy() {
 
       <section className={card} id="overseas">
         <h2 className="mb-2 text-base font-semibold">3. 처리 위탁과 국외 이전</h2>
-        <p className="mb-2">회원 정보와 저장한 조건은 아래 업체의 서버에 보관·처리됩니다. 데이터베이스가 국외(싱가포르)에 있어 가입할 때 국외 이전에 동의를 받습니다.</p>
+        <p className="mb-2">회원 정보와 저장한 조건은 아래 업체의 서버에 보관·처리됩니다. 일부 업체의 서버가 국외에 있어 가입할 때 국외 이전에 동의를 받습니다.</p>
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[30rem]">
-            <thead><tr><th className={th}>업체(국가)</th><th className={th}>하는 일</th><th className={th}>이전 항목·방법</th><th className={th}>보유 기간</th></tr></thead>
+          <table className="w-full min-w-[36rem]">
+            <thead><tr><th className={th}>업체</th><th className={th}>국가</th><th className={th}>하는 일</th><th className={th}>이전 항목·방법</th><th className={th}>보유 기간</th></tr></thead>
             <tbody>
-              <tr><td className={td}>Neon(데이터베이스, AWS 싱가포르)</td><td className={td}>회원 정보·저장한 조건 보관</td>
+              <tr><td className={td}>Neon(데이터베이스)</td><td className={td}>싱가포르</td><td className={td}>회원 정보·저장한 조건 보관</td>
                 <td className={td}>1의 회원가입·내 조건 항목, 가입·저장할 때 암호화된 통신으로 전송(내 조건은 암호화해 저장)</td>
                 <td className={td}>탈퇴·1년 미접속 파기 때까지</td></tr>
-              <tr><td className={td}>Render(판정 서버, 싱가포르)</td><td className={td}>판정·회원 요청 처리</td>
+              <tr><td className={td}>Render(판정 서버)</td><td className={td}>싱가포르</td><td className={td}>판정·회원 요청 처리</td>
                 <td className={td}>요청을 처리하는 동안만(저장하지 않음)</td><td className={td}>처리 즉시</td></tr>
-              <tr><td className={td}>Vercel(화면 서버, 미국 등)</td><td className={td}>화면 제공·로그인 상태 전달</td>
+              <tr><td className={td}>Vercel(화면 서버)</td><td className={td}>미국 등</td><td className={td}>화면 제공·로그인 상태 전달</td>
                 <td className={td}>로그인 상태 쿠키(이메일·조건은 보관하지 않음)</td><td className={td}>로그인 유지 기간(30일)</td></tr>
-              <tr><td className={td}>메일 발송 대행(베타 공개 전 확정)</td><td className={td}>인증 코드 메일 발송</td>
-                <td className={td}>이메일 주소·인증 코드</td><td className={td}>발송 즉시(업체 보관 정책은 확정 때 적습니다)</td></tr>
+              <tr><td className={td}>Plus Five Five, Inc.(Resend, 메일 발송)</td><td className={td}>미국</td>
+                <td className={td}>회원가입·비밀번호 재설정 인증 코드 메일 발송</td>
+                <td className={td}>이메일 주소, 인증 코드가 담긴 메일 내용(암호화된 통신으로 전송)</td><td className={td}>수탁자의 발송 기록 보관 기간(30일)</td></tr>
             </tbody>
           </table>
         </div>

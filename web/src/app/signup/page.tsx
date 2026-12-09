@@ -9,7 +9,7 @@ import { AccountError, signupStart, signupVerify } from "@/lib/account";
 const CONSENTS: [string, React.ReactNode][] = [
   ["terms", <>이용약관에 동의합니다(<Link href="/terms" target="_blank" className="underline">보기</Link>)</>],
   ["privacy", <>개인정보 수집·이용에 동의합니다(<Link href="/privacy" target="_blank" className="underline">보기</Link>)</>],
-  ["overseas", <>개인정보 국외 이전(데이터베이스가 싱가포르에 있음)에 동의합니다(<Link href="/privacy#overseas" target="_blank" className="underline">보기</Link>)</>],
+  ["overseas", <>개인정보 국외 이전에 동의합니다(자세히는 처리방침 3절, <Link href="/privacy#overseas" target="_blank" className="underline">보기</Link>)</>],
 ];
 
 export default function Signup() {
