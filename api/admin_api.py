@@ -18,7 +18,7 @@ from typing import Dict, List, Optional
 
 from fastapi import APIRouter, Depends, Header, HTTPException
 
-router = APIRouter(prefix="/admin")
+router = APIRouter(prefix="/admin", include_in_schema=False)   # 공개 /openapi.json·/docs에도 싣지 않는다(404와 같은 이유)
 log = logging.getLogger("ccj.admin")
 NOT_FOUND = "없는 주소입니다."
 
