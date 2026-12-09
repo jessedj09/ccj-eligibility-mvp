@@ -56,7 +56,7 @@ export default function About() {
 
       <section className={card}>
         <h2 className="mb-2 text-base font-semibold">지원 범위</h2>
-        <p className="mb-3">사업마다 판정하는 방법이 다릅니다. &lsquo;등록 공고&rsquo;는 사람이 원문과 대조해 검증한 공고이고(목록에서 고르기),
+        <p className="mb-3">사업마다 판정하는 방법이 다릅니다. &lsquo;등록 공고&rsquo;는 사람이 원문과 대조해 검증한 공고이고,
           &lsquo;새 공고 자동 판정&rsquo;은 처음 올린 공고문을 자동으로 읽어 판정하는 것입니다. 원문에서 확인하지 못한 조건이나 판정 틀에
           없는 조건이 있으면 &lsquo;지원 가능&rsquo; 대신 &lsquo;보류&rsquo;로 두고 확인할 원문 위치를 알려 드립니다.</p>
         <div className="overflow-x-auto">
@@ -122,7 +122,7 @@ export default function About() {
       <section className={card}>
         <h2 className="mb-2 text-base font-semibold">이용 제한</h2>
         <p>공고문 PDF는 20MB까지 올릴 수 있습니다. 처음 올리는 큰 공고문은 분석에 1~2분 걸릴 수 있고, 같은 공고를 다시 올리면 바로 결과가
-          나옵니다. 등록된 공고는 &lsquo;목록에서 고르기&rsquo;로 바로 판정할 수 있습니다.</p>
+          나옵니다. 등록된 공고는 원문 PDF를 올리면 바로 판정합니다.</p>
       </section>
     </div>
   );
