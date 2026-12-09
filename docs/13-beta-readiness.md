@@ -635,6 +635,8 @@ R1 0단계 결과(파싱 세션, 11-14, 브랜치 dual-read 커밋 전): 등록 
   흥신소는 잇지 않으면 예비로 내려가고 수도권 밖 공고는 지역 대조(_preview_layers region)로 '공고문 확인'. template=None이면 잇지만 ok 분석엔 template이
   늘 있음(draft.py:149) — `is None` 보강은 선택. 시험 31 통과(test_deundeun_area·test_d4_api_upload).
   사용자 병합 승인(12-10) → 운영 순서: ① ops-batch-help-admin 213ebfd(help-r2+admin-hide-r2와 0줄 차이) ② deundeun-region-3(None 보강·시험 수) 재검토 뒤 병합.
+  → deundeun-region-3 **f50a80d 통과**: 기반 ops-batch-help-admin-r 7ec9015(master 7e1f6d4 메일 수정 위, 213ebfd와 CLAUDE.md 빼고 같음), 3bcd45e·c268b76 =
+  4ebc12a·56b3539(CLAUDE.md 제외 diff 같음), e43f024 template 기본값 삭제·None이면 잇지 않음(호출처 main.py:268·시험 둘 모두 넘김), 시험 수 2100. 관련 시험 54 통과.
 - front-admin a7effe7(/admin 서비스 관리, web/만): **통과**. 화면 404는 안내용이고 실제로 막는 곳은 API admin_user. 중계 허용에 members 없음, 쓰기는 Origin==x-forwarded-host
   + 쿠키 SameSite=Lax 이중. 참고: API가 잠들면 관리자도 404, 운영 Render CCJ_ADMIN_EMAILS 필요(없으면 404 — 안전 쪽).
 - R2(gemma, 미분류 문장 빼기): **불합격** — 독립 30×5에서 놓침 4(6·17번), 효과도 작음(82계층 중 풀리는 것 a 7·b 2·c 0). 대기열 정렬 신호로만.
