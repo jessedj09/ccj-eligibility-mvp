@@ -49,13 +49,13 @@ def test_help_is_shown_on_every_home_and_asset_question():
         for name in ("home_ownership", "master.home_household"):
             if name in by:
                 seen += 1
-                assert by[name]["help"] == F.OWNERSHIP_HELP and "자세히" in F.OWNERSHIP_HELP
+                assert by[name]["help"] == F.OWNERSHIP_HELP
                 detail = " ".join(by[name]["detail"])
                 assert all(t in detail for _, t in F.OWNERSHIP_EXCEPTIONS) and "부속토지는 총자산에는 넣습니다" in detail
         for name in ("total_assets", "master.assets_household"):
             if name in by:
                 seen += 1
-                assert by[name]["help"] == F.ASSETS_HELP and "자세히" in F.ASSETS_HELP
+                assert by[name]["help"] == F.ASSETS_HELP
                 detail = " ".join(by[name]["detail"])
                 assert all(t in detail for _, t in F.ASSET_EXCLUSIONS) and "종중" in detail and "부속토지는 넣습니다" in detail
     assert seen == 6

@@ -27,7 +27,7 @@ HOUSEHOLD_HELP = ("신혼부부는 부부 2인 이상입니다. 예비신혼부�
 # 입력란 아래 help는 한 줄(40자 안팎), 나머지는 '자세히'(detail)로 접는다(2026-12-10 베타 UX A단계 — "총자산 설명이 너무 길어 다 읽지
 # 못함"). 문구만 옮겼다: 판정·항목·순서 불변. HOUSEHOLD_HELP·OWNERSHIP_EXCEPTIONS·ASSET_EXCLUSIONS는 판정자 문맥(judge_context.basis —
 # API 판정자에게 보내는 판정 틀 설명)도 읽으므로 이름·내용을 그대로 두고, 입력란에는 짧은 문구(HOUSEHOLD_SHORT 등)를 쓴다.
-HOUSEHOLD_SHORT = "판정에 넣는 가구원 수입니다(형제자매 제외 — 넣는 사람은 '자세히')."   # '세대 인원'은 등본 인원(형제자매 포함)으로 읽혀 기준이 올라감(검토 12-10)
+HOUSEHOLD_SHORT = "본인·배우자·같은 등본의 직계가족 수(태아 포함)"   # '세대 인원'은 등본 인원(형제자매 포함)으로 읽혀 기준이 올라감(검토·사용자 승인 12-10)
 CHILD_HELP = "출생자녀 가산은 공고문 기준대로 자동 계산합니다."
 CHILD_DETAIL = (
     "2023.3.28. 이후 출생(입양·태아 포함) 자녀가 1명이라도 있으면 그 이전에 태어난 기존 미성년 자녀도 합산해 최대 2명입니다.",
@@ -35,7 +35,7 @@ CHILD_DETAIL = (
     "가산 기준일 이후 출생 여부와 미성년 여부는 선택한 공고의 공고일로 판단합니다.",
 )
 SUBSCRIPTION_HELP = "대부분 입주 전까지만 가입하면 됩니다(우선공급 배점엔 영향 가능)."
-REGION_HELP = "순위 지역(서울특별시·연접 시 등)이 자격을 가릅니다. 시·군으로 고르세요."
+REGION_HELP = "주민등록상 사는 곳(경기는 시·군까지)을 고르세요."     # 거주지 칸에만(대학·근무처 칸은 라벨이 설명)
 REGION_DETAIL = ("'해당없음'은 그런 곳이 없다는 뜻입니다(예: 소득이 없어 소득 근거지가 없음, 대학생이 아님).",)
 # 전국 공통 예외(2026-11-16 사용자 결정 (i) — 피드백 세션 전달): 공고문의 이 문장들은 조항 장부에서 '무관'(OWNERSHIP_EXCEPTION·정의)으로
 # 두는 대신 입력할 때 알려 준다. 모르고 그대로 입력하면 틀린 '지원 불가'가 나올 수 있어서(예: 종중 토지를 총자산에 넣음).
@@ -60,7 +60,7 @@ OWNERSHIP_HELP = "집 지분·분양권도 '주택보유'입니다. 무주택으
 OWNERSHIP_DETAIL = ("아래 경우는 공고문에서 '주택을 소유하지 않은 것'으로 보기도 합니다 — 가진 주택이 이것뿐이고 신청할 공고문에 같은 "
                     "규정이 있으면 '무주택'을 고르세요: " + " · ".join(t for _, t in OWNERSHIP_EXCEPTIONS) +
                     ". 단, 그 주택과 부속토지는 총자산에는 넣습니다.")
-ASSETS_HELP = "부동산·자동차 등 가액(공고에 따라 금융자산·부채 포함). 빼는 부동산은 '자세히'."
+ASSETS_HELP = "부동산·자동차 등 재산 가액입니다(공고마다 금융자산·부채 포함 여부 다름)."
 ASSET_EXCLUSION_DETAIL = ("부동산은 건물+토지입니다. 다음 부동산은 빼고 입력하세요: " +
                           " · ".join(t for _, t in ASSET_EXCLUSIONS) + ".",
                           "'주택으로 보지 않는' 주택이라도 그 주택과 부속토지는 넣습니다.")
@@ -106,7 +106,7 @@ SINGLE_PARENT_DETAIL = ("한부모는 자녀와 같은 등본에 있어야 합�
 STUDENT_DETAIL = ("방송통신대 같은 원격대학, 사내대학, 대학원은 여기서 말하는 대학이 아닙니다.",
                   "입학·복학 예정이면 공고일 현재 합격하거나 복학이 정해져 있어야 합니다.")
 ROOKIE_DETAIL = ("예술활동증명을 받은 예술인도 사회초년생이 될 수 있습니다.",)
-EXTRA_HELP = "모르는 항목은 '모름'으로 두세요(그 순위는 '추가 정보 필요')."
+EXTRA_HELP = "모르면 '모름'으로 두세요. 해당 공고는 '확인 필요'로 보입니다."
 
 REGION_LABELS = {
     "residence_area": "본인 거주지(주민등록상)",
@@ -192,7 +192,7 @@ def region_options() -> List[str]:
 CITY_LABEL = "거주 시·군·구(주민등록상)"
 CITY_HELP = "시·군 거주 요건이 있는 공고에만 묻습니다. 모르면 '모름'으로 두세요."
 CITY_DETAIL = ("비수도권 영구임대 등 시·군 단위 거주 요건이 있는 공고에만 씁니다. 경기도는 위 거주지(시·군)로 충분해 묻지 않습니다.",
-               "'모름'이면 그 공고는 '추가 정보 필요'로 남습니다.")
+               "'모름'이면 그 공고는 '확인 필요'로 남습니다.")
 
 
 def city_field(section: str) -> Dict:
@@ -251,7 +251,8 @@ def fields_for(inputs) -> List[Dict]:
     regions = [f for f in REGION_LABELS if f in inputs]
     for i, f in enumerate(regions):
         out.append(_f(f, REGION_LABELS[f], "region", REGION, unknown=True,
-                      **({"help": REGION_HELP, "detail": REGION_DETAIL} if i == 0 else {})))
+                      **({"help": REGION_HELP} if f == "residence_area" else {}),
+                      **({"detail": REGION_DETAIL} if i == 0 else {})))
         if f == "residence_area" and CITY_FIELD in inputs:
             out.append({**city_field(REGION), "ask_only": False})     # 공고 하나의 양식 — 그 공고가 읽으므로 바로 묻는다
     for f, (label, opts) in CHOICE_FIELDS.items():
@@ -285,7 +286,7 @@ def master_form() -> Dict:
         _f("marital_status", "혼인 상태", "select", BASIC, options=MARITAL, default="미혼", detail=SINGLE_PARENT_DETAIL),
         _f("marriage_date", "혼인신고일", "date", BASIC, show_if={"field": "marital_status", "in": ["혼인중"]}),
         _f("household_size", "가구원수(무주택세대구성원 전원, 태아 포함)", "int", BASIC, min=1, max=10, default=1,
-           help="예비신혼부부는 혼인으로 구성될 세대 기준입니다.", detail=HOUSEHOLD_DETAIL),
+           help=HOUSEHOLD_SHORT, detail=HOUSEHOLD_DETAIL),
         _f("house_head_status", "세대주/세대원(등본 기준)", "select", BASIC, options=["세대주", "세대원"], unknown=True),
         _f("dual_income", "맞벌이(본인·배우자 모두 근로·사업소득)", "bool", BASIC, default=False),
         _f(MASTER + "home_self", "본인 주택 소유", "select", BASIC, options=["무주택", "주택보유"], unknown=True),
