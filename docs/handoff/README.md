@@ -48,7 +48,7 @@
 | (화면 B단계) | — | 화면 세션이 사용자와 세부 확인 중 | 위와 함께 |
 | `old-host-redirect` | aa03daf | CI·Vercel 미리보기 성공 | 예전 주소 → justicepo.com 308(/api/cron/ 제외). 사용자가 12-13 무렵 결정 |
 | `front-admin`·`front-admin-r` | a7effe7·bbe61cb | CI·검토 통과 | **보류**(12-10 사용자 결정): 관리자 계정·`CCJ_ADMIN_EMAILS` 없음. 관리자 계정·핵심만 CMS를 나중에 함께 |
-| `review/eval-r4` | — | 검토 세션 로컬 | docs/13 검토 기록. master 반영은 사용자 결정 대기 |
+| `review/eval-r4` | 4ac893a | 검토 세션 로컬(push 안 함) | docs/13 검토 기록. master 반영은 사용자 결정 대기 |
 
 **알려진 문제**: 없음(회원가입 장애는 12-10 해결).
 
@@ -62,7 +62,7 @@
 | **CCJ 화면 개선** ([frontend.md](frontend.md)) | web/ 전체(Next.js). 다른 세션이 web/을 고칠 땐 이 세션과 파일·순서를 먼저 맞춤 | ① B단계 결과 3상태 화면(시안 https://claude.ai/artifact/WPND2Aa4rV2piqeQz9Q4TH, 세부는 사용자와 직접) ② 관리자 화면은 보류 |
 | **CCJ 뒷단 개선** ([backend.md](backend.md)) | src/·api/·rules/reference(백엔드) | 진행 중 없음. B·C단계 과제 2건(FACTS 제목의 '확인 필요' 문구, 대학생 따로 사는 부모 가구원수 안내) |
 | **판정 및 UX 개선** ([judge-ux.md](judge-ux.md)) | 판정 운영(실행마다 보고, 비용, 키, 안전 스위치), 판정 결과가 읽히는 방식. 판정 쪽 표·도구 담당 | ① B단계 서버(b-stage-status3-r) 필드 질문 답·병합 때 다시 올림 ② 12-12 주간 숫자 ③ 개선 ① 산정 문장 보류 측정 → 계획 먼저 |
-| **코드 및 성능 검토** ([code-review.md](code-review.md)) | 독립 검토(코드는 고치지 않음). 판정 결과 표본 대조, 결과는 docs/13 | 다음 검토: B단계 두 브랜치, old-host-redirect. run_id 대조 계속 |
+| **코드 및 성능 검토** ([code-review.md](code-review.md)) | 독립 검토(코드는 고치지 않음). 판정 결과 표본 대조, 결과는 docs/13 | ① run_id마다 1~2일 안에 대조(누적 156·틀림 0 → 12-10부터 2단계: 위험 분류 전수 + a·b·ⓐ 30%·c·g 10% 표본) ② 다음 검토: B단계 3상태(b-stage-status3-r + 화면 브랜치), old-host-redirect(12-13 결정 뒤) ③ 12-08 발견 2건 수정판 확인 ④ dict-general 재배치판·판정 완료 시각 차 보고 |
 | **로그인·회원가입 운영** ([signup.md](signup.md)) | 회원가입·로그인·메일 발송·도메인 운영 | old-host-redirect 적용(12-13 무렵 사용자 결정 뒤) → 다음 수집 회차 확인 |
 | 공고문 파싱 LLM 모델 ([parsing.md](parsing.md)) | 추출기 `tools/sheet_extract.py`. 12-08 밤 종료 | 추출기 일이 생기면 새 세션 |
 
@@ -137,7 +137,7 @@
 
 ## 7. 세션을 다시 열 때 챙길 것
 
-- 이 폴더(master의 `docs/handoff/`)를 먼저 읽는다. 옛 세션 임시 폴더(scratchpad)는 지워질 수 있으니, 남겨야 할 것은 저장소 밖 안전한 곳에 둔다. 홀드아웃 정답은 저장소·다른 세션에 두지 않는다([code-review.md](code-review.md) 2절).
+- 이 폴더(master의 `docs/handoff/`)를 먼저 읽는다. 옛 세션 임시 폴더(scratchpad)는 지워질 수 있으니, 남겨야 할 것은 저장소 밖 안전한 곳에 둔다(검토 세션의 대조 도구·장부는 12-10 `D:\CCJ_review_ops\`로 옮겨 둠). 홀드아웃 정답은 저장소·다른 세션에 두지 않는다([code-review.md](code-review.md) 2절).
 - 작업 폴더(`D:\AICode_study\Proejct_CCJ_*`)는 오래된 브랜치에 머물러 있을 수 있다. 새 일은 최신 master에서 새 브랜치로 시작한다.
 - **사용자 결정 대기**:
   - B단계 시안 세부(화면 세션이 사용자와 확인 중)와 병합 승인
