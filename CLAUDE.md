@@ -98,8 +98,8 @@ Engine**이다.
   원문 대조는 인용문 위치 + 데이터의 월·일·시각이 인용문에 있는지까지(`verify_schedules`). `tests/test_d2_schedule.py`.
   **새 공고를 추가하면 schedules.json에도 접수기간을 넣어야 한다(빠지면 원문 대조가 실패).**
 - **D2b(2026-10-23) 프로필 저장·판정 API**: 저장 파일 형식 `ccj-profile/1`(`src/profile_io.py` — master: 본인·세대 범위 항목,
-  common: 그 밖의 HouseholdProfile 항목, common의 null은 "모름"으로 보존). 판정 요청의 프로필은 저장하지 않는다(로그인해 '내 조건
-  등록하기'에 저장한 조건만 — 아래 '회원·내 조건') — 화면에서
+  common: 그 밖의 HouseholdProfile 항목, common의 null은 "모름"으로 보존). 판정 요청의 프로필은 저장하지 않는다(로그인해 '내 조건'에
+  저장한 조건만 — 아래 '회원·내 조건') — 화면에서
   "내 조건 파일로 저장"으로 내려받고 "불러오기"로 다시 채운다(입력란 대응표 `src/profile_form.py`). 같은 파일이 API `/match`의
   요청 본문이다. API `api/main.py`(FastAPI, `requirements-api.txt` — 화면 배포와 분리): `/health`, `/notices`(접수 상태 포함),
   `/evaluate`, `/match`(only_open·기준 시각). 판정 로직 없음 — src/를 그대로 호출. `tests/test_d2b_profile_api.py`.
@@ -205,7 +205,7 @@ Engine**이다.
   C단계(2026-11-01): 운영자 검토 화면 `pages/9_운영자_검토.py`(대기열·사업별 멈춤·집계), 업로드 횟수 제한(`CCJ_UPLOAD_PER_HOUR`, 기본 0 = 꺼짐 —
   사용자 결정, IP 저장 안 함), 이용 안내 `web /about`.
   2026-11-01: 자동 판정 공개 사업 8종(`draft.PASSING` — 행복주택·SH 신혼/미리내집·SH 장기미임대 추가), 서비스 이름 '청약 포청천'
-  (메뉴 재판소 `/`·청약 흥신소 `/find`·내 조건 등록하기 준비 중).
+  (메뉴 재판소 `/`·청약 흥신소 `/find`·내 조건(당시 이름 '내 조건 등록하기') 준비 중).
   G1(2026-11-01): 1순위 지역 해석기(결정론, 공고별 지역 목록)·주거약자 계층(대학생·트랙형)·조항 장부 오탐 줄이기 — 상세 docs/10 G1.
   G2(2026-11-01): 새 실공고 20건(등록 전 초안 얼림) — 입주자격 완화 공고 판정 중지·'/' 든 조건 ID 보류 버그 수정, N29(신혼Ⅱ 3차)·국민임대 판정 틀 `lh.national_rental`(tools/gen_c6_public.py, N30~N32, 처음 보는 부천 위험 0 — 당시 '공개는 새 공고 2건 더 필요', 11-02 결정으로 공개), 영구임대 판정 틀 `lh.permanent_rental`(N33 양주회천·N34 부천, 별표3 신분 트랙 + 입력 5개 — 당시 '검증용 LH 공고 3건 필요', 지금은 검증 상태를 올리는 절차), 통합공공임대 일반형 `lh.integrated_rental`(2026 기준중위소득 표 `income_standard_median`, N35 평창·N36 강서염창 처음 보는 공고 위험 0 — 일자리연계형은 차단), 식별: 같은 날 같은 사업 후보가 하나여도 단지 이름 확인 — 상세 docs/10 G2.
   G4(2026-11-01): 공공임대(10년·분양전환·50년) 예비입주자 `lh.public_rental`(N37~N44, 처음 보는 공고 5건 위험 0 → PASSING 공개), 새 입력 rewin_restricted·청약통장 기간·횟수 — 상세 docs/10 G4.
@@ -227,7 +227,7 @@ Engine**이다.
   (`sheet_extract.swap_successors`). 결정표 금액이 원문 표의 다른 가구원수 칸에만 있으면 보류(`table_positions`). OCR(Mistral)은 보류.
 - **회원·내 조건(2026-11-03 사용자 결정 — 개인정보 서버 저장 허용)**: `src/accounts.py`(이메일+비밀번호, 6자리 인증 코드 메일 —
   `src/mailer.py`, 비밀번호 scrypt·코드·세션 토큰은 해시만), `api/accounts_api.py`(/auth/*, /me, /me/profiles CRUD·/match — Bearer 토큰).
-  화면은 `web /api/account/[...path]`가 httpOnly 쿠키로 중계, `/signup`·`/login`·`/reset`·`/me`(내 조건 등록하기 — 여러 개·대표·작성 중·
+  화면은 `web /api/account/[...path]`가 httpOnly 쿠키로 중계, `/signup`·`/login`·`/reset`·`/me`(내 조건 — 여러 개·대표·작성 중·
   완성도)·`/privacy`·`/terms`. 내 조건은 ccj-profile/1에서 **민감 항목(SENSITIVE — 수급·장애·국가유공자 등)을 빼고** AES-GCM 암호화
   (`CCJ_PROFILE_KEY` — 만드는 명령·운영 설정은 `docs/11-account-setup.md`), DB는 Neon 싱가포르 그대로 + 가입 때 국외 이전 동의(필수 동의 3개). 탈퇴 즉시 파기, 1년 미접속은
   `tools/purge_accounts.py`(GitHub Actions `purge-accounts` 매주 — 비밀값 `PROD_DATABASE_URL`이 있을 때만). 계정 기능은 공유 저장소와 같은
