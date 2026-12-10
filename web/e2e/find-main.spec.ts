@@ -123,6 +123,24 @@ test("충족 표시(hint)는 그 카드에만 붙고 '지원 가능'이라는 �
   await expect(card.getByTestId("card-status")).not.toContainText("지원 가능");
 });
 
+test("공고가 모두 판정 대상이 아니면 3칸이 막히고 한 줄로 알린다", async ({ page }) => {
+  await page.route((u) => u.port === "8765" && u.pathname === "/find", async (route) => {
+    const res = await route.fetch();
+    const body = await res.json();
+    for (const c of body.items) c.status3 = null;
+    body.status3_counts = { eligible: 0, check: 0, unlikely: 0 };
+    body.status3_keys = { eligible: [], check: [], unlikely: [] };
+    body.unjudged_count = body.items.length;
+    await route.fulfill({ response: res, json: body });
+  });
+  await fillYouth(page);
+  await page.getByRole("radio", { name: "전국" }).check();
+  await page.getByTestId("find-run").click();
+  await expect(page.getByTestId("find-all-unjudged")).toBeVisible();
+  for (const s of S3) await expect(page.getByTestId(`tab-${s}`)).toBeDisabled();
+  await expect(page.getByTestId("group-unjudged")).toBeVisible();
+});
+
 test("서버가 끝내 답하지 않으면 90초 뒤 안내하고 끝없이 기다리지 않는다", async ({ page }) => {
   await page.clock.install();
   await page.route((u) => u.port === "8765" && u.pathname === "/find", () => {});   // 응답하지 않는 서버
