@@ -168,6 +168,11 @@ export default function FindList({ result, questions }: { result: FindResult; qu
         </section>
       )}
 
+      {!tab && unjudged.length > 0 && (
+        <p className="rounded-lg bg-slate-100 p-4 text-sm text-slate-700" data-testid="find-all-unjudged">
+          지금 모집 중인 공고는 모두 자동 판정 대상이 아닙니다. 아래에서 공고를 보고 공식 공고로 자격을 확인하세요.
+        </p>
+      )}
       {result.items.length === 0 && (
         <p className="rounded-lg bg-slate-100 p-4 text-sm text-slate-700" data-testid="find-empty">
           이 조건·지역으로 지금 모집 중인 공고가 없습니다. 지역을 &lsquo;전국&rsquo;으로 넓혀 보세요.
