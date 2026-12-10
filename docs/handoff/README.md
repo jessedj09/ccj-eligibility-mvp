@@ -1,76 +1,82 @@
-# 인수인계 전체 현황 — 청약 포청천(CCJ) · 2026-12-08 밤 기준
+# 인수인계 전체 현황 — 청약 포청천(CCJ) · 2026-12-11 기준
 
-> 계정 전환 전 정리다. 세션별 세부는 같은 폴더의 파일 5개에 있고, 이 문서는 그 요약과 서비스 전체 상태를 담는다.
-> 정리는 운영 세션 `ProjectCCJ_Ops`가 했다.
-> **이 저장소는 공개 저장소다.** 이 폴더에는 비밀값을 쓰지 않는다. 환경변수는 이름과 용도만 적는다.
+> 세션별 세부는 같은 폴더의 파일들에 있다. 이 문서는 그 요약과 서비스 전체 상태를 담는다. 정리는 운영 세션 `ProjectCCJ_Ops`가 한다.
+> 12-08판(계정 전환 전)은 git 이력의 087de02에 있다.
+> **이 저장소는 공개 저장소다.** 이 폴더에는 비밀값·이메일 주소를 쓰지 않는다. 환경변수는 이름과 용도만 적는다.
 
-| 파일 | 세션(12-08 이름) |
+| 파일 | 세션(12-11 이름) |
 |---|---|
 | [frontend.md](frontend.md) | CCJ 화면 개선 — web/ |
 | [backend.md](backend.md) | CCJ 뒷단 개선 — src/·api/ |
-| [judge-ux.md](judge-ux.md) | 판정 및 UX 개선(옛 '2단계 API 판정자') |
+| [judge-ux.md](judge-ux.md) | 판정 및 UX 개선 |
 | [code-review.md](code-review.md) | 코드 및 성능 검토 |
+| [signup.md](signup.md) | 로그인·회원가입 운영(세션 이름 `aicode-study-…`, 12-10 역할 부여) |
 | [parsing.md](parsing.md) | 공고문 파싱 LLM 모델(12-08 밤 종료) |
 
 ## 1. 서비스 구성과 배포 상태
 
 | 구성 | 어디서 | 주소·위치 | 비고 |
 |---|---|---|---|
-| 공개 화면 | Next.js 15 · Vercel | https://ccj-umber.vercel.app (`web/`) | 흥신소(공고 찾기)·재판소(공고 판정)·회원·내 조건 |
-| 판정 API | FastAPI · Render 싱가포르(무료, 잠듦) | https://ccj-api-s87k.onrender.com (`api/`) | `/health`는 DB 무접촉(화면이 서버 깨우기용). `ccj-api.onrender.com`은 **다른 주소** |
-| DB | Neon PostgreSQL 싱가포르 | — | 회원·내 조건(암호화)·수집 공고·분석·판정 기록 |
-| 수집 | Vercel Cron(KST 9·12·15·18·21시) → GitHub `collect-live-notices` | `.github/workflows/collect-live-notices.yml` | 판 파일(analysis.CODE)이 바뀐 master push도 바로 실행. GitHub 예약(정시+30분)은 예비 |
-| 문장 판정 | GitHub `api-judge`(수집이 끝나면 자동) | `.github/workflows/api-judge.yml` | Claude 판정자 둘(`api-opus-5-5-high`·`api-sonnet-5-5-high`). 1회 공고 20건·$2, 월 한도 $80 |
+| 공개 화면 | Next.js 15 · Vercel | **https://justicepo.com**(12-10 연결, www는 이리로 308) · 예전 주소 https://ccj-umber.vercel.app도 살아 있음 (`web/`) | 흥신소(공고 찾기)·재판소(공고 판정)·회원·내 조건 |
+| 판정 API | FastAPI · Render(무료, 잠듦) | https://ccj-api-s87k.onrender.com (`api/`) | `/health`는 DB 무접촉. `/admin/*`은 공개 API 문서에서 숨김, 비관리자 404 |
+| DB | Neon PostgreSQL | — | 회원·내 조건(암호화)·수집 공고·분석·판정 기록 |
+| 인증 메일 | Resend(수탁자 Plus Five Five, Inc.) · 보내는 도메인 mail.justicepo.com | — | 12-10 운영 가입 성공(7e1f6d4 User-Agent 고침 뒤) |
+| 수집 | Vercel Cron(KST 9·12·15·18·21시) → GitHub `collect-live-notices` | `.github/workflows/collect-live-notices.yml` | 판 파일(analysis.CODE)이 바뀐 master push도 바로 실행. GitHub 예약은 예비 |
+| 문장 판정 | GitHub `api-judge`(수집이 끝나면 자동) | `.github/workflows/api-judge.yml` | Claude 판정자 둘. 1회 공고 20건·$2, 월 한도 $80 |
 | 휴면 계정 정리 | GitHub `purge-accounts`(매주) | `.github/workflows/purge-accounts.yml` | 1년 미접속 파기 |
 | 시험 | GitHub `tests`(모든 push) | `.github/workflows/tests.yml` | pytest·web·docker·ui-smoke 4개 |
-| 운영자 화면 | Streamlit Community Cloud 비공개 앱 + 비밀번호 | `app.py`·`ops/` | 12-08 Running(사용자 확인). master push마다 다시 배포. Next.js `/admin`으로 옮기는 중 |
+| 운영자 화면 | Streamlit Community Cloud 비공개 앱 + 비밀번호 | `app.py`·`ops/` | Next.js `/admin`은 만들어 두고 보류(아래) |
 
-**지금 상태(12-08 23시 무렵)**
-- master: `647f5fe`(③ 날짜 칸 직접 입력). master CI, Render, Vercel 모두 성공. `/health` ok(공고 75건).
-- 12-08에 master에 들어간 것(순서대로): `d244d6d` 판정 기록 정리②, `34bd2fc` 화면 A안, `b179f64` 뒷단 A안, `e739152` 흥신소 조회 유지(②-B), `429de45` 재판소 돌아가기 링크 보완, `b47aad7` 고령자복지 표기 보강, `647f5fe` 날짜 칸.
-- 마지막 수집(12-08 21:42 KST, run 48062381395): 자동 분석 12건 중 ok 9, blocked 3. 확정 판정 범위 **86%**(분석 25 / 판정 대상 29), 분석 대기 4건.
-  - 남해창선·영월주천 고령자복지 2건: 둘 다 ok·partial. 예비 판정 비교는 각 120건에 놓침 0.
-  - blocked 3건(익산평화·의정부우정 A-1·울산태화강변 A-2BL)은 분양 잔여세대·추가 모집이다. 12-06 결정에 따른 범위 밖 처리로, 흥신소에는 '실제 공고문 확인필요'로 보인다. 할 일 없음.
-- 마지막 판정(run 48063128043): 2건 15문장, 두 판정자 모두 성공, $0.2474.
+**지금 상태(12-11)**
+- master: `6976e4d`. 시험 수 2100 통과(+33 건너뜀). master CI·Render·Vercel·수집·api-judge 모두 성공.
+- 12-09~12-11에 master에 들어간 것(순서대로):
+  - `2a5e5ed` 안전 스위치 변경 번호(cache-gen)
+  - `f7ca437` 서비스 관리 API(/admin)
+  - `7167582` 베타 A단계 화면(재판소 '목록에서 고르기' 제거, '내 조건'은 로그인 뒤에만)
+  - `0dce465` '내 조건' 이름 통일
+  - `7e1f6d4` 인증 메일 User-Agent
+  - `7ec9015` 입력 도움말 짧게 + /admin 문서 숨김
+  - `f50a80d` 든든전세 수도권 밖 판정 중지
+  - `031eabe` 처리방침(메일 수탁자, 국가명은 표 '국가' 칸에만)·가입 동의 문구
+  - `6976e4d` 인계 문서·'내 조건' 문서 표기
 
 **병합 대기 브랜치**
 
 | 브랜치 | 커밋 | 상태 | 다음 |
 |---|---|---|---|
-| `cache-gen` | 9f9faf8 + 2a5e5ed | CI 성공, 운영 세션 충돌 확인 끝 | **사용자 병합 승인 대기**(운영 DB에 표 1·함수 1·트리거 5 추가) → 병합 뒤 `/health/gens` 첫 응답 확인 |
-| `back-admin` | 9778683 | CI 성공 | cache-gen 뒤 rebase → 시험 수 갱신 → 사용자 승인 |
-| `review/eval-r4` | ecc0b6e | 로컬만(push 안 함) | docs/13 하나. 병합은 사용자 승인 |
-| `handoff-docs` | (이 문서) | — | cache-gen 병합 뒤 master에 fast-forward(사용자 승인) |
+| `b-stage-status3-r` | 94d9941 | CI 성공·검토 통과 | B단계 화면 브랜치와 함께 병합(사용자 승인) |
+| (화면 B단계) | — | 화면 세션이 사용자와 세부 확인 중 | 위와 함께 |
+| `old-host-redirect` | aa03daf | CI·Vercel 미리보기 성공 | 예전 주소 → justicepo.com 308(/api/cron/ 제외). 사용자가 12-13 무렵 결정 |
+| `front-admin`·`front-admin-r` | a7effe7·bbe61cb | CI·검토 통과 | **보류**(12-10 사용자 결정): 관리자 계정·`CCJ_ADMIN_EMAILS` 없음. 관리자 계정·핵심만 CMS를 나중에 함께 |
+| `review/eval-r4` | — | 검토 세션 로컬 | docs/13 검토 기록. master 반영은 사용자 결정 대기 |
 
-**알려진 문제**
-- **회원가입 불가.** 운영 메일 발송이 설정되지 않았다. 원인은 둘 중 하나다: Render에 메일 환경변수 3개가 없거나, Resend가 도메인 인증 전이라 계정 본인 주소로만 보낸다.
-  해결책 후보와 함께 사용자 확인을 기다린다([backend.md](backend.md) 4절 1).
+**알려진 문제**: 없음(회원가입 장애는 12-10 해결).
 
 ## 2. 세션별 역할과 다음 할 일
 
-계정을 바꾸면 세션 이름과 ID가 달라질 수 있다. 세션끼리 보내는 메시지의 받는 이름도 새 이름으로 맞춘다.
+세션을 다시 열면 이름과 ID가 달라질 수 있다. 세션끼리 보내는 메시지의 받는 이름도 새 이름으로 맞춘다.
 
 | 세션 | 역할 | 다음 할 일(우선순위) |
 |---|---|---|
-| **ProjectCCJ_Ops**(운영, 이 문서 작성) | 조정: 착수·병합 알림 받기, 충돌 확인, 병합 뒤 CI·Render·Vercel·수집 확인, 메인 폴더 `D:\AICode_study\Proejct_CCJ`를 master에 맞춤, 기획서(로컬 `기획서/`, 커밋 안 함, .md·.docx 함께), 주간 점검 주관 | ① cache-gen 병합 뒤 확인 ② back-admin 충돌 확인 ③ 기획서에 12-08 병합분 일괄 반영(관리자 페이지는 '진행 중') ④ 처리방침 보완 문구 사용자 승인 → 화면 세션 ⑤ 12-12 주간 점검 ⑥ handoff-docs를 master에 |
-| **CCJ 화면 개선** ([frontend.md](frontend.md)) | web/ 전체(Next.js). 다른 세션이 web/을 고칠 땐 이 세션과 파일·순서를 먼저 맞춤 | ① `/admin` '서비스 관리' 화면(back-admin 병합 뒤, 탭 셋) ② `/privacy` 운영자 열람 문구(회원 목록 탭보다 먼저 배포) ③ 백로그는 사용자가 꺼낼 때 |
-| **CCJ 뒷단 개선** ([backend.md](backend.md)) | src/·api/·rules/reference(백엔드) | ① 회원가입 메일 문제(사용자 답 대기) ② back-admin 병합 ③ 재분석 확정 확인(공개 /find로) ④ 사용자 결정 대기 항목 정리 |
-| **판정 및 UX 개선** ([judge-ux.md](judge-ux.md)) | 판정 운영(실행마다 보고, 비용, 키, 안전 스위치 측정, 비상 CLI 절차서), 판정 결과가 보이고 읽히는 방식(UX). 판정 쪽 표·도구 담당 | ① cache-gen 병합(승인 뒤) ② 판정 실행마다 보고·검토 세션에 run_id ③ 12-12 주간 숫자 ④ 개선 ① 산정 문장이 공고 전체를 보류로 붙잡는 문제 측정 → ② 3층 kind 막음 풀기 ③ 정의·산정형 새 조건(파싱과) ④ DB 비밀번호 교체 목록·API 전용 DB 계정 |
-| **코드 및 성능 검토** ([code-review.md](code-review.md)) | 독립 검토(코드는 고치지 않음). 판정 결과 표본 대조, 결과는 docs/13 | ① run_id마다 1~2일 안에 대조(누적 108·틀림 0, 150까지 전수) ② 12-08 발견 2건 수정판 확인 ③ dict-general 재배치판 확인 ④ 판정 완료 시각 차 보고 |
-| **공고문 파싱 LLM 모델** ([parsing.md](parsing.md)) | 추출기 `tools/sheet_extract.py`. 12-08 밤 세션 종료 | parsing.md의 '남은 확인'(두 공고 판정 가능 여부·비용)은 12-08 21:42 수집에서 이미 끝남(1절). 추출기 일이 생기면 새 세션 필요 |
+| **ProjectCCJ_Ops**(운영, 이 문서 작성) | 유일한 조정 세션. 착수·병합 알림 받기, 충돌 확인, 병합(fast-forward), 병합 뒤 CI·Render·Vercel·수집 확인, 메인 폴더 `D:\AICode_study\Proejct_CCJ`를 master에 맞춤, 기획서(로컬 `기획서/`, 커밋 안 함, .md·.docx 함께), 주간 점검 주관, 베타 UX 개편 총괄 기획 | ① B단계 병합(서버+화면 함께) ② 12-12 주간 점검 ③ 기획서에 12-08~12-11 병합분 일괄 반영 ④ old-host-redirect(12-13 결정 뒤) |
+| **CCJ 화면 개선** ([frontend.md](frontend.md)) | web/ 전체(Next.js). 다른 세션이 web/을 고칠 땐 이 세션과 파일·순서를 먼저 맞춤 | ① B단계 결과 3상태 화면(시안 https://claude.ai/artifact/WPND2Aa4rV2piqeQz9Q4TH, 세부는 사용자와 직접) ② 관리자 화면은 보류 |
+| **CCJ 뒷단 개선** ([backend.md](backend.md)) | src/·api/·rules/reference(백엔드) | 진행 중 없음. B·C단계 과제 2건(FACTS 제목의 '확인 필요' 문구, 대학생 따로 사는 부모 가구원수 안내) |
+| **판정 및 UX 개선** ([judge-ux.md](judge-ux.md)) | 판정 운영(실행마다 보고, 비용, 키, 안전 스위치), 판정 결과가 읽히는 방식. 판정 쪽 표·도구 담당 | ① B단계 서버(b-stage-status3-r) 필드 질문 답·병합 때 다시 올림 ② 12-12 주간 숫자 ③ 개선 ① 산정 문장 보류 측정 → 계획 먼저 |
+| **코드 및 성능 검토** ([code-review.md](code-review.md)) | 독립 검토(코드는 고치지 않음). 판정 결과 표본 대조, 결과는 docs/13 | 다음 검토: B단계 두 브랜치, old-host-redirect. run_id 대조 계속 |
+| **로그인·회원가입 운영** ([signup.md](signup.md)) | 회원가입·로그인·메일 발송·도메인 운영 | old-host-redirect 적용(12-13 무렵 사용자 결정 뒤) → 다음 수집 회차 확인 |
+| 공고문 파싱 LLM 모델 ([parsing.md](parsing.md)) | 추출기 `tools/sheet_extract.py`. 12-08 밤 종료 | 추출기 일이 생기면 새 세션 |
 
 ## 3. 예정된 운영 일정
 
 | 언제 | 무엇 | 누가 |
 |---|---|---|
 | 매일 KST 9·12·15·18·21시 | 수집 → 자동 분석(1회 16건) → api-judge | 자동. 판정 및 UX 개선이 결과 보고 |
-| **12-09 09시** | 정기 수집에서 분석 대기 4건이 처리되는지, api-judge 건수·비용 확인. cache-gen이 그 전에 병합되면 판정 출력에 '노출 시간' 줄이 처음 나옴 | 판정 및 UX 개선 · 운영 |
-| 12-09 이후 | cache-gen 병합(승인 뒤) → back-admin 병합 → `/admin` 화면(처리방침 문구 먼저) | 판정 및 UX 개선 → 뒷단 → 화면 |
-| **12-12 무렵** | 주간 점검: 하루 수집 횟수·Vercel 예약 기록, 노출 시간·`/health/gens` p50/p95, 확정 판정 범위(잔여세대·추가 모집 따로), 월 비용, Streamlit 클라우드 앱 삭제·DB 비밀번호 교체 결정, 병합된 옛 브랜치 정리, 관리자 감사 기록 보관 방식 | 운영 주관, 판정 및 UX 개선이 숫자 제공 |
-| **12-16** | 남해창선·영월주천 고령자복지 접수일·마감. 다음 수집(12-17 09시)에서 두 공고가 마감으로 바뀌어 판정 대상(접수 중·예정만)과 확정 판정 범위 분모에서 빠지는지 확인 | 운영 · 판정 및 UX 개선 |
-| 2027-01-03 | 이 PC의 로컬 검증용 Claude 키 만료. 만료 뒤 필요할 때 새로 만든다(12-05 결정) | 사용자 |
-| 2027-03-05 | 수집 시작용 GitHub 토큰(`GH_COLLECT_DISPATCH_TOKEN`) 만료. 전에 새로 만들어 Vercel에 넣어야 수집이 계속됨 | 사용자 |
-| 베타 공개 전 | 메일 도메인 인증, 처리방침의 개인정보 보호책임자, 관리자 페이지 완성, Render 유료 전환 검토 | 사용자 · 각 세션 |
+| **12-12 무렵** | 주간 점검: 하루 수집 횟수·Vercel 예약 기록, 노출 시간·`/health/gens` p50/p95, 확정 판정 범위(잔여세대·추가 모집 따로), 월 비용, Streamlit 클라우드 앱 삭제·DB 비밀번호 교체 결정, 병합된 옛 브랜치 정리(일괄 승인), 관리자 계정·CMS 재개 시점 | 운영 주관, 판정 및 UX 개선이 숫자 제공 |
+| **12-13 무렵** | 예전 주소 → justicepo.com 이동 적용 여부(새 주소 3일 실사용 뒤) | 사용자 결정 → 로그인·회원가입 운영 |
+| **12-16** | 남해창선·영월주천 고령자복지 마감. 12-17 09시 수집에서 판정 대상·확정 판정 범위 분모에서 빠지는지 확인 | 운영 · 판정 및 UX 개선 |
+| 2027-01-03 | 이 PC의 로컬 검증용 Claude 키 만료(필요할 때 새로) | 사용자 |
+| 2027-03-05 | `GH_COLLECT_DISPATCH_TOKEN` 만료. 전에 새로 만들어 Vercel에 넣어야 수집이 계속됨 | 사용자 |
+| 베타 공개 전 | 처리방침의 개인정보 보호책임자·문의처, 관리자 계정·화면, Render 유료 전환 검토 | 사용자 · 각 세션 |
 
 ## 4. 환경변수·API 키 목록 (이름과 용도만 — 값은 여기에 쓰지 않는다)
 
@@ -81,11 +87,11 @@
 | 이름 | 용도 |
 |---|---|
 | `DATABASE_URL` | 운영 DB(Neon) 주소. 비밀 |
-| `CCJ_CORS_ORIGINS` | API를 부를 수 있는 화면 주소(쉼표로 여럿) |
+| `CCJ_CORS_ORIGINS` | API를 부를 수 있는 화면 주소(쉼표로 여럿 — 12-10 justicepo.com·www 추가, 예전 주소 유지) |
 | `CCJ_AUTO_JUDGE_PUBLIC` | 미등록 공고 자동 판정 공개(=1, 일반 설정) |
 | `CCJ_PROFILE_KEY` | 내 조건 암호화 키. **잃거나 바꾸면 저장한 조건을 못 연다**. 비밀 |
 | `CCJ_MAIL_BACKEND` · `RESEND_API_KEY` · `CCJ_MAIL_FROM` | 인증 코드 메일 발송(Resend). 없으면 가입·비밀번호 재설정이 멈춤. 키는 비밀 |
-| `CCJ_ADMIN_EMAILS` | 관리자 이메일 목록(back-admin 병합 뒤 필요). 저장소에 두지 않음 |
+| `CCJ_ADMIN_EMAILS` | 관리자 이메일 목록. 12-10 기준 **없음**(관리자 작업 재개 때 사용자가 넣음). 저장소에 두지 않음 |
 | `CCJ_UPLOAD_PER_HOUR` | 접속자당 시간당 업로드 상한(선택, 기본 0 = 제한 없음) |
 
 **GitHub Actions**
@@ -129,18 +135,14 @@
 - **화면 원칙(12-06)**: 부가 기능은 최소로, 목적 기능은 쓰기 편하게. 링크·버튼을 늘리는 제안은 아낀다.
 - 사용자에게 보내는 글은 진행 보고까지 모두 한국어로 쓴다.
 
-## 7. 계정 전환 때 챙길 것
+## 7. 세션을 다시 열 때 챙길 것
 
-- **옛 세션 임시 폴더(scratchpad)는 새 계정에서 접근하지 못하거나 지워질 수 있다.**
-  - 검토 세션의 표본 대조 도구와 장부(`ops_check.py`·`verified.json`·`runs/`)는 먼저 저장소 밖의 안전한 곳으로 복사한다. 경로는 [code-review.md](code-review.md) 2절. 홀드아웃 정답은 저장소·다른 세션에 두지 않는다.
-  - 판정 세션의 로컬 시험용 PostgreSQL(EDB 압축본)은 새 계정에서 다시 풀거나 CI로 시험한다.
+- 이 폴더(master의 `docs/handoff/`)를 먼저 읽는다. 옛 세션 임시 폴더(scratchpad)는 지워질 수 있으니, 남겨야 할 것은 저장소 밖 안전한 곳에 둔다. 홀드아웃 정답은 저장소·다른 세션에 두지 않는다([code-review.md](code-review.md) 2절).
+- 작업 폴더(`D:\AICode_study\Proejct_CCJ_*`)는 오래된 브랜치에 머물러 있을 수 있다. 새 일은 최신 master에서 새 브랜치로 시작한다.
 - **사용자 결정 대기**:
-  - cache-gen 병합 승인
-  - 처리방침 보완 문구
-  - Streamlit 클라우드 앱 삭제·DB 비밀번호 교체
-  - 회원가입 메일 해결책((가) 도메인+Resend 인증 / (나) Gmail SMTP / (다) 임시로 관리자만)
-  - 관리자 전용 계정
-  - 지울 브랜치: `back-preview-region`, 화면 옛 브랜치 3개, 병합된 옛 브랜치 100여 개
-  - 검토 발견 ① 계층 쪽 범위 빈틈의 담당(파싱 세션 종료로 미정)
-  - EDB 압축본 사용 확인
-  - `review/eval-r4` 병합
+  - B단계 시안 세부(화면 세션이 사용자와 확인 중)와 병합 승인
+  - 예전 주소 이동(12-13 무렵)
+  - Streamlit 클라우드 앱 삭제·DB 비밀번호 교체(12-12)
+  - 관리자 계정·핵심만 CMS 재개 시점(그때 처리방침 4절 운영자 열람 문구도 함께)
+  - 지울 브랜치(12-12 일괄): 병합된 back-*·deundeun-*·ops-batch-*·mail-user-agent·front 옛 브랜치 등
+  - `review/eval-r4`(docs/13) master 반영
