@@ -21,13 +21,22 @@ async function fillAndFind(page: Page) {
   await expect(page.getByTestId("find-list")).toBeVisible();
 }
 
+// '확인 필요' 칸의 첫 '공고문 올리기' 글자 링크(B단계 — 단추 대신 다음 할 일 문구가 재판소 링크)
+async function uploadLink(page: Page) {
+  await page.getByTestId("tab-check").click();
+  if (await page.getByTestId("find-more").count()) await page.getByTestId("find-more").click();
+  return page.getByTestId("card-upload").first();
+}
+
 async function expectRestored(page: Page, request: import("@playwright/test").APIRequestContext) {
+  await expect(page.getByTestId("find-list")).toBeVisible();                       // 찾았던 조회는 다시 찾고, 입력칸은 접힌다
+  await expect(page.getByTestId("find-summary")).toContainText("만 28세");
+  await page.getByTestId("find-edit").click();
   await expect(field(page, "master.birth_date").locator("input")).toHaveValue("19980301");
   await expect(field(page, "master.income_household").locator("input")).toHaveValue("3,000,000");
   await expect(field(page, "residence_area").locator("select")).toHaveValue("서울특별시");
   await expect(page.getByRole("radio", { name: "임대", exact: true })).toBeChecked();
   await expect(page.getByRole("radio", { name: "전국" })).toBeChecked();
-  await expect(page.getByTestId("find-list")).toBeVisible();                       // 찾았던 조회는 다시 찾는다
   const profile = {
     schema: "ccj-profile/1",
     master: { birth_date: "1998-03-01", home_self: "무주택", home_household: "무주택", income_household: 3000000,
@@ -37,12 +46,12 @@ async function expectRestored(page: Page, request: import("@playwright/test").AP
   const want = await (await request.post(`${API}/find`, {
     data: { profile, at: `${DAY}T12:00:00+09:00`, kind: "임대" },
   })).json();
-  for (const g of want.groups) await expect(page.getByTestId(`count-${g}`)).toHaveText(String(want.counts[g]));
+  for (const s of want.status3_order) await expect(page.getByTestId(`count-${s}`)).toHaveText(String(want.status3_counts[s]));
 }
 
 test("재판소에 다녀와도('흥신소 결과로 돌아가기') 입력·거르기가 남고 다시 찾는다 — 결과가 API와 같다", async ({ page, request }) => {
   await fillAndFind(page);
-  await page.locator('[data-testid="find-card"][data-basis="preview"]').first().getByTestId("card-upload").click();
+  await (await uploadLink(page)).click();
   await expect(page.getByTestId("from-notice")).toBeVisible();
   await page.getByTestId("back-to-find").click();
   await expect(page).toHaveURL(/\/find$/);
@@ -97,7 +106,7 @@ test("보관값의 옛 지역 이름(광주광역시)은 되살릴 때 새 이�
 
 test("이 탭에 흥신소 조회가 없으면(새 탭으로 연 재판소·받은 주소) '결과로 돌아가기' 링크를 보이지 않는다 — 빈 화면으로 보내지 않게", async ({ page, context }) => {
   await fillAndFind(page);
-  const href = await page.locator('[data-testid="find-card"][data-basis="preview"]').first().getByTestId("card-upload").getAttribute("href");
+  const href = await (await uploadLink(page)).getAttribute("href");
   const other = await context.newPage();                                           // Ctrl+클릭·길게 눌러 새 탭·받은 주소와 같다(새 sessionStorage)
   await other.goto(href!);
   await expect(other.getByTestId("from-notice")).toBeVisible();                    // 안내 상자는 그대로

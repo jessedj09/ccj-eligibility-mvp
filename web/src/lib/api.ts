@@ -299,7 +299,11 @@ export function wake(): void {
 
 // ---------------------------------------------------------------- 청약 흥신소 주 흐름(2026-11-11 — 판정 API /find, src/find.py)
 export type FindGroup = "eligible" | "likely" | "needs_info" | "verify" | "unlikely" | "unjudged";
-export type FindLayer = { layer: string; result: FindGroup; verdict: string | null; reasons?: string[] };
+export type FindLayer = { layer: string; result: FindGroup; verdict: string | null; reasons?: string[]; status3?: Status3 | null };
+/** 화면 3상태(B단계, 2026-12-10 사용자 결정 — src/find.py three_state). null = 판정하지 않는 사업(칸에서 빼고 맨 아래 한 줄). */
+export type Status3 = "eligible" | "check" | "unlikely";
+/** 확인 필요 카드의 다음 할 일 — info: 알려 주면 판정(fields), source: 공고문에서 확인, upload: 공고문 올리면 판정, notice: 공식 공고 확인 */
+export type NextAction = { kind: "info" | "source" | "upload" | "notice"; text: string; fields: { field: string; label: string }[] };
 export type FindCard = {
   key: string; source: string; external_id: string; title: string; issuer: string | null; program: string | null;
   kind: "임대" | "분양"; region: string | null; announced: string | null;
@@ -313,11 +317,14 @@ export type FindCard = {
   /** 공고문 분석 상태(묶음 F, src/find.py analysis_state) — 판정 틀이 있는데 이 공고문으로 확정하지 못한 카드만, 그 밖은 null.
    * upload=false(blocked·unused)면 올려도 같은 결과 — '공고문 올리면 바로 확정'을 보이지 않는다(막힌 이유는 basis_note에 있음). */
   analysis?: { state: "no_pdf" | "queued" | "failed" | "blocked" | "unused"; upload: boolean; reason: string | null } | null;
+  status3: Status3 | null; hint: "recent_ok" | null; hint_text: string | null; next_action: NextAction | null; check_rank: number | null;
 };
 export type FindResult = {
   at: string; collected_at: string | null; stale: boolean; notice: string | null;
   labels: Record<FindGroup, string>; groups: FindGroup[]; collapsed: FindGroup[];
   counts: Record<FindGroup, number>; questions: { field: string; label: string; notices: number }[]; items: FindCard[];
+  status3_labels: Record<Status3, string>; status3_order: Status3[]; status3_counts: Record<Status3, number>;
+  status3_hint_count: number; status3_keys: Record<Status3, string[]>; unjudged_count: number;
 };
 export type FindForm = Form & { filters: { kind: { label: string; options: string[]; default: string } } };
 

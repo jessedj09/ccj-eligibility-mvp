@@ -25,65 +25,102 @@ const PROFILE = {
   common: { marital_status: "미혼", household_size: 1, house_head_status: "세대주", residence_area: "서울특별시" },
 };
 
-test("기본 조건만으로 지금 모집 중인 공고를 묶음별로 보여 주고, 건수가 API /find와 같다", async ({ page, request }) => {
+const S3 = ["eligible", "check", "unlikely"] as const;
+type Find = { status3_order: string[]; status3_counts: Record<string, number>; status3_keys: Record<string, string[]>; unjudged_count: number;
+  items: { key: string; status3: string | null; info?: { deposit?: number[] } | null; hint: string | null; next_action: { kind: string; text: string } | null }[] };
+
+// 3상태 칸 건수가 API와 같은지
+async function expectCounts(page: Page, want: Find) {
+  for (const s of S3) await expect(page.getByTestId(`count-${s}`)).toHaveText(String(want.status3_counts[s]));
+  if (want.unjudged_count) await expect(page.getByTestId("count-unjudged")).toHaveText(String(want.unjudged_count));
+}
+// 칸을 열고 카드를 모두 펼친다('N건 더 보기')
+async function openTab(page: Page, s: string) {
+  await page.getByTestId(`tab-${s}`).click();
+  if (await page.getByTestId("find-more").count()) await page.getByTestId("find-more").click();
+}
+
+test("찾으면 입력칸이 '내 조건' 한 줄로 접히고, 3칸 건수가 API /find와 같으며, 공고 있는 첫 칸이 열린다(B단계)", async ({ page, request }) => {
   await fillYouth(page);
-  // 첫 화면은 기본 조건만 — 대학생·복지 자격 같은 추가 항목은 묻지 않는다
-  await expect(field(page, "student_status")).toHaveCount(0);
+  await expect(field(page, "student_status")).toHaveCount(0);                     // 첫 화면은 기본 조건만
   await page.getByRole("radio", { name: "전국" }).check();
   await page.getByTestId("find-run").click();
   await expect(page.getByTestId("find-list")).toBeVisible();
+  await expect(page.getByTestId("find-basic")).toHaveCount(0);                    // 접힘
+  await expect(page.getByTestId("find-summary")).toContainText("만 28세");        // 2026-11-10 기준 만 나이
+  await expect(page.getByTestId("find-summary")).toContainText("세대 월소득 300만 원");
 
-  const want = await (await request.post(`${API}/find`, { data: { profile: PROFILE, at: AT } })).json();
-  for (const g of want.groups) await expect(page.getByTestId(`count-${g}`)).toHaveText(String(want.counts[g]));
-  expect(want.counts.likely + want.counts.eligible).toBeGreaterThan(0);
+  const want: Find = await (await request.post(`${API}/find`, { data: { profile: PROFILE, at: AT } })).json();
+  await expectCounts(page, want);
+  const first = want.status3_order.find((s) => want.status3_counts[s] > 0)!;
+  await expect(page.getByTestId(`tab-${first}`)).toHaveAttribute("aria-selected", "true");
 
-  // 예비 판정 카드: 단서 붙은 '지원 가능' 또는 다른 묶음 + 근거 문장 + 공고문 올리기·분석 요청
-  const preview = page.locator('[data-testid="find-card"][data-basis="preview"]').first();
-  await expect(preview.getByTestId("card-basis")).toContainText("같은 사업 최근 공고");
-  await expect(preview.getByTestId("card-upload")).toBeVisible();
-  // 마이홈 보조 정보(묶음 C): 단지 주소·보증금·월임대료·공급 세대수
-  await expect(page.getByTestId("card-info").first()).toContainText("보증금 1,200만~1,500만 원");
-  await expect(page.getByTestId("card-info").first()).toContainText("공급 40세대");
-  if (want.counts.likely) await expect(page.getByTestId("group-likely")).toContainText("지원 가능 (단, 공고문 내 지원자격 상세 확인 필요)");
+  // 칸마다 카드 순서는 status3_keys 그대로, 카드의 칸 표시도 같다
+  for (const s of S3) {
+    if (!want.status3_counts[s]) {
+      await expect(page.getByTestId(`tab-${s}`)).toBeDisabled();
+      continue;
+    }
+    await openTab(page, s);
+    const keys = await page.getByTestId(`panel-${s}`).locator('[data-testid="find-card"]').evaluateAll((els) => els.map((e) => e.getAttribute("data-key")));
+    expect(keys).toEqual(want.status3_keys[s]);
+  }
+  // 마이홈 보조 정보(묶음 C) — 정보가 있는 카드의 칸을 열어 본다
+  const withInfo = want.items.find((c) => c.info?.deposit && c.status3);
+  if (withInfo) {
+    await openTab(page, withInfo.status3!);
+    await expect(page.locator(`[data-testid="find-card"][data-key="${withInfo.key}"]`).getByTestId("card-info")).toContainText("보증금");
+  }
 
-  // 접힌 묶음(실제 공고문 확인필요·지원 어려움·판정 안 함)은 <details>
-  await expect(page.getByTestId("group-unjudged")).toHaveJSProperty("tagName", "DETAILS");
-  await expect(page.getByTestId("group-unjudged")).not.toHaveAttribute("open", "");
-  if (want.counts.verify) await expect(page.getByTestId("group-verify")).toHaveJSProperty("tagName", "DETAILS");
+  // 조건 수정 → 입력칸이 펼쳐지고 값이 남아 있다, 다시 찾으면 접힌다
+  await page.getByTestId("find-edit").click();
+  await expect(field(page, "master.birth_date").locator("input")).toHaveValue("19980301");
+  await page.getByTestId("find-run").click();
+  await expect(page.getByTestId("find-basic")).toHaveCount(0);
 });
 
-test("예비 카드의 '공고문 올리면 바로 확정'은 재판소로 공고 이름을 넘기고, '분석 요청' 버튼은 없다(2026-12-06 액션 정리)", async ({ page }) => {
+test("확인 필요 카드: 다음 할 일 문구가 API와 같고, 공고문 올리기만 재판소 글자 링크(단추 없음)", async ({ page, request }) => {
   await fillYouth(page);
   await page.getByRole("radio", { name: "전국" }).check();
   await page.getByTestId("find-run").click();
-  const preview = page.locator('[data-testid="find-card"][data-basis="preview"]').first();
-  await expect(preview.getByTestId("card-upload")).toBeVisible();
-  await expect(page.getByRole("button", { name: /분석 요청/ })).toHaveCount(0);
-  await preview.getByTestId("card-upload").click();
+  const want: Find = await (await request.post(`${API}/find`, { data: { profile: PROFILE, at: AT } })).json();
+  test.skip(!want.status3_counts.check, "표본에 확인 필요 카드가 없다");
+  await openTab(page, "check");
+  const byKey = new Map(want.items.map((c) => [c.key, c]));
+  for (const k of want.status3_keys.check) {
+    const card = page.locator(`[data-testid="find-card"][data-key="${k}"]`);
+    const n = byKey.get(k)!.next_action!;
+    await expect(card.getByTestId("card-status")).toContainText(n.text);
+    await expect(card.getByTestId("card-upload")).toHaveCount(n.kind === "upload" ? 1 : 0);
+  }
+  await expect(page.getByRole("button", { name: /분석 요청|올리면 바로 확정/ })).toHaveCount(0);
+  const up = want.items.find((c) => c.next_action?.kind === "upload");
+  test.skip(!up, "표본에 공고문 올리기 카드가 없다");
+  await page.locator(`[data-testid="find-card"][data-key="${up!.key}"]`).getByTestId("card-upload").click();
   await expect(page).toHaveURL(/\/\?from=/);
   await expect(page.getByTestId("from-notice")).toContainText("공고문 PDF를 공식 공고 페이지에서 내려받아 올리면");
 });
 
-test("올려도 확정되지 않는 카드(analysis.upload=false)는 '공고문 올리면 바로 확정'을 보이지 않는다(묶음 F)", async ({ page }) => {
-  let blocked = "";
+test("충족 표시(hint)는 그 카드에만 붙고 '지원 가능'이라는 말은 쓰지 않는다", async ({ page }) => {
+  let hinted = "";
   await page.route((u) => u.port === "8765" && u.pathname === "/find", async (route) => {
     const res = await route.fetch();
     const body = await res.json();
-    const card = body.items.find((c: { basis: string }) => c.basis === "preview");
-    card.analysis = { state: "blocked", upload: false, reason: "시험용 막힘" };
-    blocked = card.key;
+    const k = body.status3_keys.check[0];
+    const card = body.items.find((c: { key: string }) => c.key === k);
+    card.hint = "recent_ok";
+    card.hint_text = "최근 같은 사업 공고 기준 조건 충족";
+    hinted = k;
     await route.fulfill({ response: res, json: body });
   });
   await fillYouth(page);
   await page.getByRole("radio", { name: "전국" }).check();
   await page.getByTestId("find-run").click();
-  await expect(page.getByTestId("find-list")).toBeVisible();
-  const cards = page.locator('[data-testid="find-card"][data-basis="preview"]');
-  expect(await cards.count()).toBeGreaterThan(1);
-  await expect(page.getByTestId("card-upload")).toHaveCount((await cards.count()) - 1);   // 막힌 카드 하나만 빠진다
-  const keys = await cards.evaluateAll((els) => els.map((e) => e.getAttribute("data-key")));
-  expect(keys).toContain(blocked);
-  await expect(cards.nth(keys.indexOf(blocked)).getByTestId("card-upload")).toHaveCount(0);
+  await page.getByTestId("tab-check").click();
+  await expect(page.getByTestId("card-hint")).toHaveCount(1);
+  const card = page.locator(`[data-testid="find-card"][data-key="${hinted}"]`);
+  await expect(card.getByTestId("card-hint")).toHaveText("최근 같은 사업 공고 기준 조건 충족");
+  await expect(card.getByTestId("card-status")).not.toContainText("지원 가능");
 });
 
 test("서버가 끝내 답하지 않으면 90초 뒤 안내하고 끝없이 기다리지 않는다", async ({ page }) => {
@@ -106,34 +143,40 @@ test("지역·임대/분양을 바꾸면 다시 찾고, 생년월일 없이 찾�
   await page.getByRole("radio", { name: "전국" }).check();
   await page.getByTestId("find-run").click();
   await expect(page.getByTestId("find-list")).toBeVisible();
+  await page.getByTestId("find-edit").click();                                     // 거르기는 '조건 수정'에서 — 바꾸면 바로 다시 찾는다
   await page.getByRole("radio", { name: "분양", exact: true }).check();
-  const want = await (await request.post(`${API}/find`, { data: { profile: PROFILE, at: AT, kind: "분양" } })).json();
-  await expect(page.getByTestId("count-unjudged")).toHaveText(String(want.counts.unjudged));
-  await expect(page.locator('[data-testid="find-card"]')).toHaveCount(want.items.length);
+  const want: Find = await (await request.post(`${API}/find`, { data: { profile: PROFILE, at: AT, kind: "분양" } })).json();
+  await expectCounts(page, want);
+  await expect(page.getByTestId("find-basic")).toBeVisible();                     // 거르기를 바꿔도 펼친 채로
 });
 
-test("추가 질문은 '추가정보 요청' 묶음 안 맨 위에 있고, 값을 넣어도 사라지지 않다가 다시 찾으면 답한 항목만 빠진다", async ({ page, request }) => {
+test("추가 질문은 '확인 필요' 칸 카드 위에 있고, 값을 넣어도 사라지지 않다가 다시 판정하면 답한 항목만 빠진다", async ({ page, request }) => {
   await fillYouth(page);
   await field(page, "master.car_household").locator("input").fill("");          // 자동차 가액 모름 → 그 항목을 묻는다
   await page.getByRole("radio", { name: "전국" }).check();
   await page.getByTestId("find-run").click();
-  const group = page.getByTestId("group-needs_info");
-  const q = group.getByTestId("find-questions");                                  // 묶음 안에
+  await page.getByTestId("tab-check").click();
+  const q = page.getByTestId("find-questions");
   await expect(q).toBeVisible();
-  await expect(page.getByTestId("find-questions")).toHaveCount(1);
-  expect(await group.evaluate((g) => {                                           // 묶음 제목 바로 아래, 공고 카드보다 위
-    const box = g.querySelector('[data-testid="find-questions"]')!, card = g.querySelector('[data-testid="find-card"]')!;
-    return Boolean(box.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING);
+  await expect(q.getByRole("heading")).toContainText("더 알려 주시면");
+  expect(await page.evaluate(() => {                                             // 카드 목록보다 위
+    const box = document.querySelector('[data-testid="find-questions"]')!, panel = document.querySelector('[data-testid="panel-check"]')!;
+    return Boolean(box.compareDocumentPosition(panel) & Node.DOCUMENT_POSITION_FOLLOWING);
   })).toBe(true);
   const car = q.locator('[data-field="master.car_household"] input');
   await car.fill("0");
   await expect(q.locator('[data-field="master.car_household"]')).toBeVisible();  // 넣는 순간 사라지지 않는다
-  const before = Number(await page.getByTestId("count-needs_info").textContent());
   await q.getByTestId("find-rejudge").click();
-  const want = await (await request.post(`${API}/find`, { data: { profile: PROFILE, at: AT } })).json();
-  await expect(page.getByTestId("count-needs_info")).toHaveText(String(want.counts.needs_info));
-  expect(want.counts.needs_info).toBeLessThan(before);
+  const want: Find = await (await request.post(`${API}/find`, { data: { profile: PROFILE, at: AT } })).json();
+  await expectCounts(page, want);
   await expect(page.locator('[data-testid="find-questions"] [data-field="master.car_household"]')).toHaveCount(0);  // 답한 항목만 빠진다
+  await expect(page.getByTestId("find-basic")).toHaveCount(0);                   // 다시 판정해도 접힌 채
+  // 다른 칸에는 추가 질문이 없다
+  for (const s of ["eligible", "unlikely"]) {
+    if (!want.status3_counts[s]) continue;
+    await page.getByTestId(`tab-${s}`).click();
+    await expect(page.getByTestId("find-questions")).toHaveCount(0);
+  }
 });
 
 test("흥신소에는 '자세히' 링크가 없고(액션 최소화), /find/all은 주소로 그대로 열린다", async ({ page }) => {

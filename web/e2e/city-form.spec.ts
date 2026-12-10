@@ -88,6 +88,8 @@ test("흥신소 추가 질문의 거주 시·군은 거주 시·도의 시·군�
   await expect(field(page, "residence_city")).toHaveCount(0);                     // 첫 화면에는 없다
   await page.getByRole("radio", { name: "전국" }).check();
   await page.getByTestId("find-run").click();
+  await page.getByTestId("tab-check").click();                                     // 추가 질문은 '확인 필요' 칸에(B단계)
+  await page.getByTestId("find-edit").click();                                     // 거주지는 접힌 입력칸을 펼쳐 바꾼다
 
   const city = page.getByTestId("find-questions").locator('[data-field="residence_city"] select');
   const [gb, jn] = [groups["경상북도"], groups[NEW]];
