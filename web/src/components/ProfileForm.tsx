@@ -389,7 +389,8 @@ export default function ProfileForm({ form, values, onChange, asking = false }: 
           </details>
         ) : (
           <section key={s} data-section={s}>
-            <h3 className="mb-3 border-b border-slate-200 pb-1 text-base font-semibold text-slate-800">{title}</h3>
+            {/* 추가 질문 칸은 항목 이름만으로 충분해 구역 제목을 뺀다(B단계 '짧은 설명') — '모두 해당 없음' 구역은 제목이 뜻을 알려 줘 남긴다 */}
+            {(!asking || allNone) && <h3 className="mb-3 border-b border-slate-200 pb-1 text-base font-semibold text-slate-800">{title}</h3>}
             {body}
           </section>
         );

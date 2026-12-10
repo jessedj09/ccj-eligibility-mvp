@@ -37,6 +37,8 @@ export default function Find() {
   const [judged, setJudged] = useState<Record<string, unknown> | null>(null);   // 이번 결과를 낸 입력(추가 질문은 이것 기준)
   const [me, setMe] = useState<Me | null>(null);
   const [autoRun, setAutoRun] = useState(false);
+  const [editing, setEditing] = useState(false);   // 찾은 뒤 '조건 수정'으로 입력칸을 다시 펼쳤는가(B단계 12-11 결정: 찾으면 한 줄로 접기)
+  const [runId, setRunId] = useState(0);           // 새로 찾을 때마다 결과 탭을 처음(공고 있는 첫 칸)으로
   const listRef = useRef<HTMLDivElement>(null);
   const at = useRef<string | null>(null);
   const kept = useRef<"pending" | "restored" | "fresh">("pending");   // 이 탭에서 쓰던 조회를 되살렸는가(과제 ②-B)
@@ -103,7 +105,8 @@ export default function Find() {
 
   const regions = area === "all" ? null : area === "capital" ? CAPITAL : sido ? [sido] : null;
 
-  async function run(scroll = true) {
+  // fresh: 새로 찾기(입력칸 접고 탭을 처음으로) — 추가 질문 '다시 판정'·거르기 바꾸기는 지금 탭·펼침 그대로
+  async function run(scroll = true, fresh = true) {
     if (!full) return;
     const { profile, errors } = toProfile(full, values);
     if (errors.length) {
@@ -117,6 +120,10 @@ export default function Find() {
       const r = await findOpen(toFile(profile), { at: at.current, regions, kind: kind === "둘 다" ? null : kind });
       setResult(r);
       setJudged(profile);
+      if (fresh) {
+        setEditing(false);
+        setRunId((n) => n + 1);
+      }
       if (scroll) setTimeout(() => revealOnNarrow(listRef.current), 0);
     } catch (e) {
       setError((e as ApiError).message);
@@ -134,7 +141,7 @@ export default function Find() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [autoRun]);
   useEffect(() => {
-    if (result) run(false);
+    if (result) run(false, false);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [kind, area]);
 
@@ -151,79 +158,113 @@ export default function Find() {
   }
   const basicForm: Form = { ...basic, fields: basic.fields };
   const areaLabel: Record<Area, string> = { capital: "수도권(서울·경기·인천)", mine: sido ? `내 시·도(${sido})` : "내 시·도(거주지 선택)", all: "전국" };
-
-  return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-xl font-bold sm:text-2xl">청약 흥신소 <span className="text-base font-medium text-slate-500">지금 지원 가능한 LH·SH 공고</span></h1>
-        <p className="mt-1 text-sm text-slate-600">
-          기본 조건만 넣으면 지금 모집 중인 공고 중 지원할 수 있는 공고를 골라 드립니다. 모르는 항목은 &lsquo;모름&rsquo;으로 두세요 —
-          그 정보가 필요한 공고는 &lsquo;지원가능 판단을 위한 추가정보 요청&rsquo;으로 묶어 무엇을 더 넣으면 되는지 알려 드립니다.
-        </p>
-      </div>
-
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-        <div className="space-y-4 lg:col-span-5">
-          <div className={card} data-testid="find-basic">
-            {loaded && <p className="mb-3 text-sm text-green-800" data-testid="profile-loaded">{loaded}</p>}
-            <ProfileForm form={basicForm} values={values} onChange={(v) => setValues(clearDependents(full, values, v))} />
-            <fieldset className="mt-5 space-y-2 text-sm">
-              <legend className="mb-1 font-medium">{basic.filters.kind.label}</legend>
-              <div className="flex flex-wrap gap-4">
-                {basic.filters.kind.options.map((o) => (
-                  <label key={o} className="flex items-center gap-1">
-                    <input type="radio" name="kind" checked={kind === o} onChange={() => setKind(o)} />{o}
-                  </label>
-                ))}
-              </div>
-            </fieldset>
-            <fieldset className="mt-4 space-y-2 text-sm">
-              <legend className="mb-1 font-medium">지역</legend>
-              <div className="flex flex-wrap gap-4">
-                {(["capital", "mine", "all"] as Area[]).map((a) => (
-                  <label key={a} className="flex items-center gap-1">
-                    <input type="radio" name="area" checked={area === a} onChange={() => setArea(a)} />{areaLabel[a]}
-                  </label>
-                ))}
-              </div>
-            </fieldset>
-            <button type="button" onClick={() => run()} disabled={busy} data-testid="find-run"
-              className="mt-6 w-full rounded-md bg-blue-700 py-2.5 font-semibold text-white hover:bg-blue-800 disabled:opacity-50">
-              {busy ? "찾는 중…" : "지금 지원 가능한 공고 찾기"}
-            </button>
-            {error && <p role="alert" className="mt-3 text-sm text-red-700">{error}</p>}
-            <p className="mt-3 text-xs text-slate-500">
-              {me ? <>저장한 조건은 <Link href="/me" className="underline">내 조건</Link>에서 고칠 수 있습니다.</>
-                : <>입력한 조건은 서버에 저장하지 않습니다.</>}
-            </p>
-          </div>
-        </div>
-
-        <div ref={listRef} className="scroll-mt-4 space-y-6 lg:col-span-7">
-          {!result ? (
-            <div className={`${card} text-sm text-slate-600`}>
-              <span className="hidden lg:inline">왼쪽</span><span className="lg:hidden">위</span>에 기본 조건을 넣고 &lsquo;지금 지원 가능한 공고
-              찾기&rsquo;를 누르면 지금 모집 중인 공고가 여기에 나옵니다.
-            </div>
-          ) : (
-            <FindList result={result} questions={ask && (
-              <div className="rounded-md border border-amber-400 bg-white p-4" data-testid="find-questions">
-                <h3 className="mb-1 text-base font-semibold">이것만 알려 주시면 더 판정합니다</h3>
-                <p className="mb-3 text-xs text-slate-600">
-                  {result.questions.map((q) => `${q.label}(공고 ${q.notices}건)`).join(" · ")} — 아는 대로 넣고 다시 찾으면 그 공고들이 판정됩니다.
-                </p>
-                <ProfileForm form={ask} values={values} onChange={setValues} asking />
-                <div className="mt-4 flex justify-end">
-                  <button type="button" onClick={() => run(false)} disabled={busy} data-testid="find-rejudge"
-                    className="w-full rounded-md bg-amber-600 px-6 py-2.5 text-sm font-semibold text-white hover:bg-amber-700 disabled:opacity-50 sm:w-auto">
-                    다시 찾기
-                  </button>
-                </div>
-              </div>
-            )} />
-          )}
-        </div>
+  const formOpen = !result || editing;
+  const chips = judged ? summaryOf(judged, at.current).concat(kind === "둘 다" ? [] : [kind], [areaLabel[area]]) : [];
+  const asking = ask && result && (
+    <div className="rounded-lg border border-amber-300 bg-white p-4 sm:p-5" data-testid="find-questions">
+      <h2 className="text-base font-bold sm:text-lg">{ask.fields.length > 1 ? "두 가지만" : "한 가지만"} 더 알려 주시면 더 판정합니다</h2>
+      <p className="mb-3 mt-0.5 text-sm text-slate-600">{result.questions.map((q) => `${q.label}(공고 ${q.notices}건)`).join(" · ")}</p>
+      <ProfileForm form={ask} values={values} onChange={setValues} asking />
+      <div className="mt-4 flex justify-end">
+        <button type="button" onClick={() => run(false, false)} disabled={busy} data-testid="find-rejudge"
+          className="min-h-[44px] w-full rounded-md bg-blue-700 px-6 text-sm font-semibold text-white hover:bg-blue-800 disabled:opacity-50 sm:w-auto">
+          다시 판정
+        </button>
       </div>
     </div>
   );
+
+  return (
+    <div className="mx-auto max-w-4xl space-y-5">
+      <div>
+        <h1 className="text-xl font-bold sm:text-2xl">청약 흥신소 <span className="text-base font-medium text-slate-500">지금 지원 가능한 LH·SH 공고</span></h1>
+        {!result && (
+          <p className="mt-1 text-sm text-slate-600">
+            기본 조건만 넣으면 지금 모집 중인 공고를 판정해 드립니다. 모르는 항목은 &lsquo;모름&rsquo;으로 두세요 — 더 필요한 정보는 결과에서 여쭙니다.
+          </p>
+        )}
+      </div>
+
+      {result && judged && (
+        <section aria-label="입력한 조건" data-testid="find-summary"
+          className="flex flex-wrap items-center gap-2 rounded-lg border border-slate-200 bg-white px-4 py-3 shadow-sm">
+          <span className="hidden text-sm text-slate-500 sm:inline">내 조건</span>
+          {/* 휴대폰은 한 줄 글, 넓은 화면은 칩(시안) */}
+          <span className="flex-1 text-sm leading-relaxed text-blue-900 sm:hidden">{chips.join(" · ")}</span>
+          {chips.map((t) => (
+            <span key={t} className="hidden rounded-full bg-blue-50 px-2.5 py-1 text-sm text-blue-900 sm:inline">{t}</span>
+          ))}
+          <button type="button" onClick={() => setEditing((e) => !e)} aria-expanded={editing} data-testid="find-edit"
+            className="shrink-0 sm:ml-auto min-h-[44px] rounded-md border border-blue-200 bg-white px-4 text-sm font-medium text-blue-700 hover:bg-blue-50">
+            {editing ? "접기" : "조건 수정"}
+          </button>
+        </section>
+      )}
+      {loaded && !formOpen && <p className="text-sm text-green-800" data-testid="profile-loaded">{loaded}</p>}
+
+      {formOpen && (
+        <div className={card} data-testid="find-basic">
+          {loaded && <p className="mb-3 text-sm text-green-800" data-testid="profile-loaded">{loaded}</p>}
+          <ProfileForm form={basicForm} values={values} onChange={(v) => setValues(clearDependents(full, values, v))} />
+          <fieldset className="mt-5 space-y-2 text-sm">
+            <legend className="mb-1 font-medium">{basic.filters.kind.label}</legend>
+            <div className="flex flex-wrap gap-4">
+              {basic.filters.kind.options.map((o) => (
+                <label key={o} className="flex items-center gap-1">
+                  <input type="radio" name="kind" checked={kind === o} onChange={() => setKind(o)} />{o}
+                </label>
+              ))}
+            </div>
+          </fieldset>
+          <fieldset className="mt-4 space-y-2 text-sm">
+            <legend className="mb-1 font-medium">지역</legend>
+            <div className="flex flex-wrap gap-4">
+              {(["capital", "mine", "all"] as Area[]).map((a) => (
+                <label key={a} className="flex items-center gap-1">
+                  <input type="radio" name="area" checked={area === a} onChange={() => setArea(a)} />{areaLabel[a]}
+                </label>
+              ))}
+            </div>
+          </fieldset>
+          <button type="button" onClick={() => run()} disabled={busy} data-testid="find-run"
+            className="mt-6 w-full rounded-md bg-blue-700 py-2.5 font-semibold text-white hover:bg-blue-800 disabled:opacity-50">
+            {busy ? "찾는 중…" : "지금 지원 가능한 공고 찾기"}
+          </button>
+          {error && <p role="alert" className="mt-3 text-sm text-red-700">{error}</p>}
+          <p className="mt-3 text-xs text-slate-500">
+            {me ? <>저장한 조건은 <Link href="/me" className="underline">내 조건</Link>에서 고칠 수 있습니다.</>
+              : <>입력한 조건은 서버에 저장하지 않습니다.</>}
+          </p>
+        </div>
+      )}
+      {error && !formOpen && <p role="alert" className="text-sm text-red-700">{error}</p>}
+
+      {result && (
+        <div ref={listRef} className="scroll-mt-4">
+          <FindList key={runId} result={result} questions={asking} />
+        </div>
+      )}
+    </div>
+  );
+}
+
+// 접힌 입력칸 한 줄 — 이번 결과를 낸 입력(judged)에서 넣은 값만(모름은 뺀다)
+function summaryOf(p: Record<string, unknown>, at: string | null): string[] {
+  const out: string[] = [];
+  const birth = p["master.birth_date"] ?? p["birth_date"];
+  if (typeof birth === "string" && /^\d{4}-\d{2}-\d{2}$/.test(birth)) {
+    const ref = at ? at.slice(0, 10) : new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Seoul" });
+    const [y, m, d] = birth.split("-").map(Number), [ry, rm, rd] = ref.split("-").map(Number);
+    out.push(`만 ${ry - y - (rm < m || (rm === m && rd < d) ? 1 : 0)}세`);
+  } else if (typeof p["age"] === "number") out.push(`만 ${p["age"]}세`);
+  if (typeof p["marital_status"] === "string") out.push(p["marital_status"]);
+  const size = p["household_size"], head = p["house_head_status"];
+  const hh = [typeof size === "number" ? `${size}인 가구` : null, typeof head === "string" ? head : null].filter(Boolean).join(" · ");
+  if (hh) out.push(hh);
+  const area = p["residence_area"], city = p["residence_city"];
+  if (typeof area === "string" && area !== "해당없음") out.push(`${area}${typeof city === "string" ? ` ${city}` : ""} 거주`);
+  if (typeof p["master.home_household"] === "string") out.push(`세대 ${p["master.home_household"]}`);
+  const income = p["master.income_household"];
+  if (typeof income === "number") out.push(`세대 월소득 ${Math.round(income / 10000).toLocaleString("ko-KR")}만 원`);
+  return out;
 }
