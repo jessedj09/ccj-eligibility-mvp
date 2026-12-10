@@ -353,7 +353,7 @@ FACT_PREFIX = "fact."
 ALL_NONE = "모두 해당 없음"
 
 
-FACTS_TITLE_ALL = "추가 확인 — 일부 공고에만 있는 제한입니다. 해당하지 않으면 '모두 해당 없음'을 누르세요(답하지 않으면 그 공고는 '확인 필요')"
+FACTS_TITLE_ALL = "추가 확인 — 일부 공고에만 있는 제한입니다. 해당하지 않으면 '모두 해당 없음'을 누르세요"
 
 
 def all_fact_fields() -> List[Dict]:
@@ -386,7 +386,7 @@ def form_for(notice, layer: str, facts=None) -> Dict:
     return {"announcement_date": notice.announcement_date.isoformat(), "layer": layer,
             "notes": list(notice.meta.get("notes", [])), "sections": [BASIC, MONEY, REGION, LAYER_EXTRA, EXTRA, FACTS],
             "section_titles": {LAYER_EXTRA: f"{layer} 요건",
-                               FACTS: "추가 확인 — 이 공고문에 있는 제한입니다(답하지 않으면 '모름'으로 보고 '확인 필요'로 표시)"},
+                               FACTS: "추가 확인 — 이 공고문에 있는 제한입니다(답하지 않으면 '모름'으로 봅니다)"},
             "fact_prefix": FACT_PREFIX, "all_none": {FACTS: ALL_NONE}, **_regions_meta(), "unknown": UNKNOWN,
             "fields": fields}
 
