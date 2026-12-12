@@ -210,10 +210,9 @@ function TriPick({ id, value, set, described }: { id: string; value: unknown; se
   );
 }
 
-function FieldControl({ f, form, value, values, set, asking, described }: {
-  f: Field; form: Form; value: unknown; values: Values; set: (v: unknown) => void; asking: boolean; described: boolean;
+function FieldControl({ id, f, form, value, values, set, tri, described }: {
+  id: string; f: Field; form: Form; value: unknown; values: Values; set: (v: unknown) => void; tri: boolean; described: boolean;
 }) {
-  const id = `f-${f.name}`;
   switch (f.type) {
     case "age": {
       const a = value as AgeValue;
@@ -275,7 +274,7 @@ function FieldControl({ f, form, value, values, set, asking, described }: {
         </select>
       );
     case "bool":
-      if (asking) return <TriPick id={id} value={value} set={set} described={described} />;  // 질문 글(<p id="…-q">)·안내(…-help)는 ProfileForm이 그린다
+      if (tri) return <TriPick id={id} value={value} set={set} described={described} />;  // 질문 글(<p id="…-q">)·안내(…-help)는 ProfileForm이 그린다
       return (
         <label className="flex items-center gap-2 text-sm">
           <input id={id} type="checkbox" checked={Boolean(value)} onChange={(e) => set(e.target.checked)} />
@@ -358,19 +357,21 @@ function FieldControl({ f, form, value, values, set, asking, described }: {
   }
 }
 
-/** asking: 추가 질문 칸이면 true — ask_only 항목(처음 입력 화면에서는 묻지 않는 것)도 그린다. */
-export default function ProfileForm({ form, values, onChange, asking = false }: {
-  form: Form; values: Values; onChange: (v: Values) => void; asking?: boolean;
+/** asking: 추가 질문 칸이면 true — ask_only 항목(처음 입력 화면에서는 묻지 않는 것)도 그리고, 예·아니오는 세 갈래로 묻는다.
+ * triBool: 처음 입력 양식에서도 세 갈래('잘 모르겠어요' = null)로 물을 예·아니오 항목(재판소 맞벌이 — 체크 상자로는 모름을 고를 수 없다).
+ * idPrefix: 입력칸 id 앞부분 — 한 화면에 기본 양식과 추가 질문 양식을 함께 그리면 추가 질문 쪽을 바꿔 id가 겹치지 않게 한다. */
+export default function ProfileForm({ form, values, onChange, asking = false, triBool = [], idPrefix = "f-" }: {
+  form: Form; values: Values; onChange: (v: Values) => void; asking?: boolean; triBool?: readonly string[]; idPrefix?: string;
 }) {
   const bySection = useMemo(() => {
     const m: Record<string, Field[]> = {};
     for (const f of form.fields) if (asking || !f.ask_only) (m[f.section] ??= []).push(f);
     return m;
   }, [form, asking]);
-  const tri = (f: Field) => asking && f.type === "bool";          // 추가 질문 칸의 예·아니오 → 세 갈래(제목은 <label>이 아니라 <p id>)
+  const tri = (f: Field) => f.type === "bool" && (asking || triBool.includes(f.name));   // 예·아니오 → 세 갈래(제목은 <label>이 아니라 <p id>)
   const askText = (f: Field) => (asking ? ASK_TEXT[f.name] : undefined);
-  const titleOf = (f: Field) => askText(f)?.q ?? f.label;
-  const helpOf = (f: Field) => askText(f)?.help ?? f.help;
+  const titleOf = (f: Field) => askText(f)?.q ?? f.label;                          // 처음 입력 양식은 서버 이름 그대로(다른 칸과 같은 말투)
+  const helpOf = (f: Field) => (asking || triBool.includes(f.name) ? ASK_TEXT[f.name]?.help : undefined) ?? f.help;
 
   return (
     <div className="space-y-6">
@@ -387,12 +388,12 @@ export default function ProfileForm({ form, values, onChange, asking = false }: 
             {bySection[s].filter((f) => visible(f, values)).map((f) => (
               <div key={f.name} className={f.type === "children" ? "sm:col-span-2" : ""} data-field={f.name}>
                 {tri(f)
-                  ? <p id={`f-${f.name}-q`} className="mb-1.5 text-sm font-medium text-slate-800">{titleOf(f)}</p>
-                  : <label htmlFor={`f-${f.name}`} className="mb-1 block text-sm font-medium text-slate-800">{titleOf(f)}</label>}
-                <FieldControl f={f} form={form} value={values[f.name]} values={values} asking={asking} described={Boolean(helpOf(f))}
+                  ? <p id={`${idPrefix}${f.name}-q`} className="mb-1.5 text-sm font-medium text-slate-800">{titleOf(f)}</p>
+                  : <label htmlFor={`${idPrefix}${f.name}`} className="mb-1 block text-sm font-medium text-slate-800">{titleOf(f)}</label>}
+                <FieldControl id={`${idPrefix}${f.name}`} f={f} form={form} value={values[f.name]} values={values} tri={tri(f)} described={Boolean(helpOf(f))}
                   set={(v) => onChange(clearDependents(form, values, { ...values, [f.name]: v }))} />
                 {f.scope && <p className="mt-1 text-xs text-blue-800">이 계층 기준: {f.scope.join(" / ")}</p>}
-                {helpOf(f) && <p id={`f-${f.name}-help`} className="mt-1 text-xs text-slate-500">{helpOf(f)}</p>}
+                {helpOf(f) && <p id={`${idPrefix}${f.name}-help`} className="mt-1 text-xs text-slate-500">{helpOf(f)}</p>}
                 {f.detail && f.detail.length > 0 && (
                   <details className="mt-1 text-xs text-slate-600" data-testid={`detail-${f.name}`}>
                     <summary className="cursor-pointer text-blue-700">자세히</summary>

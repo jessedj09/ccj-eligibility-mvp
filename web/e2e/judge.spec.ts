@@ -111,6 +111,53 @@ test("보류(정보 부족)면 모르는 항목만 다시 묻고, 답하면 바�
   await expect(page.getByTestId("questions")).toHaveCount(0);
 });
 
+// 맞벌이(서버 evaluate-dual df3ffec, 12-13): 재판소도 처음부터 '예 / 아니오 / 잘 모르겠어요'로 묻고 모르면 null로 보낸다 — 서버가 외벌이·맞벌이
+// 두 경우로 판정해 갈리면 보류하고 맞벌이만 다시 묻는다(N1 신혼부부, 2인 부부 월 650만: 외벌이 지원 불가·맞벌이는 아님).
+test("맞벌이는 '잘 모르겠어요'로 시작해 모름으로 보내고, 결과가 갈리면 추가 질문에서 세 갈래로 다시 묻는다", async ({ page, request }) => {
+  const bodies: { profile: Record<string, unknown> }[] = [];
+  page.on("request", (r) => { if (r.method() === "POST" && new URL(r.url()).pathname === "/evaluate") bodies.push(r.postDataJSON()); });
+  await page.goto("/court");
+  await openNotice(page, "N1");
+  await page.getByRole("button", { name: "신혼부부", exact: true }).click();
+  const mainPick = page.getByRole("radiogroup", { name: "맞벌이 여부" });            // 처음 입력 양식은 서버 이름 그대로, 짧은 안내만 같은 말
+  await expect(mainPick.getByRole("radio")).toHaveText(["예", "아니오", "잘 모르겠어요"]);
+  await expect(mainPick.getByRole("radio", { name: "잘 모르겠어요" })).toHaveAttribute("aria-checked", "true");
+  await expect(mainPick).toHaveAccessibleDescription("본인과 배우자 모두 근로·사업소득이 있으면 맞벌이예요.");
+  await expect(page.locator('[data-field="dual_income"] input[type="checkbox"]')).toHaveCount(0);   // 체크 상자로는 모름을 고를 수 없었다
+
+  await page.getByRole("textbox", { name: "생년월일" }).fill("1993-03-01");
+  await page.locator('[data-field="marital_status"] select').selectOption("혼인중");
+  await page.getByRole("textbox", { name: "혼인신고일" }).fill("2024-05-01");
+  await page.locator('[data-field="household_size"] input').fill("2");
+  await fillAmount(page, "monthly_income", "6500000");
+  await fillAmount(page, "total_assets", "50000000");
+  await page.locator('[data-field="car_value"] input').first().fill("0");
+  await page.locator('[data-field="has_subscription_account"] input[type="checkbox"]').check();
+  await page.getByRole("button", { name: "판정하기" }).click();
+  await expect(page.getByTestId("result-title")).toContainText("보류");
+  expect(bodies[0].profile.dual_income).toBeNull();
+  const first = await (await request.post(`${API}/evaluate`, { data: bodies[0] })).json();
+  expect(first.verdict).toBe("NEEDS_INFO");
+  expect(first.questions.map((x: { fields: string[] }) => x.fields)).toEqual([["dual_income"]]);   // 갈린 조건은 맞벌이만 묻는다(소득 등은 이미 넣음)
+
+  const q = page.getByTestId("questions");
+  await expect(q.locator("[data-field]")).toHaveCount(1);
+  const pick = q.getByRole("radiogroup", { name: "맞벌이인가요?" });
+  await expect(pick.getByRole("radio", { name: "잘 모르겠어요" })).toHaveAttribute("aria-checked", "true");
+  await expect(pick).toHaveAccessibleDescription("본인과 배우자 모두 근로·사업소득이 있으면 맞벌이예요.");
+  await expect(page.locator("#f-dual_income")).toHaveCount(1);                        // 한 화면의 두 양식 — 입력칸 id가 겹치지 않는다
+  await expect(page.locator("#q-dual_income")).toHaveCount(1);
+  await pick.getByRole("radio", { name: "아니오" }).click();
+  await expect(mainPick.getByRole("radio", { name: "아니오" })).toHaveAttribute("aria-checked", "true");   // 같은 값을 함께 쓴다
+  await q.getByTestId("rejudge").click();
+  await expect.poll(() => bodies.length).toBe(2);
+  expect(bodies[1].profile.dual_income).toBe(false);
+  const want = await (await request.post(`${API}/evaluate`, { data: bodies[1] })).json();
+  expect(want.verdict).toBe("INELIGIBLE");
+  await expect(page.getByTestId("result-title")).toContainText(GROUP[want.verdict]);
+  await expect(page.getByTestId("questions")).toHaveCount(0);
+});
+
 test("20MB를 넘는 파일은 올리기 전에 알린다", async ({ page }) => {
   await page.goto("/court");
   let uploaded = false;

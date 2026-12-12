@@ -17,6 +17,9 @@ type Picked = { target: Target; title: string; layers: string[]; unsupported: Un
 
 const READING = "공고문을 읽고 분석하는 중입니다…";
 const OPENING = "공고를 여는 중입니다…";
+// 처음부터 '예 / 아니오 / 잘 모르겠어요'로 묻는 예·아니오 — 맞벌이는 모르면(null) 서버가 외벌이·맞벌이 두 경우로 판정하고, 갈리면 다시 묻는다
+// (서버 evaluate-dual df3ffec, 12-13). 체크 상자는 비워 두면 '아니오'(false)로 보내 모름을 고를 수 없었다.
+const TRI_BOOL = ["dual_income"] as const;
 const MAX_MB = 20;   // 서버 한도(api/main.py MAX_UPLOAD)와 같다 — 넘으면 올리기 전에 알린다(피드백 A6)
 
 /** 기다린 시간(초) — 큰 공고문은 읽는 데 오래 걸려 멈춘 것처럼 보이지 않게. */
@@ -196,7 +199,9 @@ export default function Home() {
       const f = await getForm(picked.target, l);
       if (my !== seq.current) return;
       setForm(f);
-      setValues(initialValues(f));
+      const start = initialValues(f);
+      for (const k of TRI_BOOL) if (k in start) start[k] = null;      // 답하기 전까지 모름
+      setValues(start);
     } catch (e) {
       if (my === seq.current) setError((e as Error).message);
     }
@@ -333,7 +338,7 @@ export default function Home() {
               <h2 className="text-base font-semibold">3. 내 정보 — {picked?.title} · {layer}</h2>
               <span className="text-xs text-slate-500">공고일 {form.announcement_date} 기준으로 계산합니다</span>
             </div>
-            <ProfileForm form={form} values={values} onChange={setValues} />
+            <ProfileForm form={form} values={values} onChange={setValues} triBool={TRI_BOOL} />
             <div className="mt-6 flex justify-end">
               <button type="button" onClick={onJudge} disabled={Boolean(busy)}
                 className="w-full rounded-md bg-blue-700 px-6 py-2.5 text-sm font-semibold text-white hover:bg-blue-800 disabled:opacity-50 sm:w-auto">
@@ -369,7 +374,7 @@ export default function Home() {
                 ))}
               </ul>
             </details>
-            <ProfileForm form={ask.form} values={values} onChange={setValues} asking />
+            <ProfileForm form={ask.form} values={values} onChange={setValues} asking idPrefix="q-" />
             <div className="mt-4 flex justify-end">
               <button type="button" onClick={onJudge} disabled={Boolean(busy)} data-testid="rejudge"
                 className="w-full rounded-md bg-amber-600 px-6 py-2.5 text-sm font-semibold text-white hover:bg-amber-700 disabled:opacity-50 sm:w-auto">
