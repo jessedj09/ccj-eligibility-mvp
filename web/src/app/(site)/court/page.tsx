@@ -191,12 +191,14 @@ export default function Home() {
     setResult(null);
     setError("");
     if (picked.unsupported.some((u) => u.name === l)) return;   // 아직 지원하지 않는 계층 — 안내만
+    const my = seq.current;                            // 올리지 않고 읽기만 — 그사이 새 PDF를 올리면 옛 양식은 버린다
     try {
       const f = await getForm(picked.target, l);
+      if (my !== seq.current) return;
       setForm(f);
       setValues(initialValues(f));
     } catch (e) {
-      setError((e as Error).message);
+      if (my === seq.current) setError((e as Error).message);
     }
   }
 
@@ -209,13 +211,16 @@ export default function Home() {
     }
     setError("");
     setBusy("판정하는 중입니다…");
+    const my = seq.current;                            // 판정 중에 새 PDF를 올리면 옛 결과는 새 공고 아래에 붙이지 않는다
     try {
-      setResult(await evaluate(picked.target, layer, profile, facts));
+      const r = await evaluate(picked.target, layer, profile, facts);
+      if (my !== seq.current) return;
+      setResult(r);
       setJudgedProfile(profile);
     } catch (e) {
-      setError((e as Error).message);
+      if (my === seq.current) setError((e as Error).message);
     } finally {
-      setBusy("");
+      if (my === seq.current) setBusy("");
     }
   }
 
