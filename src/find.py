@@ -136,6 +136,19 @@ NEXT_TEXT = {
 }
 RANGE_INCOME_LABEL = "정확한 소득"      # 소득을 범위로 골랐는데 기준선에 걸친 공고의 추가 질문 이름(B2)
 CHECK_RANK = {"hint": 0, INFO: 1, SOURCE: 2, UPLOAD: 3, NOTICE: 4}   # 확인 필요 칸 안 순서(12-10 결정: 충족 표시 → 정보 필요 → 나머지)
+# 충족한 조건 칩(v5 결과 카드 '✓무주택 ✓소득', 2026-12-12 화면 요청) — 조건 분류(RuleCondition.field) → 짧은 이름.
+# 이 공고문으로 확정한 판정(CONFIRMED)의 지원 가능·확인 필요 카드만. 예비 판정은 다른 공고(대표 공고) 기준이라 싣지 않는다.
+MET_CHIPS = {
+    "home_ownership": "무주택", "home_ownership/self_ever_owned_home": "무주택",
+    "monthly_income": "소득", "household_income": "소득", "income(본인+부모)": "소득", "monthly_income/dual_income": "소득",
+    "monthly_income/parents_monthly_income/parents_count": "소득",
+    "total_assets": "자산", "total_assets/parents_total_assets": "자산",
+    "age": "나이", "age_or_social_rookie": "나이",
+    "residence_area": "거주지",
+    "car_value": "자동차", "car_value/parents_car_value": "자동차",
+}
+MET_ORDER = ("무주택", "소득", "자산", "나이", "거주지", "자동차")
+MAX_MET = 3
 
 
 def status3_of(result: str, basis: str) -> Optional[str]:
@@ -195,6 +208,28 @@ def three_state(card: Dict, matches: List[Match], m: MasterProfile, verify_note:
     nxt = _next_action(card, matches, m, verify_note, checks) if s == S_CHECK else None
     rank = None if s != S_CHECK else (CHECK_RANK["hint"] if hint else CHECK_RANK[nxt["kind"]])
     return {"status3": s, "hint": hint, "hint_text": HINT_TEXT.get(hint), "next_action": nxt, "check_rank": rank}
+
+
+def _met_chips(match: Match) -> List[str]:
+    """한 계층 판정에서 충족한 조건 → 칩 이름(MET_ORDER 순, 중복 없음). 트랙은 충족한 트랙의 조건만 센다."""
+    from matcher import _all_conditions
+    r = match.result
+    conds = {c.rule_id: c for c in _all_conditions(match.notice.layers[match.layer].conditions)}
+    ids = list(r.matched)
+    for tid in r.eligible_tracks:
+        ids += r.tracks[tid].matched
+    got = {MET_CHIPS.get(conds[i].field) for i in ids if i in conds}
+    return [c for c in MET_ORDER if c in got]
+
+
+def met_of(card: Dict, matches: List[Match]) -> List[str]:
+    """카드의 충족한 조건(최대 MAX_MET개) — 카드 결과를 낸 계층(같은 결과 계층이 여럿이면 칩이 가장 많은 것, 동률이면 앞 계층) 기준.
+    소득을 범위로 골랐으면 엔진 결과가 두 끝을 합친 것이라 두 끝 모두 충족할 때만 '소득'이 들어간다(income_range.combine)."""
+    if card["basis"] != CONFIRMED or card.get("status3") not in (S_ELIGIBLE, S_CHECK):
+        return []
+    best = {x["layer"] for x in card["layers"] if x["result"] == card["result"]}
+    chips = [_met_chips(mt) for mt in matches if mt.layer in best]
+    return max(chips, key=len, default=[])[:MAX_MET]
 
 
 # ------------------------------------------------------------------ 대표 공고 후보(등록 공고)
@@ -452,6 +487,7 @@ def judge_row(m: MasterProfile, row: Dict, today: date, analyzed: Optional[Calla
         "analysis": state,          # 판정 틀이 있는데 이 공고문으로 확정하지 못한 카드만(그 밖은 None) — analysis_state
     }
     card.update(three_state(card, matches, m, verify_note, rep, checks))
+    card["met"] = met_of(card, matches)
     return card, matches
 
 
