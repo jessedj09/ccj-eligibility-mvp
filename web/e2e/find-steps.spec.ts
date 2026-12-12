@@ -312,9 +312,9 @@ test("추가 질문에 맞벌이 여부가 나오면 '예 / 아니오 / 잘 모�
   const q = (await openQuestions(page))!;
   await expect(q.locator("[data-field]")).toHaveCount(2);
   await expect(q.getByRole("heading", { level: 2 })).toHaveText("두 가지를 더 알려 주시면 다시 판정해요");
-  const benefit = q.getByRole("combobox", { name: "주거급여를 받고 있나요?" });              // 입력 화면용 긴 이름 대신 질문 말투, 법 이름은 아래 작은 글씨
+  const benefit = q.getByRole("combobox", { name: "주거급여를 받거나 받을 자격이 있나요?" });   // 입력 화면용 긴 이름 대신 질문 말투(수급권자도 포함), 법 이름은 아래 작은 글씨
   await expect(benefit.locator("option")).toHaveText(["모름", "수급자", "수급권자", "해당없음"]);
-  await expect(q.locator('[data-field="housing_benefit_status"]')).toContainText("「주거급여법」에 따른 주거급여 수급 여부예요.");
+  await expect(q.locator('[data-field="housing_benefit_status"]')).toContainText("받는 사람은 '수급자', 받을 자격이 있는 사람은 '수급권자'예요(「주거급여법」).");
   await expect(q).not.toContainText("주거급여(「주거급여법」) 수급 여부");
   const pick = q.getByRole("radiogroup", { name: "맞벌이인가요?" });
   await expect(pick).toHaveAccessibleDescription("본인과 배우자 모두 근로·사업소득이 있으면 맞벌이예요.");   // 짧은 안내가 질문과 함께 읽힌다
