@@ -126,10 +126,9 @@ def _verdict(failed, review, unknown) -> str:
 def evaluate_layer(m: MasterProfile, notice: NoticeRuleSet, layer: str) -> EvaluationResult:
     """한 계층 판정. 트랙이 다른 계층 이름(예: 부천 '주거약자' = 지역전략·청년·대학생 중 하나)이면 트랙마다 그 계층의 범위로 판정해 합친다."""
     import income_range
-    pair = income_range.ends(m)
-    if pair is not None:            # 소득을 범위로 골랐으면 두 끝으로 판정해 합친다
-        return income_range.combine(evaluate_layer(pair[0], notice, layer), evaluate_layer(pair[1], notice, layer))
     ruleset = notice.layers[layer]
+    if income_range.splits(m, ruleset.inputs):    # 소득 범위의 두 끝·맞벌이를 모르면 외벌이/맞벌이 — 경우마다 판정해 합친다
+        return income_range.split_eval(m, ruleset.inputs, lambda v: evaluate_layer(v, notice, layer))
     group = next((c for c in ruleset.conditions if c.tracks
                   and all(t.track_id in notice.layers for t in c.tracks)), None)
     base = evaluate(scoped_profile(m, notice, layer), notice, layer)
@@ -222,14 +221,16 @@ def missing_fields(matches: List[Match]) -> Dict[str, int]:
         conds = {c.rule_id: c for c in _all_conditions(x.notice.layers[x.layer].conditions)}
         labels = set()
         unknown_ids = list(x.result.unknown)
+        split = dict(x.result.split)          # 경우를 나눠 갈린 조건 — 그 조건을 가른 항목만(income_range.combine)
         if not x.result.eligible_tracks:      # 충족한 트랙이 있으면 다른 트랙의 미입력은 판정을 막지 않는다
             for sub in x.result.tracks.values():
                 unknown_ids += sub.unknown
+                split.update(sub.split)
         for rid in unknown_ids:
             c = conds.get(rid)
             if c is None:
                 continue
-            labels.update(c.inputs)
+            labels.update(split.get(rid) or c.inputs)
         for field in labels:
             counts[field] = counts.get(field, 0) + 1
     return dict(sorted(counts.items(), key=lambda kv: (-kv[1], _ask_rank(kv[0]))))
