@@ -300,6 +300,8 @@ test("추가 질문에 맞벌이 여부가 나오면 '예 / 아니오 / 잘 모�
     const body = await res.json();
     if (sent.profile.common.dual_income === null || sent.profile.common.dual_income === undefined)
       body.questions = [{ field: "dual_income", label: "맞벌이 여부", notices: 3 }, { field: "housing_benefit_status", label: "주거급여 수급", notices: 1 }];
+    else if (sent.profile.common.has_subscription_account === null)                  // 맞벌이에 답하면 청약통장을 묻는다(같은 세 갈래)
+      body.questions = [{ field: "has_subscription_account", label: "청약통장 가입", notices: 2 }];
     bodies.push(sent);
     await route.fulfill({ response: res, json: body });
   });
@@ -339,9 +341,12 @@ test("추가 질문에 맞벌이 여부가 나오면 '예 / 아니오 / 잘 모�
   await q2.getByTestId("find-rejudge").click();
   await expect.poll(() => bodies.length).toBe(3);
   expect(bodies[2].profile.common.dual_income).toBe(true);
-  const q3 = await openQuestions(page);                                                // 답했으니 맞벌이는 더 묻지 않는다(다른 질문은 남을 수 있음)
-  if (q3) await expect(q3.locator('[data-field="dual_income"]')).toHaveCount(0);
+  const q3 = (await openQuestions(page))!;                                             // 답했으니 맞벌이는 더 묻지 않는다
+  await expect(q3.locator('[data-field="dual_income"]')).toHaveCount(0);
   expect(bodies[2].profile.common.has_subscription_account).toBeNull();               // 묻지 않은 청약통장은 계속 모름
+  const sub = q3.getByRole("radiogroup", { name: "지금 청약통장이 있나요?" });
+  await expect(sub.getByRole("radio", { name: "잘 모르겠어요" })).toHaveAttribute("aria-checked", "true");
+  await expect(sub).toHaveAccessibleDescription("임대는 보통 입주 전까지 가입하면 돼요. 분양은 공고일 기준으로 봐요.");   // 분양은 입주 전 가입으로 안 됨(사용자 결정 12-13)
 });
 
 // 실제 서버 그대로(응답을 바꾸지 않음): 2인 부부·월 650만에 자산·차까지 넣고 맞벌이만 모르면 서버가 '맞벌이 여부'를 묻는다(갈리는 공고가 있을 때만).
@@ -368,6 +373,29 @@ test("실제 서버: 맞벌이만 모르면 '맞벌이 여부'를 묻고, 답하
   await expectSameAsApi(page, request, bodies[1]);
   const again = await openQuestions(page);
   if (again) await expect(again.locator('[data-field="dual_income"]')).toHaveCount(0);
+});
+
+// 맞벌이일 수 없는 사람(미혼·한부모·1인)은 맞벌이를 모름(null)으로 보내도 서버가 외벌이로 판정하고 어디서도 묻지 않는다(서버 find-given-dual 5da56c2).
+// 옛 서버는 다른 입력(총자산)이 빠진 토지임대부 분양(N52) 카드의 '다음 할 일'에 맞벌이 여부를 넣었다 — 이 날짜·조건이 그 경우.
+test("실제 서버: 미혼 1인이 맞벌이를 모르면 카드·추가 질문 어디에도 맞벌이 여부가 나오지 않는다", async ({ page }) => {
+  const profile = { schema: "ccj-profile/1",
+    master: { birth_date: "1993-03-01", income_household: 3500000, home_household: "무주택", home_self: "무주택", car_household: 0 },
+    common: { marital_status: "미혼", residence_area: "서울특별시", household_size: 1, has_subscription_account: true, dual_income: null, children_birth_dates: [] } };
+  type Item = { registered_id: string | null; next_action?: { fields?: { field: string }[] } | null };
+  const got = page.waitForResponse((r) => isFind(r.request()));
+  await seedFind(page, "/find?at=2026-11-01", { profile, area: "all" });
+  const res = await (await got).json() as { items: Item[]; questions: { field: string }[] };
+  expect((await got).request().postDataJSON().profile.common.dual_income).toBeNull();
+  expect(res.items.map((x) => x.registered_id)).toContain("N52");                   // 옛 서버가 맞벌이를 묻던 카드가 결과에 있다
+  for (const x of res.items) expect((x.next_action?.fields ?? []).map((f) => f.field), String(x.registered_id)).not.toContain("dual_income");
+  expect(res.questions.map((q) => q.field)).not.toContain("dual_income");
+  await expect(page.getByTestId("find-list")).toBeVisible();
+  for (const tab of await page.getByTestId("find-counts").getByRole("tab", { disabled: false }).all()) {   // 공고가 있는 모든 탭의 카드 칩에도 없다
+    await tab.click();
+    await expect(page.getByTestId("find-list")).not.toContainText("맞벌이 여부");
+  }
+  const q = await openQuestions(page);
+  if (q) await expect(q.locator('[data-field="dual_income"]')).toHaveCount(0);
 });
 
 test("휴대폰: 4단계가 가로로 넘치지 않고 '다음'이 화면 안에 있다", async ({ page, isMobile }) => {
