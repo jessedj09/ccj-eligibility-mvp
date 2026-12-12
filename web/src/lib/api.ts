@@ -297,6 +297,11 @@ export function wake(): void {
   call("/health").catch(() => {});
 }
 
+/** 서버가 답하는지 — 흥신소 기다림 화면의 '서버 연결' 단계(실제 응답으로만 넘어간다) */
+export function health(): Promise<unknown> {
+  return call("/health");
+}
+
 // ---------------------------------------------------------------- 청약 흥신소 주 흐름(2026-11-11 — 판정 API /find, src/find.py)
 export type FindGroup = "eligible" | "likely" | "needs_info" | "verify" | "unlikely" | "unjudged";
 export type FindLayer = { layer: string; result: FindGroup; verdict: string | null; reasons?: string[]; status3?: Status3 | null };
