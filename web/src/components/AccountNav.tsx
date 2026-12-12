@@ -18,17 +18,18 @@ export default function AccountNav() {
   if (email === undefined) return null;
   if (!email) {
     return (
-      <span className="flex items-center gap-3 text-sm" data-testid="account-nav">
-        <Link href={`/login?next=${encodeURIComponent(path || "/")}`} className="text-slate-700 hover:text-blue-700">로그인</Link>
-        <Link href="/signup" className="rounded-md border border-blue-700 px-2.5 py-1 text-blue-700 hover:bg-blue-50">회원가입</Link>
+      <span className="flex items-center text-sm" data-testid="account-nav">
+        {/* 로그인만(v5, 12-12 사용자 결정) — 회원가입은 로그인 화면의 링크로 */}
+        <Link href={`/login?next=${encodeURIComponent(path || "/")}`}
+          className="ccj-press flex min-h-[40px] items-center rounded-lg border border-[#4A3A2E] px-4 font-medium text-[#EDE6DA] transition-colors duration-200 hover:border-geumsa hover:text-white">로그인</Link>
       </span>
     );
   }
   return (
-    <span className="flex items-center gap-3 text-sm" data-testid="account-nav">
-      <Link href="/me" className="font-medium text-slate-700 hover:text-blue-700" data-testid="nav-profile">내 조건</Link>
-      <span className="hidden text-slate-500 sm:inline" title="로그인한 계정">{email}</span>
-      <button type="button" className="text-slate-700 hover:text-blue-700"
+    <span className="flex items-center gap-4 text-sm text-[#EDE6DA]" data-testid="account-nav">
+      <Link href="/me" className="py-2.5 font-bold hover:text-geum-ink" data-testid="nav-profile">내 조건</Link>
+      <span className="hidden text-[#B9A9A2] lg:inline" title="로그인한 계정">{email}</span>
+      <button type="button" className="py-2.5 hover:text-geum-ink"
         onClick={async () => { await logout().catch(() => null); setEmail(null); router.push("/"); router.refresh(); }}>
         로그아웃
       </button>

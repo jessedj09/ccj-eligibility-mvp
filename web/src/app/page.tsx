@@ -221,8 +221,8 @@ export default function Home() {
     {fromNotice && (
       <p className="rounded-md border border-blue-200 bg-blue-50 p-3 text-sm text-blue-900" data-testid="from-notice">
         &lsquo;{fromNotice}&rsquo; 공고문 PDF를 공식 공고 페이지에서 내려받아 올리면 바로 확정 판정합니다. 한 번 올라온 공고는 분석이 저장돼
-        청약 흥신소 목록에서도 모두 &lsquo;이 공고문 기준&rsquo;으로 바뀝니다.
-        {canBack && <>{" "}<Link href="/find" className="font-medium underline hover:text-blue-700" data-testid="back-to-find">← 청약 흥신소 결과로 돌아가기</Link></>}
+        흥신소 목록에서도 모두 &lsquo;이 공고문 기준&rsquo;으로 바뀝니다.
+        {canBack && <>{" "}<Link href="/find" className="font-medium underline hover:text-blue-700" data-testid="back-to-find">← 흥신소 결과로 돌아가기</Link></>}
       </p>
     )}
     <div className="grid grid-cols-1 gap-6 lg:grid-cols-[22rem_1fr] lg:gap-8">
@@ -260,7 +260,7 @@ export default function Home() {
         )}
       </aside>
 
-      <main className="space-y-6">
+      <div className="space-y-6">
         {busy === READING && <UploadProgress bytes={uploadBytes} />}
         {busy && busy !== READING && (
           <p className="rounded-md bg-blue-50 px-4 py-3 text-sm text-blue-900" role="status" data-testid="busy">{busy}</p>
@@ -334,7 +334,7 @@ export default function Home() {
             </div>
           </div>
         )}
-      </main>
+      </div>
     </div>
     </div>
   );
