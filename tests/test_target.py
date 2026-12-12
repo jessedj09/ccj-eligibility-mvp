@@ -65,7 +65,8 @@ def test_analysis_equals_upload_judge(n12, monkeypatch):
 
 def test_not_found_and_bad_requests(monkeypatch):
     monkeypatch.setenv(api.PUBLIC_ENV, "1")
-    assert client.get("/target", params={"notice_id": "N9999"}).status_code == 404
-    assert client.get("/target", params={"sha256": "0" * 64}).status_code == 404        # 분석 없음
+    for q in ({"notice_id": "N9999"}, {"sha256": "0" * 64}):                          # 없는 공고·분석 없음 — 같은 안내 문구
+        r = client.get("/target", params=q)
+        assert r.status_code == 404 and r.json()["detail"] == api.TARGET_MISS
     assert client.get("/target").status_code == 422
     assert client.get("/target", params={"notice_id": "N12", "sha256": "0" * 64}).status_code == 422
