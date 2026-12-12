@@ -158,9 +158,29 @@ def widening_checks(d, layer: str) -> List[Check]:
             for p, t in widening_for(d, layer)]
 
 
-# 산정 방법 문장('계산 바꿈', 12-13 A안)이 결과를 바꿀 수 있는 조건 — 이 입력을 읽는 조건으로 지원 불가일 때만 확인 필요
-CALC_FIELDS = ("monthly_income", "total_assets", "car_value", "household_size", "parents_monthly_income", "parents_total_assets",
-               "parents_car_value", "real_estate_value")
+# 산정 방법 문장('계산 바꿈', 12-13 A안)이 결과를 바꿀 수 있는 입력 — 문장 낱말로 고른다(검토 12-13: 주택 소유 판정 방법·청약 납입 인정·
+# 출생자녀 산정도 '계산 바꿈'일 수 있음). 그 입력을 읽는 조건으로 지원 불가일 때만 확인 필요. 낱말이 없으면 모든 칸(보수적).
+CALC_GROUPS = (
+    (("소득", "급여", "연금", "수당", "근로"), ("monthly_income", "parents_monthly_income")),
+    (("자산", "부동산", "토지", "건축물", "건물", "부채", "대출", "금융", "예금", "보증금"),
+     ("total_assets", "parents_total_assets", "real_estate_value")),
+    (("자동차", "차량"), ("car_value", "parents_car_value")),
+    (("주택", "분양권", "입주권", "소유"), ("home_ownership", "household_ever_owned_home", "self_ever_owned_home", "owned_home_in_5y")),
+    (("가구원", "세대구성원", "세대원", "주민등록표", "직계존속", "직계비속"), ("household_size", "parents_count")),
+    (("청약", "납입", "저축", "예치"), ("subscription_months", "subscription_payment_count", "subscription_deposit")),
+    (("자녀", "태아", "출산", "출생"), ("children_birth_dates", "young_child_count")),
+)
+CALC_FIELDS = tuple(f for _, fs in CALC_GROUPS for f in fs)
+_TERMS = ("무주택세대구성원",)          # 신청 자격 이름일 뿐 산정 대상이 아닌 낱말 — 고르기 전에 지움
+
+
+def calc_fields(text: str) -> frozenset:
+    """산정 문장이 바꿀 수 있는 입력 칸 — 낱말 묶음으로, 하나도 안 맞으면 CALC_FIELDS 전부."""
+    t = "".join(text.split())
+    for term in _TERMS:
+        t = t.replace(term, "")
+    got = {f for words, fs in CALC_GROUPS if any(w in t for w in words) for f in fs}
+    return frozenset(got or CALC_FIELDS)
 
 
 def compute_for(d, layer: str) -> List[Tuple[int, str]]:
@@ -177,13 +197,18 @@ def compute_for(d, layer: str) -> List[Tuple[int, str]]:
     return out
 
 
-def compute_checks(d, layer: str) -> List[Check]:
-    return [Check("compute", p, f"p.{p} \"{t[:60]}{'…' if len(t) > 60 else ''}\" — 이 공고의 산정 방법대로 다시 계산하면 결과가 달라질 수 있습니다")
-            for p, t in compute_for(d, layer)]
+def _compute_check(p: int, t: str) -> Check:
+    return Check("compute", p, f"p.{p} \"{t[:60]}{'…' if len(t) > 60 else ''}\" — 이 공고의 산정 방법대로 다시 계산하면 결과가 달라질 수 있습니다")
 
 
-def _calc_failed(d, layer: str, failed) -> bool:
-    """지원 불가를 만든 조건 중 산정에 걸리는 입력(CALC_FIELDS)을 읽는 것이 있는가 — 나이·주택 소유 등으로만 불가면 산정과 무관."""
+def compute_checks(d, layer: str, failed=None) -> List[Check]:
+    """failed가 있으면 그 조건들이 읽는 입력과 겹치는 산정 문장만(지원 불가용), 없으면 전부(정보 부족용)."""
+    used = _failed_inputs(d, layer, failed) if failed is not None else None
+    return [_compute_check(p, t) for p, t in compute_for(d, layer) if used is None or calc_fields(t) & used]
+
+
+def _failed_inputs(d, layer: str, failed) -> set:
+    """지원 불가를 만든 조건들이 읽는 입력(갈래 안 조건 포함 — 갈래 묶음은 합집합이라 보수적)."""
     conds = {}
 
     def walk(cs):
@@ -191,7 +216,7 @@ def _calc_failed(d, layer: str, failed) -> bool:
             conds[c.rule_id] = c
             walk([x for t in c.tracks or [] for x in t.conditions])
     walk(d.notice.layers[layer].conditions)
-    return any(set(conds[rid].inputs) & set(CALC_FIELDS) for rid in failed if rid in conds)
+    return {f for rid in failed if rid in conds for f in conds[rid].inputs}
 
 
 def judge(d, profile, layer: str, raw=None):
@@ -217,7 +242,7 @@ def judge(d, profile, layer: str, raw=None):
     # 산정 기준 확인(12-13 A안) — 넓힘과 같은 처리. 지원 불가는 산정에 걸리는 조건으로 불가일 때만
     comp = compute_checks(d, layer)
     if r.verdict == "INELIGIBLE" and not (g.held and set(r.failed) <= set(g.held)):
-        extra = widen + (comp if comp and _calc_failed(d, layer, r.failed) else [])
+        extra = widen + (compute_checks(d, layer, r.failed) if comp else [])
         if extra:
             return dataclasses.replace(r, verdict="MANUAL_REVIEW"), extra
     if (widen or comp) and r.verdict == "NEEDS_INFO":
