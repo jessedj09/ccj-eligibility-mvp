@@ -35,32 +35,42 @@ def ends(m) -> Optional[Tuple[object, object]]:
 
 
 # 맞벌이 여부(2026-12-12 사용자 승인): 모르면 엔진 기본값(외벌이)으로 판정하지 않고 외벌이·맞벌이 두 경우로 판정해 합친다 —
-# 같으면 그대로(외벌이로 충족하면 맞벌이로도 충족 — 맞벌이 기준선이 같거나 높다), 갈리면 그 조건만 정보 부족이 되어 '맞벌이 여부'를 묻는다.
-# 모르던 때는 맞벌이 부부가 외벌이 한도로 묻지도 않고 '지원 어려움'을 받았다(2인 650만: 14건). 그 계층 조건이 맞벌이를 읽을 때만 나눈다.
+# 같으면 그대로, 갈리면 그 조건만 정보 부족이 되어 '맞벌이 여부'를 묻는다. 모르던 때는 맞벌이 부부가 외벌이 한도로 묻지도 않고
+# '지원 어려움'을 받았다(2인 650만: 14건). 그 계층 조건이 맞벌이를 읽을 때만 나눈다.
+# 맞벌이일 수 없는 사람(미혼·한부모·1인 가구)은 나누지 않고 외벌이로 본다 — 나누면 혼인 조건 없이 맞벌이 기준선이 있는 계층(장기전세 일반·
+# 공공분양 일반공급)에서 확정이던 결론 540개가 '맞벌이 여부' 질문이 됐다(검토 지적 12-12). 혼인 상태·가구원수를 모르면 나눈다.
 DUAL = "dual_income"
 RANGE = "monthly_income"      # 소득 범위의 두 끝이 갈리면 물을 항목 — 정확한 소득(화면 이름은 find._label)
+NOT_COUPLE = ("미혼", "한부모")
 
 
 def dual_unknown(m) -> bool:
     return m.common.get(DUAL) is None
 
 
-def _splits_dual(m, inputs) -> bool:
-    return dual_unknown(m) and (inputs is None or DUAL in inputs)
+def could_be_dual(m) -> bool:
+    """맞벌이일 수 있는가 — 미혼·한부모·1인 가구가 아니면(모르면 포함)."""
+    return m.common.get("marital_status") not in NOT_COUPLE and m.common.get("household_size") != 1
+
+
+def _dual(m, v):
+    return dataclasses.replace(m, common={**m.common, DUAL: v})
 
 
 def splits(m, inputs=None) -> bool:
-    """그 계층(조건이 읽는 필드 inputs — LayerRuleSet.inputs, None이면 늘)을 여러 경우로 나눠 판정해야 하는가."""
-    return has_range(m) or _splits_dual(m, inputs)
+    """그 계층(조건이 읽는 필드 inputs — LayerRuleSet.inputs, None이면 늘)을 split_eval로 판정해야 하는가 —
+    소득 범위가 있거나, 맞벌이를 모르는데 그 계층이 맞벌이를 읽을 때(맞벌이일 수 없으면 split_eval이 외벌이로 채운다)."""
+    return has_range(m) or (dual_unknown(m) and (inputs is None or DUAL in inputs))
 
 
 def split_eval(m, inputs, fn, merge=None):
     """fn(프로필) → 결과를 경우마다 불러 합친다 — 맞벌이 모름(외벌이·맞벌이) 안에서 소득 범위(두 끝).
     merge(a, b, 갈린 항목) = 두 결과 합치기(기본 combine). 나눌 것이 없으면 fn(m) 그대로."""
     merge = merge or combine
-    if _splits_dual(m, inputs):
-        a, b = (dataclasses.replace(m, common={**m.common, DUAL: v}) for v in (False, True))
-        return merge(split_eval(a, inputs, fn, merge), split_eval(b, inputs, fn, merge), DUAL)
+    if dual_unknown(m) and (inputs is None or DUAL in inputs):
+        if not could_be_dual(m):
+            return split_eval(_dual(m, False), inputs, fn, merge)
+        return merge(split_eval(_dual(m, False), inputs, fn, merge), split_eval(_dual(m, True), inputs, fn, merge), DUAL)
     pair = ends(m)
     if pair is not None:
         return merge(fn(pair[0]), fn(pair[1]), RANGE)

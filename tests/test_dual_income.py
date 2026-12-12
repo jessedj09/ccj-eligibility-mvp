@@ -66,6 +66,32 @@ def test_given_dual_income_is_unchanged(three):
             assert r.split == {}, k
 
 
+@pytest.mark.parametrize("common", [{"marital_status": "미혼", "household_size": 1},
+                                    {"marital_status": "미혼", "household_size": 2},
+                                    {"marital_status": "한부모", "household_size": 3, "children_birth_dates": ["2021-01-10"]},
+                                    {"marital_status": "혼인중", "household_size": 1}])
+def test_cannot_be_dual_income_is_single_income(common):
+    """맞벌이일 수 없는 사람(미혼·한부모·1인 가구)은 나누지 않고 외벌이 — 모름(키 없음·null)과 '아니오'의 결과가 같다(검토 지적 12-12:
+    나누면 장기전세 일반·공공분양 일반공급의 확정 결론이 '맞벌이 여부' 질문이 됐다)."""
+    def res(m):
+        return {k: (r.verdict, r.matched, r.failed, r.unknown, r.review, r.split) for k, r in _all(m).items()}
+    no = res(_profile(dual_income=False, **common))
+    assert res(_profile(**common)) == no
+    assert res(_profile(dual_income=None, **common)) == no
+
+
+def test_null_equals_missing_key(three):
+    """화면은 답하기 전까지 common.dual_income을 null로 보낸다 — 키 없음과 같은 '모름'(두 경우 판정)."""
+    unk, _, _ = three
+    got = _all(_profile(dual_income=None))
+    assert {k: (r.verdict, r.unknown, r.split) for k, r in got.items()} == {k: (r.verdict, r.unknown, r.split) for k, r in unk.items()}
+
+
+def test_unknown_marital_status_still_splits():
+    m = _profile(marital_status=None)
+    assert IR.could_be_dual(m) and IR.could_be_dual(_profile(household_size=None))
+
+
 def test_layers_that_do_not_read_dual_income_are_not_split():
     m = _profile()
     for n in ALL_NOTICES.values():
