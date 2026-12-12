@@ -195,6 +195,38 @@ test("청약통장은 '잘 모르겠어요'로 시작해, 통장이 자격인 �
   await expect(page.getByTestId("result-title")).toContainText(GROUP[want.verdict]);
 });
 
+// 청약통장 '예' 다음 가입 기간·납입 횟수(12-13 검토): 양식 기본값 0을 채워 두면 그대로 '0개월·0회'로 보내져, 기간·횟수를 보는 공고가
+// 틀린 '지원 불가'였다. 이제 빈칸(모름)으로 나타나고 비워 두면 null — N43(10년 공공임대) 일반, 미혼 1인 월 300만.
+test("청약통장 '예'를 고르면 가입 기간·납입 횟수는 빈칸으로 나오고, 비워 두면 0이 아니라 모름으로 보낸다", async ({ page, request }) => {
+  const bodies: { profile: Record<string, unknown> }[] = [];
+  page.on("request", (r) => { if (r.method() === "POST" && new URL(r.url()).pathname === "/evaluate") bodies.push(r.postDataJSON()); });
+  await page.goto("/court");
+  await openNotice(page, "N43");
+  await page.getByRole("button", { name: "일반", exact: true }).click();
+  await expect(page.locator('[data-field="subscription_months"]')).toHaveCount(0);   // 청약통장을 고르기 전에는 묻지 않는다
+  await page.getByRole("radiogroup", { name: "청약통장 가입 여부(현재)" }).getByRole("radio", { name: "예" }).click();
+  for (const n of ["subscription_months", "subscription_payment_count"]) {
+    const box = page.locator(`[data-field="${n}"] input`);
+    await expect(box).toHaveValue("");
+    await expect(box).toHaveAttribute("placeholder", "모르면 비워 두세요");
+  }
+  await page.getByRole("textbox", { name: "생년월일" }).fill("1990-01-01");
+  await fillAmount(page, "monthly_income", "3000000");
+  await fillAmount(page, "total_assets", "50000000");
+  await page.locator('[data-field="car_value"] input').first().fill("0");
+  await page.getByRole("button", { name: "판정하기" }).click();
+  await expect(page.getByTestId("result")).toBeVisible();
+  expect(bodies[0].profile.has_subscription_account).toBe(true);
+  expect(bodies[0].profile.subscription_months).toBeNull();
+  expect(bodies[0].profile.subscription_payment_count).toBeNull();
+  const want = await (await request.post(`${API}/evaluate`, { data: bodies[0] })).json();
+  expect(want.verdict).not.toBe("INELIGIBLE");
+  await expect(page.getByTestId("result-title")).toContainText(GROUP[want.verdict]);
+  const zero = await (await request.post(`${API}/evaluate`, {
+    data: { ...bodies[0], profile: { ...bodies[0].profile, subscription_months: 0, subscription_payment_count: 0 } } })).json();
+  expect(zero.verdict).toBe("INELIGIBLE");                                            // 예전처럼 0을 채워 보냈다면 이 결과였다
+});
+
 test("20MB를 넘는 파일은 올리기 전에 알린다", async ({ page }) => {
   await page.goto("/court");
   let uploaded = false;
