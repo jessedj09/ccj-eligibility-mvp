@@ -72,7 +72,8 @@ test("4단계: 진행 칸·안내·뒤로 가기, 마치면 찾고 — 뺀 항�
   await expect(summary).toContainText("만 28세");
   await expect(summary).toContainText("세대 월소득 400~550만 원");
   await expect(summary).toContainText("서울특별시 거주");
-  await expect(page.getByRole("radio", { name: "수도권(서울·경기·인천)" })).toBeChecked();
+  await expect(summary).toContainText("수도권 임대·분양");                          // 찾은 범위(4번째 질문 아래에서 고름)
+  await expect(page.getByTestId("find-filters")).toHaveCount(0);                   // 결과 화면에는 거르기가 없다(v5 F3-3a B안)
   await expectSameAsApi(page, request, body);
 });
 
@@ -120,48 +121,75 @@ test("조건 수정 첫 질문에서 뒤로 가면 다시 찾지 않고 결과�
   expect(calls).toBe(0);
 });
 
-// 고치다 그만두면 고친 값은 버린다 — 그 뒤 거르기를 바꿔 다시 찾을 때나 새로고침 때 처음 조건 그대로(검토 review/eval-r5 7ec6d23 ①)
-test("조건 수정에서 값을 고치다 '결과로 돌아가기'로 그만두면, 고친 값은 버리고 거르기·새로고침도 처음 조건으로 찾는다", async ({ page }) => {
+// 고치다 그만두면 고친 값은 버린다 — 새로고침으로 다시 찾을 때도 처음 조건·범위 그대로(검토 review/eval-r5 7ec6d23 ①, F3-3a는 지역·임대/분양까지)
+test("조건 수정에서 값과 지역·임대/분양을 고치다 '결과로 돌아가기'로 그만두면, 고친 값은 버리고 새로고침도 처음 조건으로 찾는다", async ({ page }) => {
   const bodies: Body[] = [];
   page.on("request", (r) => { if (isFind(r)) bodies.push(r.postDataJSON()); });
   await page.goto(`/find?at=${DAY}`);
   await walkSteps(page, { income: "400 ~ 550만 원" });
   await page.getByTestId("step-next").click();
   await expect(page.getByTestId("find-list")).toBeVisible();
-  const first = bodies[bodies.length - 1].profile;
+  const first = bodies[bodies.length - 1];
 
   await page.getByTestId("find-edit").click();
   await page.locator("#step-birth").fill("19800101");                              // 생년월일을 고치고
   await page.getByTestId("step-next").click();
   await page.getByTestId("step-next").click();
-  await page.getByRole("radio", { name: /잘 모르겠어요/ }).click();                  // 소득도 고친 뒤
-  await page.getByTestId("step-back").click();
-  await page.getByTestId("step-back").click();
+  await page.getByRole("radio", { name: /잘 모르겠어요/ }).click();                  // 소득도 고치고
+  await page.getByTestId("step-next").click();
+  await page.getByTestId("step-area").getByRole("radio", { name: "전국" }).click();  // 지역·임대/분양도 고친 뒤
+  await page.getByTestId("step-kind").getByRole("radio", { name: "분양", exact: true }).click();
+  for (let i = 0; i < 3; i++) await page.getByTestId("step-back").click();
+  const n = bodies.length;
   await page.getByRole("button", { name: "결과로 돌아가기" }).click();             // 그만둔다
   await expect(page.getByTestId("find-summary")).toContainText("만 28세");
+  await expect(page.getByTestId("find-summary")).toContainText("수도권 임대·분양");
+  expect(bodies.length).toBe(n);                                                    // 그만두면 찾지 않는다
 
-  const n = bodies.length;
-  await page.getByRole("radio", { name: "전국" }).check();
-  await expect.poll(() => bodies.length).toBe(n + 1);
-  expect(bodies[n].profile).toEqual(first);                                         // 고친 값이 섞이지 않는다
   await page.reload();
   await expect(page.getByTestId("find-list")).toBeVisible({ timeout: 30_000 });
-  await expect.poll(() => bodies.length).toBe(n + 2);
-  expect(bodies[n + 1].profile).toEqual(first);
+  await expect.poll(() => bodies.length).toBe(n + 1);
+  expect(bodies[n].profile).toEqual(first.profile);                                 // 고친 값이 섞이지 않는다
+  expect(bodies[n].regions).toEqual(first.regions);
+  expect(bodies[n].kind ?? null).toEqual(first.kind ?? null);
   await page.getByTestId("find-edit").click();
   await expect(page.locator("#step-birth")).toHaveValue("19980301");
+});
+
+// 지역 기본값은 사는 곳을 따른다(B안) — 직접 고르면 그 값, 사는 곳을 모르면 전국
+test("지역은 직접 고르기 전까지 사는 곳을 따르고, 사는 곳을 모르면 전국으로 찾는다", async ({ page }) => {
+  await page.goto(`/find?at=${DAY}`);
+  await walkSteps(page, { region: "부산광역시" });
+  const area = page.getByTestId("step-area");
+  const picked = (name: string) => expect(area.getByRole("radio", { name, exact: true })).toHaveAttribute("aria-checked", "true");
+  await expect(area.getByRole("radio")).toHaveText(["수도권", "부산만", "전국"]);
+  await picked("부산만");
+  await page.getByTestId("step-region").selectOption("서울특별시");                  // 사는 곳을 바꾸면 따라간다
+  await picked("수도권");
+  await expect(area.getByRole("radio")).toHaveText(["수도권", "서울만", "전국"]);
+  await area.getByRole("radio", { name: "전국" }).click();                         // 직접 고르면
+  await page.getByTestId("step-region").selectOption("부산광역시");
+  await picked("전국");                                                             // 사는 곳을 바꿔도 그대로
+
+  await page.evaluate(() => window.sessionStorage.clear());                        // 처음부터(이 탭 보관값 없이) — 사는 곳을 모르면
+  await page.reload();
+  await walkSteps(page, { region: null });
+  await expect(area.getByRole("radio")).toHaveText(["수도권", "전국"]);             // '내 시·도'는 고를 수 없다
+  await picked("전국");
+  const sent = page.waitForRequest(isFind);
+  await page.getByTestId("step-next").click();
+  expect(((await sent).postDataJSON() as Body).regions ?? null).toBeNull();
+  await expect(page.getByTestId("find-summary")).toContainText("전국 임대·분양");
 });
 
 test("묻지 않은 항목은 추가 질문으로 돌아오고, 답한 항목만 값으로 보낸다(답하며 몇 번 되풀이)", async ({ page }) => {
   const bodies: Body[] = [];
   page.on("request", (r) => { if (isFind(r)) bodies.push(r.postDataJSON()); });
   await page.goto(`/find?at=${DAY}`);
-  await walkSteps(page, { income: "잘 모르겠어요", home: "모름" });
+  await walkSteps(page, { income: "잘 모르겠어요", home: "모름", area: "전국" });
   await page.getByTestId("step-next").click();
   await expect(page.getByTestId("find-list")).toBeVisible();
-  await page.getByRole("radio", { name: "전국" }).check();
-  await expect.poll(() => bodies.length).toBe(2);
-  await expect(page.getByTestId("find-list")).toBeVisible();
+  expect(bodies[0].regions ?? null).toBeNull();
 
   const asked: string[] = [];
   for (let round = 0; round < 8; round++) {

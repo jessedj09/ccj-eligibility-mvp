@@ -96,17 +96,21 @@ test("서버가 오류를 내면 기다림 화면을 닫고 마지막 질문에�
   await expect(page.getByTestId("step-next")).toBeEnabled();                        // 그대로 다시 누른다
 });
 
-test("거르기를 바꿔 다시 찾을 때는 기다림 화면 없이 결과 화면 그대로", async ({ page }) => {
+// 거르기는 4번째 질문으로 옮겨 '공고 찾기'(새로 찾기 = 기다림 화면)로만 바뀐다(F3-3a) — 결과 화면에서 다시 찾는 길은 추가 질문 '다시 판정'
+test("추가 질문에 답해 '다시 판정'할 때는 기다림 화면 없이 결과 화면 그대로", async ({ page }) => {
   const profile = {
     schema: "ccj-profile/1",
     master: { birth_date: "1998-03-01", home_self: "무주택", home_household: "무주택", income_household: 3000000,
-      assets_household: 50000000, car_household: 0 },
+      assets_household: 50000000, car_household: null },                         // 자동차 가액 모름 → 추가 질문
     common: { marital_status: "미혼", household_size: 1, house_head_status: "세대주", residence_area: "서울특별시",
       has_subscription_account: false, children_birth_dates: [] },
   };
   await seedFind(page, `/find?at=${DAY}`, { profile, area: "all" });             // 되살려 다시 찾을 때도 기다림 화면을 지나 결과로
+  await page.getByTestId("tab-check").click();
+  const q = page.getByTestId("find-questions");
+  await q.locator('[data-field="master.car_household"] input').fill("0");
   const find = await holdFind(page);
-  await page.getByRole("radio", { name: "분양", exact: true }).check();
+  await q.getByTestId("find-rejudge").click();
   await expect.poll(() => find.sent.length).toBe(1);
   await expect(page.getByTestId("find-wait")).toHaveCount(0);
   await expect(page.getByTestId("find-list")).toBeVisible();

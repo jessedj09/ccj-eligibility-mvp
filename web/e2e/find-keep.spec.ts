@@ -50,8 +50,7 @@ async function uploadLink(page: Page) {
 async function expectRestored(page: Page, request: import("@playwright/test").APIRequestContext) {
   await expect(page.getByTestId("find-list")).toBeVisible();                       // 찾았던 조회는 다시 찾고, 입력 단계는 접힌다
   await expect(page.getByTestId("find-summary")).toContainText("만 28세");
-  await expect(page.getByRole("radio", { name: "임대", exact: true })).toBeChecked();
-  await expect(page.getByRole("radio", { name: "전국" })).toBeChecked();
+  await expect(page.getByTestId("find-summary")).toContainText("전국 임대");      // 되살린 지역·임대/분양
   const want = await (await request.post(`${API}/find`, {
     data: { profile: PROFILE, at: `${DAY}T12:00:00+09:00`, kind: "임대" },
   })).json();
@@ -63,6 +62,8 @@ async function expectRestored(page: Page, request: import("@playwright/test").AP
   await expect(page.getByTestId("income-exact")).toHaveValue("3,000,000");
   await page.getByTestId("step-next").click();
   await expect(page.getByTestId("step-region")).toHaveValue("서울특별시");
+  await expect(page.getByTestId("step-area").getByRole("radio", { name: "전국" })).toHaveAttribute("aria-checked", "true");
+  await expect(page.getByTestId("step-kind").getByRole("radio", { name: "임대", exact: true })).toHaveAttribute("aria-checked", "true");
   await page.getByRole("button", { name: "이전 질문" }).click();                   // (돌아가는 길) 첫 질문에서 결과로
   await page.getByRole("button", { name: "이전 질문" }).click();
   await page.getByRole("button", { name: "이전 질문" }).click();
