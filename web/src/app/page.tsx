@@ -7,7 +7,7 @@
 // v8 3단계(HANDOFF 5·6장): 첫 화면 오른쪽(휴대폰은 맨 위)에 명장면, 결과 예시는 첫 화면에서 빼서 '결과는 세 가지로 나와요' 아래로.
 //   '이용 방법' → '판정은 이렇게 진행돼요'(01~04), '판정 방식'(엔진 단계 줄) → '결과는 세 가지로 나와요'(편액 공명정대는 그대로).
 import Link from "next/link";
-import type { CSSProperties } from "react";
+import { Fragment, type CSSProperties } from "react";
 import LiveNow from "@/components/LiveNow";
 import PlayWhenSeen from "@/components/PlayWhenSeen";
 import Scene from "@/components/Scene";
@@ -36,12 +36,22 @@ const STEPS = [
   ["모르면 '확인 필요'", "정보가 모자라거나 공고문을 아직 읽지 못했으면 '지원 가능'이라 하지 않고, 무엇을 알려 주면 되는지 함께 보여 줘요."],
 ] as const;
 
-// 결과는 세 가지로 나와요 — 세 상태의 뜻(HANDOFF 6절 그대로)
+// 결과는 세 가지로 나와요 — 세 상태의 뜻(HANDOFF 6절 그대로, ✓ 자리에는 초록 체크 그림 Tick)
 const MEANING = [
   ["ok", "공고문의 자격 기준을 모두 충족해요. 맞는 조건을 ✓로 보여 줘요."],
   ["chk", "맞는 조건은 ✓로, 더 알려 주거나 확인할 것은 따로 보여 줘요."],
   ["no", "충족하지 못한 기준과 그 까닭을 보여 줘요."],
 ] as const;
+
+// 결과 카드 칩의 충족 표시(FindList Icon 'eligible')와 같은 그림. 글자 ✓는 글꼴에 따라 √처럼 보여서(운영 지적) 그림으로 쓴다
+function Tick() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 16 16" role="img" aria-label="체크 표시" className="mx-0.5 inline-block align-[-2px]">
+      <circle cx="8" cy="8" r="8" fill="#1E7A46" />
+      <path d="M4.5 8.2l2.3 2.3 4.7-4.9" stroke="#fff" strokeWidth="1.8" fill="none" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
 
 function Stamp({ className, style }: { className: string; style: CSSProperties }) {
   return (
@@ -185,7 +195,9 @@ export default function Landing() {
             {MEANING.map(([k, body]) => (
               <div key={k} className="flex items-baseline gap-3.5">
                 <dt className={`w-24 flex-none rounded-full py-[5px] text-center text-sm font-bold ${TONE[k].text} ${TONE[k].bg}`}>{TONE[k].label}</dt>
-                <dd className="text-base leading-[1.6]">{body}</dd>
+                <dd className="text-base leading-[1.6]">
+                  {body.split("✓").map((part, i) => <Fragment key={i}>{i > 0 && <Tick />}{part}</Fragment>)}
+                </dd>
               </div>
             ))}
           </dl>
