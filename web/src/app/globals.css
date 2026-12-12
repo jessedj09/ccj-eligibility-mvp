@@ -1,21 +1,23 @@
 @import "tailwindcss";
 
-/* v5 브랜드(2026-12-12 사용자 승인, 기획서/시안_v5/v5-Brand) — 먹·자단·금사, 본문 Noto Sans KR, 붓글씨(East Sea Dokdo)는
-   로고·첫 화면 제목 한 줄·흥신소/재판소 이름·도장에만. 글꼴은 layout.tsx의 next/font가 --font-noto·--font-dokdo로 넣는다. */
+/* v8 브랜드(2026-12-12 사용자 결정 v8 A안, 기획서/시안_v8/HANDOFF.md) — v5 화면 위에 v4 바탕 색(흑적·주홍·한지)으로 되돌리고 금박을 보완.
+   본문 Noto Sans KR, 붓글씨(East Sea Dokdo)는 로고·첫 화면 제목 한 줄·흥신소/재판소 이름에만. 글꼴은 layout.tsx의 next/font가 --font-noto·--font-dokdo로 넣는다. */
 @theme {
   --font-sans: var(--font-noto), "Apple SD Gothic Neo", "Malgun Gothic", "맑은 고딕", system-ui, sans-serif;
   --font-brush: var(--font-dokdo), cursive;
   --font-plaque: var(--font-songmyung), serif;
-  --color-meok: #0F0C0B;        /* 먹 — 머리띠·첫 화면·바닥글 */
-  --color-meok-2: #17110F;      /* 검은 옻칠 — 재판소 문 */
-  --color-jadan: #6E2A1A;       /* 자단 — 흥신소 문·주 버튼 */
-  --color-geumsa: #C9A24A;      /* 금사 — 선·무늬 */
-  --color-geum-btn: #D2B064;    /* 금색 버튼(단색) */
-  --color-geum-ink: #E2C26A;    /* 어두운 바탕 위 금빛 글자 */
-  --color-juchil: #571711;      /* 주칠 — 모집 중 구역 */
-  --color-inju: #C0281E;        /* 인주 — 도장·밑줄·마감 */
-  --color-hwaseonji: #F6F2EA;   /* 화선지 — 바탕·결과 종이 */
-  --color-pyeonaek: #1E3A34;    /* 편액 청록 — 판정 방식 한 곳 */
+  --color-meok: #170C0D;        /* 흑적 — 머리띠·첫 화면·바닥글·판결문 보기 단추 */
+  --color-meok-2: #2A1213;      /* 먹 칸 — 로고 칸·재판소 문·주 버튼(위 #3A1C1D → 아래 #2A1213) */
+  --color-jadan: #8E241B;       /* 주홍 — 선택 테두리·링크·진행 막대·카드 윗선 */
+  --color-geumsa: #C99A45;      /* 금 테 — 선·무늬 */
+  --color-geum-hi: #F6DD9C;     /* 금 카드·금 단추 위쪽 */
+  --color-geum-btn: #D7AA55;    /* 금 카드·금 단추 아래쪽(글자는 #1E0E0F) */
+  --color-geum-ink: #E6C27A;    /* 어두운 바탕 위 금빛 글자 */
+  --color-yugi: #6B4A2A;        /* 놋 테 — 어두운 곳 테두리·로고 칸 테 */
+  --color-juchil: #1E0E0F;      /* 모집 중 구역 바탕(위에 붉은 빛 radial — LiveNow) */
+  --color-inju: #B3261E;        /* 인주 — 도장·밑줄·마감 */
+  --color-hwaseonji: #FAF7F2;   /* 한지 — 바탕·결과 종이 */
+  --color-pyeonaek: #1E3A34;    /* 편액 청록 — '공명정대' 한 곳 */
   --color-ink: #1E1717;         /* 본문 글자 */
   --color-ink-soft: #5E5552;    /* 보조 글자 */
   /* 판정 3색(시안 그대로) */
@@ -125,3 +127,29 @@ body {
     transition: none;
   }
 }
+
+/* ---- v8 금박·바탕(HANDOFF 2·3장) ---- */
+/* 금박 글씨 — 어두운 바탕 위 붓글씨에만(로고·첫 화면 제목·재판소 문 이름·모집 건수). 테두리 선·마른 붓 결은 쓰지 않는다.
+   글자를 배경으로 칠하므로 color는 투명 — 배경을 못 그리는 환경을 위해 앞에 금빛 글자색을 둔다. */
+.ccj-gold {
+  color: var(--color-geum-ink);
+  background: linear-gradient(180deg, #FBEBBE 0%, #F2D488 28%, #DDB15C 55%, #B07E33 82%, #D9AE62 100%);
+  -webkit-background-clip: text; background-clip: text;
+  -webkit-box-decoration-break: clone; box-decoration-break: clone;
+  filter: drop-shadow(0 1px 0 rgba(30,8,8,.65)) drop-shadow(0 0 18px rgba(150,30,24,.35));
+}
+@supports (background-clip: text) or (-webkit-background-clip: text) {
+  .ccj-gold { color: transparent !important; }
+}
+/* 어두운 바탕의 구름 무늬(시안 ccjCloud4, 160×96, 옅기 .5) — 머리띠와 첫 화면이 같은 무늬를 이어 쓴다.
+   첫 화면은 머리띠 높이(휴대폰 56px · 넓은 화면 76px)만큼 무늬를 올려 이음매가 보이지 않게(.ccj-cloud-under). */
+.ccj-cloud {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='96'%3E%3Cg fill='none' stroke='%233E1C1D' stroke-width='1.4' stroke-linecap='round' stroke-opacity='.5'%3E%3Cpath d='M12 70 c0-12 10-18 19-13 c3-10 15-14 22-6 c5-8 18-7 20 3 c10-2 17 5 14 15 M33 62 c-5 2-5 9 2 9 c5 0 6-6 2-8'/%3E%3Cpath d='M92 30 c0-9 8-14 15-10 c3-8 12-10 17-4 c4-6 14-5 15 3 c8-1 12 4 10 11'/%3E%3C/g%3E%3C/svg%3E");
+  background-size: 160px 96px;
+}
+.ccj-cloud-under { background-position: 0 -56px; }
+@media (width >= 40rem) { .ccj-cloud-under { background-position: 0 -76px; } }
+/* 주 버튼(흑적 먹 칸) — 위 #3A1C1D → 아래 #2A1213, 흰 글자 */
+.ccj-btn-main { background: linear-gradient(180deg, #3A1C1D 0%, #2A1213 100%); color: #FFFFFF; }
+/* 금 단추·금 카드 — 위 #F6DD9C → 아래 #D7AA55, 글자 #1E0E0F */
+.ccj-btn-gold { background: linear-gradient(180deg, var(--color-geum-hi) 0%, var(--color-geum-btn) 100%); color: #1E0E0F; }

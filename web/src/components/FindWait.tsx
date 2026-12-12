@@ -62,7 +62,7 @@ export default function FindWait({ connected, result, onDone }: { connected: boo
   return (
     <section data-testid="find-wait" aria-labelledby="wait-title"
       className="-mx-4 -my-5 flex min-h-[78svh] flex-col gap-6 px-5 pb-6 pt-12 text-white sm:mx-auto sm:my-0 sm:min-h-[600px] sm:max-w-md sm:rounded-2xl sm:px-7"
-      style={{ background: "linear-gradient(180deg, #0F0C0B 0%, #0F0C0B 62%, #2A160E 86%, #4A2614 100%)" }}>
+      style={{ background: "radial-gradient(ellipse 90% 45% at 85% 30%, rgba(150,30,24,0.5) 0%, rgba(23,12,13,0) 70%), #170C0D" }}>
       <Inkstone />
       <h1 id="wait-title" className="text-center text-2xl font-black leading-snug tracking-tight" data-testid="wait-title">
         {total !== null ? `모집 중인 공고 ${total}건 확인 중` : "모집 중인 공고 확인 중"}
@@ -75,9 +75,9 @@ export default function FindWait({ connected, result, onDone }: { connected: boo
           return (
             <li key={s.name} data-testid={`wait-step-${i + 1}`} data-state={s.state} aria-current={s.state === "now" ? "step" : undefined}
               className={judging && s.state !== "wait"
-                ? "flex flex-col gap-2.5 rounded-xl border border-[#A8823A] px-3.5 py-3"
-                : `flex items-center gap-3 border-b border-[#2A221E] px-1 py-2.5 ${s.state === "wait" ? "opacity-60" : ""}`}
-              style={judging && s.state !== "wait" ? { background: "linear-gradient(160deg, #3A1A10 0%, #2A120B 100%)" } : undefined}>
+                ? "flex flex-col gap-2.5 rounded-xl border border-[#A8772C] px-3.5 py-3"
+                : `flex items-center gap-3 border-b border-[#3A2224] px-1 py-2.5 ${s.state === "wait" ? "opacity-60" : ""}`}
+              style={judging && s.state !== "wait" ? { background: "linear-gradient(160deg, #3A1A1B 0%, #2A1213 100%)" } : undefined}>
               <span className="flex items-center gap-3">
                 <Mark state={s.state} />
                 <span className={`flex-1 text-[15px] ${s.state === "now" ? "font-black" : "font-bold"}`}>{s.name}</span>
@@ -108,7 +108,7 @@ export default function FindWait({ connected, result, onDone }: { connected: boo
         <svg aria-hidden="true" height="18" className="block w-full">
           <defs>
             <pattern id="ccj-wave-wait" width="48" height="18" patternUnits="userSpaceOnUse">
-              <path d="M0 12 Q12 2 24 12 T48 12" fill="none" stroke="#C9A24A" strokeWidth="1.2" opacity="0.55" />
+              <path d="M0 12 Q12 2 24 12 T48 12" fill="none" stroke="#C99A45" strokeWidth="1.2" opacity="0.55" />
             </pattern>
           </defs>
           <rect width="100%" height="18" fill="url(#ccj-wave-wait)" />
@@ -124,8 +124,8 @@ function Mark({ state }: { state: State }) {
   if (state === "done") {
     return (
       <svg width="22" height="22" viewBox="0 0 16 16" role="img" aria-label="끝남" className="shrink-0">
-        <circle cx="8" cy="8" r="7.3" fill="none" stroke="#C9A24A" strokeWidth="1.2" />
-        <path d="M4.5 8.2l2.3 2.3 4.7-4.9" stroke="#E2C26A" strokeWidth="1.7" fill="none" strokeLinecap="round" strokeLinejoin="round" className="ccj-draw" />
+        <circle cx="8" cy="8" r="7.3" fill="none" stroke="#C99A45" strokeWidth="1.2" />
+        <path d="M4.5 8.2l2.3 2.3 4.7-4.9" stroke="#E6C27A" strokeWidth="1.7" fill="none" strokeLinecap="round" strokeLinejoin="round" className="ccj-draw" />
       </svg>
     );
   }
@@ -134,7 +134,7 @@ function Mark({ state }: { state: State }) {
       <svg width="22" height="22" viewBox="0 0 30 30" role="img" aria-label="진행 중" className="shrink-0">
         <circle cx="15" cy="15" r="14" fill="#3A3940" stroke="#55545C" strokeWidth="1" />
         <circle cx="15" cy="15" r="10" fill="#1A191D" />
-        <g className="ccj-orbit"><rect x="17" y="11" width="6" height="8" rx="1" fill="#0B0B0B" stroke="#C9A24A" strokeWidth="1" /></g>
+        <g className="ccj-orbit"><rect x="17" y="11" width="6" height="8" rx="1" fill="#0B0B0B" stroke="#C99A45" strokeWidth="1" /></g>
       </svg>
     );
   }
@@ -155,8 +155,8 @@ function Inkstone() {
       <ellipse cx="170" cy="66" rx="20" ry="9.5" fill="none" stroke="#6A6A74" strokeWidth="1.2" className="ccj-ripple" style={{ ["--d" as string]: ".9s" }} />
       <g className="ccj-grind">
         <rect x="78" y="4" width="20" height="62" rx="2" fill="#141414" stroke="#3A3A3A" strokeWidth="1" />
-        <rect x="78" y="12" width="20" height="6" fill="#C9A24A" />
-        <rect x="82" y="24" width="12" height="26" rx="1" fill="none" stroke="#C9A24A" strokeWidth="0.8" opacity="0.7" />
+        <rect x="78" y="12" width="20" height="6" fill="#C99A45" />
+        <rect x="82" y="24" width="12" height="26" rx="1" fill="none" stroke="#C99A45" strokeWidth="0.8" opacity="0.7" />
       </g>
     </svg>
   );
