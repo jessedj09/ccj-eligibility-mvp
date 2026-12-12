@@ -31,14 +31,15 @@ export default function UploadProgress({ bytes }: { bytes: number }) {
   return (
     <div className="flex items-center gap-6 rounded-2xl border border-yugi px-5 py-5 text-white sm:px-6"
       style={{ background: "radial-gradient(ellipse 60% 90% at 85% 30%, rgba(150,30,24,0.5) 0%, rgba(23,12,13,0) 70%), #170C0D" }}
-      role="status" aria-live="polite" data-testid="busy">
+      data-testid="busy">
       {/* 명장면(v8 HANDOFF 5절 — 재판소 분석 PC: 제목 왼쪽 216px, 자막 60). 휴대폰은 좁아 빼고 글과 막대만 */}
-      <Scene text="- 낱낱이 읽거라! -" size={60} className="hidden w-[216px] flex-none sm:block" />
+      {/* 알림 영역은 단계 글 하나뿐(경과 초·명장면은 읽지 않음 — 매초 읽히지 않게, 검토 권고) */}
+      <Scene text="- 낱낱이 읽거라! -" size={60} decorative className="hidden w-[216px] flex-none sm:block" />
       <div className="flex min-w-0 flex-1 flex-col gap-2.5">
         <span className="ccj-gold font-brush text-[22px] leading-none">재판소</span>
         <p className="text-xl font-black leading-snug tracking-tight sm:text-2xl">공고문을 읽고 분석하는 중입니다</p>
         <p className="flex items-baseline gap-2 text-sm text-[#E0C2AA]">
-          <span data-testid="upload-stage">{stage}</span>
+          <span role="status" aria-live="polite" data-testid="upload-stage">{stage}</span>
           <span className="ml-auto tabular-nums text-geum-ink">{s}초</span>
         </p>
         <div className="h-[5px] w-full overflow-hidden rounded-[3px] bg-[#4A2A26]" role="progressbar" aria-label="분석 진행(예상)"

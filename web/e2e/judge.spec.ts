@@ -186,8 +186,10 @@ test("공고문을 분석하는 동안 진행 막대·단계·경과 시간을 �
   await expect(page.getByTestId("upload-progress")).toBeVisible();
   await expect(page.getByRole("progressbar", { name: "분석 진행(예상)" })).toHaveAttribute("aria-valuenow", /\d+/);
   await expect(busy).toContainText(/[1-9]\d*초/);
-  const scene = busy.getByTestId("scene");                                          // v8 명장면 — 넓은 화면에서만(휴대폰은 글과 막대만)
-  await expect(scene).toHaveAttribute("aria-label", "포청천 실루엣 장면 — 자막: - 낱낱이 읽거라! -");
+  await expect(page.getByTestId("upload-stage")).toHaveAttribute("role", "status");     // 화면 읽기는 단계 글만(경과 초는 매초 읽지 않음)
+  const scene = busy.getByTestId("scene");                                          // v8 명장면(꾸밈) — 넓은 화면에서만(휴대폰은 글과 막대만)
+  await expect(scene).toHaveAttribute("aria-hidden", "true");
+  await expect(scene.locator("text")).toHaveText("- 낱낱이 읽거라! -");
   if (page.viewportSize()!.width >= 640) expect((await scene.boundingBox())!.width).toBeCloseTo(216, 0);
   else await expect(scene).toBeHidden();
   await expect(busy).toHaveCount(0, { timeout: 60_000 });

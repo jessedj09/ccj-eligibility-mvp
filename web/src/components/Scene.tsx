@@ -1,7 +1,7 @@
 // '명장면'(v8 시안 HANDOFF 5절, source/scene.py를 옮김) — 90년대 사극 TV 화면 느낌의 장면: 노을 하늘·해·구름·물결 언덕 위 포청천 실루엣 + 자막.
 // 사진·배우 얼굴은 쓰지 않는다(실루엣만). 판은 viewBox 640×480(4:3), filter·gradient id는 화면마다 겹치지 않게 useId로 붙인다.
-// 세 겹으로 나눠 그린다 — ① 뒷그림(멈춤) ② 실루엣(천천히 다가옴, ccj-push) ③ 주사선·잡티·가장자리 어둡게·자막(ccj-sub).
-// 움직이는 겹(②)을 HTML 상자 하나로 떼어 두면 브라우저가 그 상자만 옮겨 그린다 — 필터가 많은 뒷그림·잡티를 매 장면 다시 그리지 않는다(휴대폰).
+// 네 겹으로 나눠 그린다 — ① 뒷그림(멈춤) ② 실루엣(천천히 다가옴, ccj-push) ③ 주사선·잡티·가장자리 어둡게(멈춤) ④ 자막(ccj-sub).
+// 움직이는 겹(②·④)을 따로 떼어 두면 브라우저가 그 겹만 옮겨 그린다 — 필터가 많은 뒷그림·잡티(feTurbulence)를 매 장면 다시 그리지 않는다(휴대폰).
 // 쓰지 않는 곳: 조건 입력, 결과 카드 안, '지원 어려움' 결과 옆(HANDOFF 5절).
 import { Black_Han_Sans } from "next/font/google";
 import { useId, type SVGProps } from "react";
@@ -53,13 +53,15 @@ const box = "absolute inset-0 block h-full w-full";
 /**
  * @param text 자막(예: "- 공고문을 대령하라! -")
  * @param size 자막 글자 크기(판 640 기준 — 화면에 작게 놓일수록 크게, HANDOFF 5절 표)
+ * @param decorative 꾸밈으로만 쓸 때(예: 알림 영역 안) — 화면 읽기에서 뺀다
  */
-export default function Scene({ text, size = 40, className = "" }: { text: string; size?: number; className?: string }) {
+export default function Scene({ text, size = 40, className = "", decorative = false }:
+  { text: string; size?: number; className?: string; decorative?: boolean }) {
   const u = useId().replace(/[^a-zA-Z0-9_-]/g, "");
-  const id = (k: string) => `${u}${k}`;
+  const id = (k: string) => `${u}-${k}`;
   const url = (k: string) => `url(#${id(k)})`;
   return (
-    <figure role="img" aria-label={`포청천 실루엣 장면 — 자막: ${text}`} data-testid="scene"
+    <figure {...(decorative ? { "aria-hidden": true } : { role: "img", "aria-label": `포청천 실루엣 장면 — 자막: ${text}` })} data-testid="scene"
       className={`relative m-0 aspect-[4/3] overflow-hidden rounded-xl border border-yugi bg-meok shadow-[0_0_0_4px_rgba(42,18,19,0.7)] ${className}`}>
       {/* ① 뒷그림 — 노을 하늘·해·법정 뒷그림의 구름과 물결 언덕 */}
       <svg viewBox="0 0 640 480" preserveAspectRatio="xMidYMid slice" aria-hidden="true" className={box}>
@@ -133,7 +135,7 @@ export default function Scene({ text, size = 40, className = "" }: { text: strin
         </svg>
       </div>
 
-      {/* ③ 옛 TV 화면 — 주사선·잡티·가장자리 어둡게, 그리고 자막(0.7초 뒤 아래에서 올라옴) */}
+      {/* ③ 옛 TV 화면 — 주사선·잡티·가장자리 어둡게(멈춤) */}
       <svg viewBox="0 0 640 480" preserveAspectRatio="xMidYMid slice" aria-hidden="true" className={box}>
         <defs>
           <radialGradient id={id("vig")} cx="0.5" cy="0.48" r="0.72"><stop offset="0.6" stopColor="#000" stopOpacity="0" /><stop offset="1" stopColor="#000" stopOpacity="0.55" /></radialGradient>
@@ -146,6 +148,10 @@ export default function Scene({ text, size = 40, className = "" }: { text: strin
         <rect width="640" height="480" fill={url("scan")} />
         <rect width="640" height="480" filter={url("noise")} />
         <rect width="640" height="480" fill={url("vig")} />
+      </svg>
+
+      {/* ④ 자막 — 0.7초 뒤 아래에서 올라온다. 따로 떼어 두어 나타나는 동안 ③의 잡티를 다시 계산하지 않게(검토 권고) */}
+      <svg viewBox="0 0 640 480" preserveAspectRatio="xMidYMid slice" aria-hidden="true" className={box}>
         <text className="ccj-sub" x="320" y="446" textAnchor="middle" fontSize={size} fill="#FFF8DE" stroke="#0A0A0A"
           strokeWidth={(size * 0.2).toFixed(1)} strokeLinejoin="round" paintOrder="stroke" letterSpacing="1"
           style={{ fontFamily: `${caption.style.fontFamily}, var(--font-noto), sans-serif` }}>
