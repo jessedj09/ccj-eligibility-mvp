@@ -1,5 +1,5 @@
 "use client";
-// 공고 판정(메인) — 공고문 PDF를 올려 계층을 정하고, 필요한 정보만 넣어 판정한다. PC는 2단, 휴대폰은 1단.
+// 재판소(/court — v5 F2에서 첫 화면 /에서 옮김, 12-12 사용자 결정) — 공고문 PDF를 올려 계층을 정하고, 필요한 정보만 넣어 판정한다. PC는 2단, 휴대폰은 1단.
 // '목록에서 고르기'(등록 공고 고르기)는 베타 A단계(12-08 사용자 지시)에서 뺐다 — 등록 공고가 모두 마감이라 쓸 일이 없었다.
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";

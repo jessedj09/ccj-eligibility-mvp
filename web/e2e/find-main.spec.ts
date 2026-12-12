@@ -97,7 +97,7 @@ test("확인 필요 카드: 다음 할 일 문구가 API와 같고, 공고문 �
   const up = want.items.find((c) => c.next_action?.kind === "upload");
   test.skip(!up, "표본에 공고문 올리기 카드가 없다");
   await page.locator(`[data-testid="find-card"][data-key="${up!.key}"]`).getByTestId("card-upload").click();
-  await expect(page).toHaveURL(/\/\?from=/);
+  await expect(page).toHaveURL(/\/court\?from=/);
   await expect(page.getByTestId("from-notice")).toContainText("공고문 PDF를 공식 공고 페이지에서 내려받아 올리면");
 });
 

@@ -47,7 +47,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
           </div>
         </header>
         <ServerWaking />
-        <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-5 sm:px-8 sm:py-8">{children}</main>
+        <main className="flex-1">{children}</main>
         <footer className="bg-meok text-[#CFC3BC]">
           <div className="mx-auto flex max-w-7xl flex-col gap-3.5 px-4 pb-9 pt-10 text-[13px] leading-relaxed sm:px-8">
             <BrandMark size="sm" />

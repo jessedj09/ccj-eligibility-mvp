@@ -123,7 +123,7 @@ test("재판소(공고 하나 양식)에서는 거주 시·군을 바로 묻고(
     const res = await route.fetch();
     await route.fulfill({ response: res, json: withCity(await res.json(), true, false) });
   });
-  await page.goto("/");
+  await page.goto("/court");
   await openNotice(page, "N10");
   await page.getByRole("button", { name: "청년", exact: true }).click();
   await expect(field(page, "residence_area")).toBeVisible();

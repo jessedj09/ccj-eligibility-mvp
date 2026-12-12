@@ -29,7 +29,7 @@ export function sourcePdf(nid: string): string {
   return p;
 }
 
-/** 재판소(/)에서 등록 공고 nid의 원문을 올려 그 공고를 연다 — 다음은 계층 고르기. */
+/** 재판소(/court)에서 등록 공고 nid의 원문을 올려 그 공고를 연다 — 다음은 계층 고르기. */
 export async function openNotice(page: Page, nid: string) {
   await page.getByTestId("pdf-input").setInputFiles(sourcePdf(nid));
   await expect(page.getByTestId("ident")).toContainText(`등록 공고 ${nid}`);
