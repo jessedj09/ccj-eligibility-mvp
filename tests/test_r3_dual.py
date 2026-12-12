@@ -412,11 +412,18 @@ def test_both_compute_does_not_block_eligible_and_flags_only_calc_ineligible(d):
     from display_status import display_result
     shown = display_result(r.verdict, r.review_reasons, len(checks), {c.kind for c in checks}, r.unknown)
     assert shown.group == "보류" and "확인 필요" in shown.title and "산정 방법" in shown.todo
-    r, checks = grading.judge(d2, dataclasses.replace(youth(), age=50), "청년")
-    assert (r.verdict, checks) == ("INELIGIBLE", [])                              # 나이로 불가 — 산정과 무관, 그대로
-    # 이 문장('6개월 이상 거주')은 산정 낱말이 없어 모든 칸으로 본다(보수적) — 주택 소유로 불가도 확인 필요
-    r, checks = grading.judge(d2, dataclasses.replace(youth(), home_ownership="주택보유"), "청년")
+    # 이 문장('6개월 이상 거주')은 산정 낱말이 없어 모든 칸으로 본다(보수적) — 주택 소유·나이로 불가도 확인 필요
+    for other in (dict(home_ownership="주택보유"), dict(age=50)):
+        r, checks = grading.judge(d2, dataclasses.replace(youth(), **other), "청년")
+        assert r.verdict == "MANUAL_REVIEW" and [c.kind for c in checks] == ["compute"], other
+    # 소득 산정 문장이면 소득으로 불가일 때만 — 주택 소유·나이로 불가는 그대로
+    d3 = dataclasses.replace(d2, resolved=[dataclasses.replace(x, sentence="월평균소득은 근로소득과 사업소득을 합산합니다")
+                                           if x.status == CR.COMPUTE else x for x in d2.resolved])
+    r, checks = grading.judge(d3, rich, "청년")
     assert r.verdict == "MANUAL_REVIEW" and [c.kind for c in checks] == ["compute"]
+    for other in (dict(home_ownership="주택보유"), dict(age=50)):
+        r, checks = grading.judge(d3, dataclasses.replace(youth(), **other), "청년")
+        assert (r.verdict, checks) == ("INELIGIBLE", []), other
     r, checks = grading.judge(d2, dataclasses.replace(youth(), monthly_income=None), "청년")
     if r.verdict == "NEEDS_INFO":
         assert [c.kind for c in checks] == ["compute"]
@@ -432,8 +439,27 @@ def test_compute_sentence_fields_follow_its_words():
     house = f("소형·저가주택을 1호 소유한 경우 무주택으로 봅니다. 분양권·입주권도 주택으로 봅니다")
     assert "home_ownership" in house and "monthly_income" not in house
     assert "total_assets" in f("금융회사등으로부터 받은 대출금은 부채로 차감") and "subscription_payment_count" in f("납입인정 회차는 월 1회")
-    assert f("신청자 본인은 해당 지역에 6개월 이상 거주하여야 합니다") == frozenset(grading.CALC_FIELDS)
-    assert "age" not in grading.CALC_FIELDS and "marital_status" not in grading.CALC_FIELDS
+    assert f("신청자 본인은 해당 지역에 6개월 이상 거주하여야 합니다") is None          # 낱말 없음 → 어떤 조건으로 불가여도
+    assert "age" in f("연령은 만 나이로 계산하며 병역 복무기간은 제외") and "marriage_date" in f("혼인기간은 혼인신고일 기준")
+    kids = f("태아를 포함한 자녀 수")
+    assert {"has_children", "youngest_child_birth_date"} <= kids
+    assert "has_subscription_account" in f("청약통장 가입은 공고일 현재 기준") and "income_tax_5y" in f("소득세 납부 5년")
+
+
+def test_compute_fields_are_names_conditions_really_read():
+    """CALC_GROUPS의 칸마다 등록 조건 하나 이상이 읽는다 — 이름이 어긋나면(예: children_birth_dates — 조건은 has_children을 읽음)
+    그 묶음의 산정 문장이 어떤 지원 불가에도 이어지지 않는다(검토 12-13)."""
+    from notices_data import ALL_NOTICES
+    read = set()
+
+    def walk(cs):
+        for c in cs:
+            read.update(c.inputs)
+            walk([x for t in c.tracks or [] for x in t.conditions])
+    for n in ALL_NOTICES.values():
+        for ls in n.layers.values():
+            walk(ls.conditions)
+    assert set(grading.CALC_FIELDS) <= read, set(grading.CALC_FIELDS) - read
 
 
 def _R(direction="", fact=""):

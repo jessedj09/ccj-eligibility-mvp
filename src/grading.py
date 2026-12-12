@@ -159,28 +159,32 @@ def widening_checks(d, layer: str) -> List[Check]:
 
 
 # 산정 방법 문장('계산 바꿈', 12-13 A안)이 결과를 바꿀 수 있는 입력 — 문장 낱말로 고른다(검토 12-13: 주택 소유 판정 방법·청약 납입 인정·
-# 출생자녀 산정도 '계산 바꿈'일 수 있음). 그 입력을 읽는 조건으로 지원 불가일 때만 확인 필요. 낱말이 없으면 모든 칸(보수적).
+# 출생자녀·혼인기간·연령 산정도 '계산 바꿈'일 수 있음). 그 입력을 읽는 조건으로 지원 불가일 때만 확인 필요.
+# 칸 이름은 조건이 실제로 읽는 이름(inputs)이어야 한다 — 시험이 등록 조건과 대조. 낱말이 없으면 어떤 조건으로 불가여도 붙인다(보수적).
 CALC_GROUPS = (
-    (("소득", "급여", "연금", "수당", "근로"), ("monthly_income", "parents_monthly_income")),
+    (("소득", "급여", "연금", "수당", "근로"), ("monthly_income", "parents_monthly_income", "income_tax_5y", "has_earned_income")),
     (("자산", "부동산", "토지", "건축물", "건물", "부채", "대출", "금융", "예금", "보증금"),
      ("total_assets", "parents_total_assets", "real_estate_value")),
     (("자동차", "차량"), ("car_value", "parents_car_value")),
     (("주택", "분양권", "입주권", "소유"), ("home_ownership", "household_ever_owned_home", "self_ever_owned_home", "owned_home_in_5y")),
     (("가구원", "세대구성원", "세대원", "주민등록표", "직계존속", "직계비속"), ("household_size", "parents_count")),
-    (("청약", "납입", "저축", "예치"), ("subscription_months", "subscription_payment_count", "subscription_deposit")),
-    (("자녀", "태아", "출산", "출생"), ("children_birth_dates", "young_child_count")),
+    (("청약", "납입", "저축", "예치"),
+     ("has_subscription_account", "subscription_months", "subscription_payment_count", "subscription_deposit")),
+    (("자녀", "태아", "출산", "출생"), ("has_children", "youngest_child_birth_date")),
+    (("혼인",), ("marriage_date",)),
+    (("연령", "나이", "병역", "복무"), ("age",)),
 )
 CALC_FIELDS = tuple(f for _, fs in CALC_GROUPS for f in fs)
 _TERMS = ("무주택세대구성원",)          # 신청 자격 이름일 뿐 산정 대상이 아닌 낱말 — 고르기 전에 지움
 
 
-def calc_fields(text: str) -> frozenset:
-    """산정 문장이 바꿀 수 있는 입력 칸 — 낱말 묶음으로, 하나도 안 맞으면 CALC_FIELDS 전부."""
+def calc_fields(text: str):
+    """산정 문장이 바꿀 수 있는 입력 칸(frozenset) — 낱말 묶음으로. 하나도 안 맞으면 None(= 모든 칸, 어떤 조건으로 불가여도)."""
     t = "".join(text.split())
     for term in _TERMS:
         t = t.replace(term, "")
     got = {f for words, fs in CALC_GROUPS if any(w in t for w in words) for f in fs}
-    return frozenset(got or CALC_FIELDS)
+    return frozenset(got) if got else None
 
 
 def compute_for(d, layer: str) -> List[Tuple[int, str]]:
@@ -204,7 +208,12 @@ def _compute_check(p: int, t: str) -> Check:
 def compute_checks(d, layer: str, failed=None) -> List[Check]:
     """failed가 있으면 그 조건들이 읽는 입력과 겹치는 산정 문장만(지원 불가용), 없으면 전부(정보 부족용)."""
     used = _failed_inputs(d, layer, failed) if failed is not None else None
-    return [_compute_check(p, t) for p, t in compute_for(d, layer) if used is None or calc_fields(t) & used]
+    out = []
+    for p, t in compute_for(d, layer):
+        fs = calc_fields(t)
+        if used is None or fs is None or fs & used:
+            out.append(_compute_check(p, t))
+    return out
 
 
 def _failed_inputs(d, layer: str, failed) -> set:
