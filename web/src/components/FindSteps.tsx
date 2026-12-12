@@ -22,7 +22,7 @@ const money = (s: string) => (digits(s) ? Number(digits(s)).toLocaleString("ko-K
 function Check() {
   return (
     <svg width="24" height="24" viewBox="0 0 16 16" aria-hidden="true" className="ccj-pop shrink-0">
-      <circle cx="8" cy="8" r="8" fill="#6E2A1A" />
+      <circle cx="8" cy="8" r="8" fill="#8E241B" />
       <path d="M4.5 8.2l2.3 2.3 4.7-4.9" stroke="#FFFFFF" strokeWidth="1.7" fill="none" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   );
@@ -264,8 +264,7 @@ export default function FindSteps({ form, values, onChange, income, onIncome, sc
           마지막 질문('어떤 공고를 볼까요?'까지)이 길어도 누를 곳이 보이게 */}
       <div className="sticky bottom-[var(--ccj-tabbar)] z-10 -mx-4 mt-3 bg-gradient-to-t from-hwaseonji from-70% to-transparent px-4 pb-4 pt-3 sm:static sm:mx-0 sm:mt-6 sm:bg-none sm:p-0">
         <button type="button" onClick={next} disabled={busy} data-testid="step-next"
-          className="ccj-press flex min-h-[56px] w-full items-center justify-center rounded-[10px] text-[17px] font-black text-white shadow-[0_8px_20px_rgba(74,26,16,0.25)] disabled:opacity-60"
-          style={{ background: "linear-gradient(160deg, #8E3B24 0%, #6E2A1A 60%, #4A1A10 100%)" }}>
+          className="ccj-press ccj-btn-main flex min-h-[56px] w-full items-center justify-center rounded-[10px] text-[17px] font-black shadow-[0_8px_20px_rgba(42,18,19,0.25)] disabled:opacity-60">
           {step < STEPS - 1 ? "다음" : busy ? "찾는 중…" : "공고 찾기"}
         </button>
       </div>

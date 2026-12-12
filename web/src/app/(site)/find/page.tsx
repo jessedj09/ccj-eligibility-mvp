@@ -231,7 +231,7 @@ export default function Find() {
       <ProfileForm form={ask} values={values} onChange={setValues} asking />
       <div className="mt-4 flex justify-end">
         <button type="button" onClick={rejudge} disabled={busy} data-testid="find-rejudge"
-          className="ccj-press min-h-[48px] w-full rounded-[10px] bg-jadan px-6 text-[15px] font-bold text-white disabled:opacity-50 sm:w-auto">
+          className="ccj-press ccj-btn-main min-h-[48px] w-full rounded-[10px] px-6 text-[15px] font-bold disabled:opacity-50 sm:w-auto">
           {busy ? "판정하는 중…" : "다시 판정"}
         </button>
       </div>
