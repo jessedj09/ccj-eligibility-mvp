@@ -685,12 +685,15 @@ def _questions(result, notice, layer: str) -> list:
                 walk(t.conditions)
     walk(notice.layers[layer].conditions)
     ids = list(dict.fromkeys(list(result.unknown) + [u for t in result.tracks.values() for u in t.unknown]))
+    split = dict(result.split)             # 맞벌이 두 경우로 갈린 조건 — 그 항목만 묻는다(income_range.combine)
+    for t in result.tracks.values():
+        split.update(t.split)
     out = []
     for rid in ids:
         c = conds.get(rid)
         if c is None or c.tracks:          # 순위 묶음 자체가 아니라 그 안의 조건을 묻는다
             continue
-        fields = sorted({DERIVED_INPUT.get(f, f) for f in c.inputs})
+        fields = sorted({DERIVED_INPUT.get(f, f) for f in (split.get(rid) or c.inputs)})
         if fields:
             out.append({"rule_id": rid, "description": c.note, "source_ref": c.source_ref, "fields": fields})
     return out
@@ -706,12 +709,15 @@ def evaluate_one(req: EvaluateRequest):
     except ValueError as e:
         raise HTTPException(422, str(e))
     resolved = []
+    import income_range
+    # 맞벌이를 모르면(null) 외벌이·맞벌이 두 경우로 판정해 합친다 — 흥신소와 같은 규칙(2026-12-12 사용자 승인, 12-13 재판소에도)
+    raw = income_range.household_split(profile, notice.layers[req.layer].inputs, lambda p: evaluate(p, notice, req.layer))
     if d is not None:
         import grading
-        result, checks = grading.judge(d, profile, req.layer)
+        result, checks = grading.judge(d, profile, req.layer, raw=raw)
         resolved = grading.resolved_for(d, req.layer)      # R-③: 운영 검토로 확인할 곳에서 뺀 문장(확정 / 교차 확인 중)
     else:
-        result, checks = evaluate(profile, notice, req.layer), []
+        result, checks = raw, []
     # 추가 확인 사실(2026-12-02 사용자 결정): '예'·'모름'이면 '지원 가능'을 '확인 필요'로 — 엔진 판정 자체는 그대로
     result, checks = extra_facts.apply(result, checks, _facts_found(req.notice_id, d), req.layer,
                                        notice.layers[req.layer].inputs, answers)

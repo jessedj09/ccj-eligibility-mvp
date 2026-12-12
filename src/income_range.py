@@ -48,9 +48,13 @@ def dual_unknown(m) -> bool:
     return m.common.get(DUAL) is None
 
 
+def _couple(marital, size) -> bool:
+    return marital not in NOT_COUPLE and size != 1
+
+
 def could_be_dual(m) -> bool:
     """맞벌이일 수 있는가 — 미혼·한부모·1인 가구가 아니면(모르면 포함)."""
-    return m.common.get("marital_status") not in NOT_COUPLE and m.common.get("household_size") != 1
+    return _couple(m.common.get("marital_status"), m.common.get("household_size"))
 
 
 def _dual(m, v):
@@ -75,6 +79,16 @@ def split_eval(m, inputs, fn, merge=None):
     if pair is not None:
         return merge(fn(pair[0]), fn(pair[1]), RANGE)
     return fn(m)
+
+
+def household_split(p, inputs, fn):
+    """재판소(/evaluate — 판정 입력 HouseholdProfile을 바로 받음)용 split_eval: 맞벌이(dual_income None)를 모르고 그 계층이 맞벌이를
+    읽으면 외벌이·맞벌이로 fn(프로필)을 불러 합친다(맞벌이일 수 없으면 외벌이). 소득 범위는 흥신소 입력에만 있어 여기선 나누지 않는다."""
+    if p.dual_income is None and (inputs is None or DUAL in inputs):
+        if not _couple(p.marital_status, p.household_size):
+            return fn(dataclasses.replace(p, dual_income=False))
+        return combine(fn(dataclasses.replace(p, dual_income=False)), fn(dataclasses.replace(p, dual_income=True)), DUAL)
+    return fn(p)
 
 
 def validate(lo: Optional[int], hi: Optional[int]) -> Optional[str]:

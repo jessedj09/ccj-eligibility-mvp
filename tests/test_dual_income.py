@@ -228,3 +228,63 @@ def test_cannot_be_dual_income_is_never_asked():
             assert IR.DUAL not in [x["field"] for x in ((card.get("next_action") or {}).get("fields") or [])], row["external_id"]
         assert IR.DUAL not in [q["field"] for q in F.questions(matches, m)]
     assert IR.DUAL not in F._given(_profile())                 # 부부는 그대로 묻는다
+
+
+# ---- 재판소(/evaluate) — 같은 규칙(12-13: 화면 세션 질문 — 재판소도 맞벌이를 null로 받는다) ----
+def _evaluate_all(**profile):
+    fastapi = pytest.importorskip("fastapi")  # noqa: F841
+    from fastapi.testclient import TestClient
+    import extra_facts
+    from api.main import app
+    client = TestClient(app)
+    no = {f.id: False for f in extra_facts.FACTS}         # 추가 확인 사실은 '아니오' — 엔진 판정 그대로
+    body = dict(age=33, marital_status="혼인중", household_size=2, home_ownership="무주택", monthly_income=6_500_000,
+                total_assets=100_000_000, car_value=0, has_subscription_account=True, marriage_date="2023-03-01",
+                house_head_status="세대주", residence_area="서울특별시", children_birth_dates=[])
+    body.update(profile)
+    body = {k: v for k, v in body.items() if v != "-"}    # "-" = 키 빼기
+    out = {}
+    for nid, n in ALL_NOTICES.items():
+        for layer, rs in n.layers.items():
+            if IR.DUAL in rs.inputs:
+                r = client.post("/evaluate", json={"notice_id": nid, "layer": layer, "profile": body, "facts": no})
+                assert r.status_code == 200, r.text
+                got = r.json()
+                got.pop("basis")                          # 판정 시각이 들어 있다 — 비교에서 뺀다
+                out[(nid, layer)] = got
+    return out
+
+
+def test_evaluate_null_uses_both_cases():
+    unk, one, two = _evaluate_all(dual_income=None), _evaluate_all(dual_income=False), _evaluate_all(dual_income=True)
+    assert _evaluate_all(dual_income="-") == one           # 키 없음은 예전 그대로 외벌이(저장 형식·기존 화면 호환)
+    asked = 0
+    for k, r in unk.items():
+        a, b = one[k]["verdict"], two[k]["verdict"]
+        if a == b:
+            assert r["verdict"] == a, k
+        else:
+            assert r["verdict"] not in CONFIRMED, k
+        asked += any(IR.DUAL in q["fields"] for q in r["questions"]) and a != b
+    assert asked, "맞벌이로 갈린 질문이 없으면 이 시험이 뜻이 없다"
+    both_ok = [k for k in unk if one[k]["verdict"] == two[k]["verdict"] == "ELIGIBLE"]
+    assert both_ok and all(unk[k]["verdict"] == "ELIGIBLE" for k in both_ok)   # 예전(null = 엔진 모름)엔 정보 부족이던 것
+
+
+def test_evaluate_split_question_is_dual_only():
+    """맞벌이로 갈린 조건은 fields가 맞벌이 여부만(소득·가구원수를 다시 묻지 않음). 여럿을 묻는 조건은 외벌이로도 정보 부족인 것
+    (다른 입력이 빠짐 — 예: 복지 자격)뿐이다."""
+    got, one = _evaluate_all(dual_income=None), _evaluate_all(dual_income=False)
+    only = [q for r in got.values() for q in r["questions"] if q["fields"] == [IR.DUAL]]
+    assert only
+    for k, r in got.items():
+        real = {i["rule_id"] for i in one[k]["unknown"]}
+        for q in r["questions"]:
+            if IR.DUAL in q["fields"] and len(q["fields"]) > 1:
+                assert q["rule_id"] in real, (k, q["rule_id"])
+
+
+def test_evaluate_single_null_is_single_income():
+    for prof in ({"marital_status": "미혼", "household_size": 1, "marriage_date": None},
+                 {"marital_status": "한부모", "household_size": 2, "marriage_date": None, "children_birth_dates": ["2022-01-10"]}):
+        assert _evaluate_all(dual_income=None, **prof) == _evaluate_all(dual_income=False, **prof)
