@@ -1,24 +1,22 @@
 // 과제 ②-B(2026-12-06 사용자 결정) — 같은 탭에서 재판소에 다녀와도 흥신소 입력·거르기가 남고, 찾았던 조회면 다시 찾는다.
 // 보관은 sessionStorage(탭을 닫으면 지워짐) — 새 탭에는 이어지지 않는다. 결과는 보관하지 않고 다시 찾아 API와 같아야 한다.
+// v5 F3-1: 첫 입력은 4단계 — 찾은 조회는 같은 탭 보관값(seedFind)으로 만들고, 되살린 값은 4단계 칸에서 본다.
 import { expect, test, type Page } from "@playwright/test";
+import { seedFind } from "./steps";
 
 const API = "http://127.0.0.1:8765";
 const DAY = "2026-11-10";
-const field = (page: Page, name: string) => page.locator(`[data-field="${name}"]`);
+
+const PROFILE = {
+  schema: "ccj-profile/1",
+  master: { birth_date: "1998-03-01", home_self: "무주택", home_household: "무주택", income_household: 3000000,
+    assets_household: 50000000, car_household: 0 },
+  common: { marital_status: "미혼", household_size: 1, house_head_status: "세대주", residence_area: "서울특별시",
+    has_subscription_account: false, children_birth_dates: [] },
+};
 
 async function fillAndFind(page: Page) {
-  await page.goto(`/find?at=${DAY}`);
-  await field(page, "master.birth_date").locator("input").fill("1998-03-01");
-  await field(page, "master.home_self").locator("select").selectOption("무주택");
-  await field(page, "master.home_household").locator("select").selectOption("무주택");
-  await field(page, "house_head_status").locator("select").selectOption("세대주");
-  for (const [name, v] of [["income_household", "3000000"], ["assets_household", "50000000"], ["car_household", "0"]])
-    await field(page, `master.${name}`).locator("input").fill(v);
-  await field(page, "residence_area").locator("select").selectOption("서울특별시");
-  await page.getByRole("radio", { name: "임대", exact: true }).check();
-  await page.getByRole("radio", { name: "전국" }).check();
-  await page.getByTestId("find-run").click();
-  await expect(page.getByTestId("find-list")).toBeVisible();
+  await seedFind(page, `/find?at=${DAY}`, { profile: PROFILE, kind: "임대", area: "all" });
 }
 
 // '확인 필요' 칸의 첫 '공고문 올리기' 글자 링크(B단계 — 단추 대신 다음 할 일 문구가 재판소 링크)
@@ -29,24 +27,26 @@ async function uploadLink(page: Page) {
 }
 
 async function expectRestored(page: Page, request: import("@playwright/test").APIRequestContext) {
-  await expect(page.getByTestId("find-list")).toBeVisible();                       // 찾았던 조회는 다시 찾고, 입력칸은 접힌다
+  await expect(page.getByTestId("find-list")).toBeVisible();                       // 찾았던 조회는 다시 찾고, 입력 단계는 접힌다
   await expect(page.getByTestId("find-summary")).toContainText("만 28세");
-  await page.getByTestId("find-edit").click();
-  await expect(field(page, "master.birth_date").locator("input")).toHaveValue("19980301");
-  await expect(field(page, "master.income_household").locator("input")).toHaveValue("3,000,000");
-  await expect(field(page, "residence_area").locator("select")).toHaveValue("서울특별시");
   await expect(page.getByRole("radio", { name: "임대", exact: true })).toBeChecked();
   await expect(page.getByRole("radio", { name: "전국" })).toBeChecked();
-  const profile = {
-    schema: "ccj-profile/1",
-    master: { birth_date: "1998-03-01", home_self: "무주택", home_household: "무주택", income_household: 3000000,
-      assets_household: 50000000, car_household: 0 },
-    common: { marital_status: "미혼", household_size: 1, house_head_status: "세대주", residence_area: "서울특별시" },
-  };
   const want = await (await request.post(`${API}/find`, {
-    data: { profile, at: `${DAY}T12:00:00+09:00`, kind: "임대" },
+    data: { profile: PROFILE, at: `${DAY}T12:00:00+09:00`, kind: "임대" },
   })).json();
   for (const s of want.status3_order) await expect(page.getByTestId(`count-${s}`)).toHaveText(String(want.status3_counts[s]));
+  await page.getByTestId("find-edit").click();                                     // 4단계 칸에 값이 그대로
+  await expect(page.locator("#step-birth")).toHaveValue("19980301");
+  await page.getByTestId("step-next").click();
+  await page.getByTestId("step-next").click();
+  await expect(page.getByTestId("income-exact")).toHaveValue("3,000,000");
+  await page.getByTestId("step-next").click();
+  await expect(page.getByTestId("step-region")).toHaveValue("서울특별시");
+  await page.getByRole("button", { name: "이전 질문" }).click();                   // (돌아가는 길) 첫 질문에서 결과로
+  await page.getByRole("button", { name: "이전 질문" }).click();
+  await page.getByRole("button", { name: "이전 질문" }).click();
+  await page.getByRole("button", { name: "결과로 돌아가기" }).click();
+  await expect(page.getByTestId("find-list")).toBeVisible();
 }
 
 test("재판소에 다녀와도('흥신소 결과로 돌아가기') 입력·거르기가 남고 다시 찾는다 — 결과가 API와 같다", async ({ page, request }) => {
@@ -71,15 +71,15 @@ test("브라우저 '뒤로 가기'·메뉴로 돌아와도 남는다", async ({ 
 
 test("찾기 전에 다녀오면 입력만 남고(목록은 찾지 않음), 새 탭에는 이어지지 않는다", async ({ page, context }) => {
   await page.goto(`/find?at=${DAY}`);
-  await field(page, "master.birth_date").locator("input").fill("1990-07-07");
+  await page.locator("#step-birth").fill("19900707");
   await page.getByRole("navigation", { name: "대표 메뉴" }).getByRole("link", { name: /재판소/ }).click();
   await page.getByRole("navigation", { name: "대표 메뉴" }).getByRole("link", { name: "흥신소", exact: true }).click();
-  await expect(field(page, "master.birth_date").locator("input")).toHaveValue("19900707");
+  await expect(page.locator("#step-birth")).toHaveValue("19900707");
   await expect(page.getByTestId("find-list")).toHaveCount(0);
 
   const other = await context.newPage();                                           // 새 탭 = 새 sessionStorage
   await other.goto("/find");
-  await expect(other.locator('[data-field="master.birth_date"] input')).toHaveValue("");
+  await expect(other.locator("#step-birth")).toHaveValue("");
   await other.close();
 });
 
@@ -100,8 +100,12 @@ test("보관값의 옛 지역 이름(광주광역시)은 되살릴 때 새 이�
     kind: "둘 다", area: "all", ran: false, at: null,
   })));
   await page.goto("/find");
-  await expect(field(page, "master.birth_date").locator("input")).toHaveValue("19850202");
-  await expect(field(page, "residence_area").locator("select")).toHaveValue(NEW);
+  await expect(page.locator("#step-birth")).toHaveValue("19850202");
+  await page.getByTestId("step-next").click();
+  await page.getByTestId("step-next").click();
+  await page.getByRole("radio", { name: /잘 모르겠어요/ }).click();
+  await page.getByTestId("step-next").click();
+  await expect(page.getByTestId("step-region")).toHaveValue(NEW);
 });
 
 test("이 탭에 흥신소 조회가 없으면(새 탭으로 연 재판소·받은 주소) '결과로 돌아가기' 링크를 보이지 않는다 — 빈 화면으로 보내지 않게", async ({ page, context }) => {

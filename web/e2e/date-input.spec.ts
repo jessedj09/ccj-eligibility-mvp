@@ -13,12 +13,16 @@ test("조건 입력의 날짜 칸은 모두 숫자 칸(달력 아님)이고, 8�
     await route.continue();
   });
   await page.goto("/find");
-  const birth = field(page, "master.birth_date").locator("input");
+  const birth = page.locator("#step-birth");                                         // 흥신소 첫 질문(v5 F3-1 4단계)
   await expect(birth).toHaveAttribute("inputmode", "numeric");                     // 휴대폰은 숫자 키패드
   await expect(birth).toHaveAttribute("autocomplete", "bday");
   await birth.fill("19980301");
-  await expect(field(page, "master.birth_date").getByTestId("date-note")).toHaveText("✓ 1998년 3월 1일");
-  await page.getByTestId("find-run").click();
+  await expect(page.getByTestId("date-note")).toHaveText("✓ 1998년 3월 1일");
+  await page.getByTestId("step-next").click();
+  await page.getByTestId("step-next").click();
+  await page.getByRole("radio", { name: "250 ~ 400만 원" }).click();
+  await page.getByTestId("step-next").click();
+  await page.getByTestId("step-next").click();                                       // 공고 찾기
   await expect.poll(() => sent.length).toBe(1);
   expect((sent[0].master as Record<string, unknown>).birth_date).toBe("1998-03-01");
 
@@ -33,14 +37,13 @@ test("조건 입력의 날짜 칸은 모두 숫자 칸(달력 아님)이고, 8�
 
 test("없는 날짜·앞날짜·모자란 자릿수는 바로 안내하고, 붙여 넣은 1998-03-01·1998.03.01도 읽는다", async ({ page }) => {
   await page.goto("/find");
-  const box = field(page, "master.birth_date");
-  const birth = box.locator("input");
-  const note = box.getByTestId("date-note");
+  const birth = page.locator("#step-birth");
+  const note = page.getByTestId("date-note");
 
   await birth.fill("19980230");
   await expect(note).toHaveText(/없는 날짜입니다/);
   await expect(birth).toHaveAttribute("aria-invalid", "true");
-  await page.getByTestId("find-run").click();                                        // 맞는 날짜가 아니면 비운 것과 같다
+  await page.getByTestId("step-next").click();                                       // 맞는 날짜가 아니면 비운 것과 같다
   await expect(page.getByRole("alert").filter({ hasText: "생년월일" })).toBeVisible();
 
   const tomorrow = new Date(Date.now() + 2 * 864e5);

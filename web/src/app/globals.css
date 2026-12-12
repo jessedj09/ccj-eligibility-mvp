@@ -60,6 +60,11 @@ body {
 .ccj-draw { stroke-dasharray: 12; animation: ccj-draw .35s var(--ease-out) var(--d, 0s) backwards; }
 .ccj-glow { animation: ccj-glow 2.4s ease-in-out infinite; }
 .ccj-grind { animation: ccj-grind 1.6s linear infinite; }
+/* 흥신소 입력 단계(v5 F3) — 지금 단계 진행 칸이 왼쪽부터 차고, 고른 선택지의 체크가 튀어나온다 */
+@keyframes ccj-fill { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+@keyframes ccj-pop { 0% { opacity: 0; transform: scale(.4); } 70% { transform: scale(1.12); } 100% { opacity: 1; transform: scale(1); } }
+.ccj-fill { transform-origin: left; animation: ccj-fill .5s var(--ease-out) backwards; }
+.ccj-pop { animation: ccj-pop .35s var(--ease-out) backwards; }
 /* 반응 — 누르면 눌림(모든 버튼·문), 문은 살짝 떠오름 */
 .ccj-press { transition: transform .12s ease-out, filter .12s ease-out; }
 .ccj-press:active { transform: translateY(1px) scale(.98); filter: brightness(.94); }
@@ -70,7 +75,7 @@ body {
 .ccj-door:hover .ccj-arrow, .ccj-press:hover .ccj-arrow { transform: translateX(4px); }
 /* 기기에서 '동작 줄이기'를 켜면 모두 멈추고 결과만 보인다 */
 @media (prefers-reduced-motion: reduce) {
-  .ccj-in, .ccj-brush, .ccj-stamp, .ccj-thud, .ccj-ring, .ccj-draw, .ccj-glow, .ccj-grind { animation: none !important; }
+  .ccj-in, .ccj-brush, .ccj-stamp, .ccj-thud, .ccj-ring, .ccj-draw, .ccj-glow, .ccj-grind, .ccj-fill, .ccj-pop { animation: none !important; }
   .ccj-press, .ccj-door, .ccj-arrow { transition: none !important; }
   .ccj-door:hover, .ccj-door:active, .ccj-press:active { transform: none; }
 }

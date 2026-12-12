@@ -31,7 +31,7 @@ test("첫 화면: 제목과 문 두 개, 결과 예시, 이용 방법·판정 �
   await noSideScroll(page);
   await page.getByTestId("door-find").click();
   await expect(page).toHaveURL(/\/find$/);
-  await expect(page.getByRole("heading", { level: 1 })).toContainText("흥신소");
+  await expect(page.getByTestId("find-steps")).toBeVisible();                              // 흥신소는 첫 입력 단계부터(v5 F3-1)
 });
 
 test("첫 화면: 재판소 문을 누르면 재판소(/court)로 간다", async ({ page }) => {

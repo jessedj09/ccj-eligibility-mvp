@@ -8,7 +8,7 @@ export type Values = Record<string, unknown>;
 type AgeValue = { mode: "birth" | "age"; birth: string; age: string };
 type ChildrenValue = { has: boolean; dates: string[] };
 
-const UNKNOWN = "__unknown__";
+export const UNKNOWN = "__unknown__";
 
 export function initialValues(form: Form): Values {
   const v: Values = {};
