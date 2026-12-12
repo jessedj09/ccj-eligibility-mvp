@@ -9,9 +9,10 @@ import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import FindList from "@/components/FindList";
 import FindSteps from "@/components/FindSteps";
+import FindWait from "@/components/FindWait";
 import ProfileForm, { initialValues, toProfile, valuesFrom, type Values } from "@/components/ProfileForm";
 import { AccountError, getMe, getProfile, type Me } from "@/lib/account";
-import { ApiError, findOpen, getFindForm, getMatchForm, type FindForm, type FindResult, type Form } from "@/lib/api";
+import { ApiError, findOpen, getFindForm, getMatchForm, health, type FindForm, type FindResult, type Form } from "@/lib/api";
 import { loadKept, saveKept } from "@/lib/findKeep";
 import { INCOME_EXACT, incomeFrom, incomeText, laterFrom, LATER, withSteps, type Income } from "@/lib/findSteps";
 import { fromFile, toFile } from "@/lib/profileFile";
@@ -45,12 +46,14 @@ export default function Find() {
   const [step, setStep] = useState(0);             // 입력 4단계 중 지금(0부터)
   const [income, setIncome] = useState<Income>(null);
   const [later, setLater] = useState<Set<string>>(() => new Set(LATER));   // 아직 답하지 않은 항목(null로 보냄)
+  const [wait, setWait] = useState<{ connected: boolean; result: FindResult | null } | null>(null);   // 새로 찾는 동안 기다림 화면(F3-2)
   const [keepReady, setKeepReady] = useState(false);   // 보관값을 되살린(또는 없음을 확인한) 렌더부터 보관 — 되살리는 그 순간의 옛 값(빈 칸)으로 덮지 않게
   const listRef = useRef<HTMLDivElement>(null);
   const at = useRef<string | null>(null);
   const kept = useRef<"pending" | "restored" | "fresh">("pending");   // 이 탭에서 쓰던 조회를 되살렸는가(과제 ②-B)
   const searched = useRef(false);                                      // 이 탭에서 찾기를 했는가(돌아오면 다시 찾을지)
   const editFrom = useRef<{ values: Values; income: Income; later: Set<string> } | null>(null);   // '조건 수정'을 시작할 때 값 — 취소하면 되돌린다
+  const scrollAfter = useRef(false);                                   // 기다림 화면이 끝나면 목록으로 스크롤할지
   const seq = useRef(0);                                               // 마지막으로 보낸 찾기 — 거르기를 잇달아 바꿀 때 늦게 온 앞 응답은 버린다
 
   useEffect(() => {
@@ -139,6 +142,10 @@ export default function Find() {
     const my = ++seq.current;
     setBusy(true);
     setError("");
+    if (fresh) {                                                         // 새로 찾기는 기다림 화면 — 서버 연결은 /health 응답으로
+      setWait({ connected: false, result: null });
+      health().then(() => { if (my === seq.current) setWait((w) => w && { ...w, connected: true }); }).catch(() => {});
+    }
     try {
       const r = await findOpen(toFile(profile), { at: at.current, regions: regionsOf(opts.area ?? area), kind: kind === "둘 다" ? null : kind });
       if (my !== seq.current) return;
@@ -147,10 +154,14 @@ export default function Find() {
       if (fresh) {
         setEditing(false);
         setRunId((n) => n + 1);
-      }
-      if (scroll) setTimeout(() => revealOnNarrow(listRef.current), 0);
+        scrollAfter.current = scroll;
+        setWait({ connected: true, result: r });                         // 건수를 세어 올린 뒤 결과로(waitDone)
+      } else if (scroll) setTimeout(() => revealOnNarrow(listRef.current), 0);
     } catch (e) {
-      if (my === seq.current) setError((e as ApiError).message);
+      if (my === seq.current) {
+        setError((e as ApiError).message);
+        setWait(null);                                                   // 입력 단계로 돌아가 오류를 보인다
+      }
     } finally {
       if (my === seq.current) setBusy(false);
     }
@@ -228,6 +239,14 @@ export default function Find() {
     </div>
   );
 
+  if (wait) {
+    return (
+      <FindWait connected={wait.connected} result={wait.result} onDone={() => {
+        setWait(null);
+        if (scrollAfter.current) setTimeout(() => revealOnNarrow(listRef.current), 0);
+      }} />
+    );
+  }
   if (stepping) {
     return (
       <div className="space-y-4 pt-1">

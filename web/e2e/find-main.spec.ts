@@ -134,9 +134,11 @@ test("서버가 끝내 답하지 않으면 90초 뒤 안내하고 끝없이 기�
   await page.goto(`/find?at=${DAY}`);
   await walkSteps(page);
   await page.getByTestId("step-next").click();
-  await expect(page.getByTestId("step-next")).toHaveText("찾는 중…");
+  await expect(page.getByTestId("find-wait")).toBeVisible();                       // 기다림 화면(F3-2)
+  await expect(page.getByTestId("wait-step-2")).toHaveAttribute("data-state", "now");
   await page.clock.fastForward(91_000);
   await expect(page.getByRole("alert").filter({ hasText: "90초 동안 응답하지 않았습니다" })).toBeVisible();
+  await expect(page.getByTestId("find-wait")).toHaveCount(0);                      // 기다림 화면을 닫고 마지막 질문으로
   await expect(page.getByTestId("step-next")).toBeEnabled();                         // 원래 버튼으로 다시 누른다
   await expect(page.getByTestId("step-next")).toHaveText("공고 찾기");
   await page.unrouteAll({ behavior: "ignoreErrors" });
