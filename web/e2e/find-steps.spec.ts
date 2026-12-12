@@ -170,6 +170,8 @@ test("지역은 직접 고르기 전까지 사는 곳을 따르고, 사는 곳�
   await area.getByRole("radio", { name: "전국" }).click();                         // 직접 고르면
   await page.getByTestId("step-region").selectOption("부산광역시");
   await picked("전국");                                                             // 사는 곳을 바꿔도 그대로
+  await page.getByTestId("step-region").selectOption("전남광주통합특별시");          // 지금 이름(2026-07-01 출범)도 줄여서
+  await expect(area.getByRole("radio")).toHaveText(["수도권", "전남광주만", "전국"]);
 
   await page.evaluate(() => window.sessionStorage.clear());                        // 처음부터(이 탭 보관값 없이) — 사는 곳을 모르면
   await page.reload();
@@ -180,6 +182,38 @@ test("지역은 직접 고르기 전까지 사는 곳을 따르고, 사는 곳�
   await page.getByTestId("step-next").click();
   expect(((await sent).postDataJSON() as Body).regions ?? null).toBeNull();
   await expect(page.getByTestId("find-summary")).toContainText("전국 임대·분양");
+});
+
+test("고르기 묶음·결과 탭은 화살표로 옮겨 고르고, Tab 키는 묶음마다 고른 칸 하나만 들른다", async ({ page }) => {
+  await page.goto(`/find?at=${DAY}`);
+  await walkSteps(page, { region: "부산광역시" });
+  const area = page.getByTestId("step-area");
+  const radio = (name: string) => area.getByRole("radio", { name, exact: true });
+  await radio("부산만").focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(radio("전국")).toBeFocused();
+  await expect(radio("전국")).toHaveAttribute("aria-checked", "true");
+  await page.keyboard.press("ArrowRight");                                          // 끝에서 처음으로
+  await expect(radio("수도권")).toHaveAttribute("aria-checked", "true");
+  await page.keyboard.press("End");
+  await expect(radio("전국")).toHaveAttribute("aria-checked", "true");
+  await expect(area.locator('[tabindex="0"]')).toHaveCount(1);
+  await page.keyboard.press("Tab");                                                 // 지역의 다른 칸은 건너뛰고 임대·분양의 고른 칸으로
+  await expect(page.getByTestId("step-kind").getByRole("radio", { checked: true })).toBeFocused();
+
+  await page.getByTestId("step-next").click();                                      // 결과 탭 — 막힌 칸(0건)은 건너뛴다
+  await expect(page.getByTestId("find-list")).toBeVisible();
+  const box = page.getByTestId("find-counts");
+  const open = await box.locator("[role=tab]:not([disabled])").evaluateAll((els) => els.map((e) => e.getAttribute("data-testid")!));
+  test.skip(open.length < 2, "고를 수 있는 탭이 하나뿐");
+  const at = open.indexOf((await box.getByRole("tab", { selected: true }).getAttribute("data-testid"))!);
+  const want = open[(at + 1) % open.length];
+  await box.getByRole("tab", { selected: true }).focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(page.getByTestId(want)).toBeFocused();
+  await expect(page.getByTestId(want)).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByTestId(`panel-${want.slice(4)}`)).toBeVisible();
+  await expect(box.locator('[tabindex="0"]')).toHaveCount(1);
 });
 
 test("묻지 않은 항목은 추가 질문으로 돌아오고, 답한 항목만 값으로 보낸다(답하며 몇 번 되풀이)", async ({ page }) => {

@@ -45,7 +45,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
             </Link>
             {/* 메뉴 — 넓은 화면은 머리띠 오른쪽, 휴대폰은 화면 아래 고정 3칸(흥신소·재판소·로그인/내 조건, v5 F3-3c 12-12 사용자 결정) */}
             <div data-testid="site-nav"
-              className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-3 border-t border-[#3A2A20] bg-meok px-2 pb-[calc(10px+env(safe-area-inset-bottom))] pt-1
+              className="ccj-tabbar fixed inset-x-0 bottom-0 z-40 grid grid-cols-3 border-t border-[#3A2A20] bg-meok px-2 pb-[calc(10px+env(safe-area-inset-bottom))] pt-1
                 sm:static sm:z-auto sm:flex sm:flex-1 sm:items-center sm:gap-x-9 sm:border-0 sm:bg-transparent sm:p-0">
               <div className="col-span-2 sm:flex sm:flex-1 sm:justify-end"><MainNav /></div>
               <AccountNav />

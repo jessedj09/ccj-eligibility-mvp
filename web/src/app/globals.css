@@ -104,3 +104,24 @@ body {
 @keyframes spin { to { transform: rotate(360deg); } }
 .spinner { animation: spin 0.9s linear infinite; }
 @media (prefers-reduced-motion: reduce) { .spinner { animation: none; } }
+
+/* 휴대폰 아래 메뉴(.ccj-tabbar, v5 F3-3c)와 그 위에 붙는 버튼 줄(bottom: var(--ccj-tabbar)).
+   글자를 넣는 동안(키보드가 올라온 동안)은 메뉴를 숨기고 버튼 줄을 맨 아래로 — 키보드가 화면 높이를 줄이는 브라우저에서
+   메뉴·버튼 줄이 키보드 위로 올라와 입력칸을 가리지 않게(검토 권고 12-12). 고르기 칸(라디오·체크)·목록 칸은 키보드가 없어 그대로.
+   숨길 때는 바로, 다시 보일 때는 0.3초 뒤에 — 입력칸에서 단추를 누르는 순간 포커스가 빠지며 메뉴가 그 자리에 다시 나타나
+   누른 단추 대신 메뉴가 눌리지 않게(누름이 끝난 뒤에 나타남). */
+@property --ccj-tabbar { syntax: "<length>"; inherits: true; initial-value: 0px; }
+:root { --ccj-tabbar: calc(70px + env(safe-area-inset-bottom)); }
+@media (width >= 40rem) { :root { --ccj-tabbar: 0px; } }
+@media (width < 40rem) {
+  body { transition: --ccj-tabbar 0s .3s; }
+  .ccj-tabbar { transition: visibility 0s .3s; }
+  body:has(:is(input:not([type="radio"], [type="checkbox"], [type="button"], [type="submit"], [type="file"], [type="range"]), textarea):focus) {
+    --ccj-tabbar: 0px;
+    transition: none;
+  }
+  body:has(:is(input:not([type="radio"], [type="checkbox"], [type="button"], [type="submit"], [type="file"], [type="range"]), textarea):focus) .ccj-tabbar {
+    visibility: hidden;
+    transition: none;
+  }
+}

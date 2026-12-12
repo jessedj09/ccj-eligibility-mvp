@@ -94,6 +94,7 @@ test("브라우저 '뒤로 가기'·메뉴로 돌아와도 남는다", async ({ 
 test("찾기 전에 다녀오면 입력만 남고(목록은 찾지 않음), 새 탭에는 이어지지 않는다", async ({ page, context }) => {
   await page.goto(`/find?at=${DAY}`);
   await page.locator("#step-birth").fill("19900707");
+  await page.locator("#step-birth").blur();                                         // 휴대폰은 글자를 넣는 동안 아래 메뉴가 숨는다 — 입력을 마친 뒤(키보드를 내린 뒤) 메뉴로
   await page.getByRole("navigation", { name: "대표 메뉴" }).getByRole("link", { name: /재판소/ }).click();
   await page.getByRole("navigation", { name: "대표 메뉴" }).getByRole("link", { name: "흥신소", exact: true }).click();
   await expect(page.locator("#step-birth")).toHaveValue("19900707");

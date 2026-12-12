@@ -116,6 +116,16 @@ test("휴대폰: 메뉴는 화면 아래 3칸(흥신소·재판소·로그인)�
   await expect(nav.getByRole("link", { name: "흥신소" })).toHaveAttribute("aria-current", "page");
   const next = (await page.getByTestId("step-next").boundingBox())!;
   expect(next.y + next.height).toBeLessThanOrEqual((await nav.boundingBox())!.y);
+  // 글자를 넣는 동안(키보드가 올라온 동안)은 메뉴를 숨기고 버튼 줄을 맨 아래로 — 키보드 위로 올라와 입력칸을 가리지 않게(검토 권고)
+  const bar = page.getByTestId("step-next").locator("..");
+  const bottom = () => bar.evaluate((el) => getComputedStyle(el).bottom);
+  expect(await bottom()).toBe("70px");
+  await page.locator("#step-birth").focus();
+  await expect(nav).toBeHidden();
+  expect(await bottom()).toBe("0px");
+  await page.locator("#step-birth").blur();                                         // 다시 보이는 것은 0.3초 뒤(누른 단추를 메뉴가 가로채지 않게)
+  await expect(nav).toBeVisible();
+  await expect.poll(bottom).toBe("70px");
   await nav.getByRole("link", { name: "로그인" }).click();
   await expect(page).toHaveURL(/\/login\?next=%2Ffind/);
   await expect(nav.getByRole("link", { name: "로그인" })).toHaveAttribute("aria-current", "page");
