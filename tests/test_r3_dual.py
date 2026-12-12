@@ -412,12 +412,28 @@ def test_both_compute_does_not_block_eligible_and_flags_only_calc_ineligible(d):
     from display_status import display_result
     shown = display_result(r.verdict, r.review_reasons, len(checks), {c.kind for c in checks}, r.unknown)
     assert shown.group == "보류" and "확인 필요" in shown.title and "산정 방법" in shown.todo
+    r, checks = grading.judge(d2, dataclasses.replace(youth(), age=50), "청년")
+    assert (r.verdict, checks) == ("INELIGIBLE", [])                              # 나이로 불가 — 산정과 무관, 그대로
+    # 이 문장('6개월 이상 거주')은 산정 낱말이 없어 모든 칸으로 본다(보수적) — 주택 소유로 불가도 확인 필요
     r, checks = grading.judge(d2, dataclasses.replace(youth(), home_ownership="주택보유"), "청년")
-    assert (r.verdict, checks) == ("INELIGIBLE", [])                              # 주택 소유로 불가 — 산정과 무관, 그대로
+    assert r.verdict == "MANUAL_REVIEW" and [c.kind for c in checks] == ["compute"]
     r, checks = grading.judge(d2, dataclasses.replace(youth(), monthly_income=None), "청년")
     if r.verdict == "NEEDS_INFO":
         assert [c.kind for c in checks] == ["compute"]
         assert display_result(r.verdict, r.review_reasons, 1, {"compute"}, r.unknown).kind == "input"
+
+
+def test_compute_sentence_fields_follow_its_words():
+    """산정 문장마다 바꿀 수 있는 입력 칸을 낱말로 고른다(검토 12-13) — 소득 산정 문장 때문에 주택 보유 불가까지 보류하지 않게,
+    주택 소유 판정 방법 문장이면 주택 보유 불가도 확인 필요가 되게. 낱말이 없으면 전부."""
+    f = grading.calc_fields
+    income = f("5무주택세대구성원전원의월평균소득이 전년도도시근로자 가구원수(직계존속은 1년이상 같은 주민등록표등본에 올라있는 경우만 포함)별 130%")
+    assert "monthly_income" in income and "household_size" in income and "home_ownership" not in income   # '무주택세대구성원'은 자격 이름
+    house = f("소형·저가주택을 1호 소유한 경우 무주택으로 봅니다. 분양권·입주권도 주택으로 봅니다")
+    assert "home_ownership" in house and "monthly_income" not in house
+    assert "total_assets" in f("금융회사등으로부터 받은 대출금은 부채로 차감") and "subscription_payment_count" in f("납입인정 회차는 월 1회")
+    assert f("신청자 본인은 해당 지역에 6개월 이상 거주하여야 합니다") == frozenset(grading.CALC_FIELDS)
+    assert "age" not in grading.CALC_FIELDS and "marital_status" not in grading.CALC_FIELDS
 
 
 def _R(direction="", fact=""):
