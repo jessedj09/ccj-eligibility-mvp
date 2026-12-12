@@ -388,6 +388,42 @@ def test_both_widen_does_not_block_eligible_but_flags_ineligible(d):
         assert display_result(r.verdict, r.review_reasons, 1, {"widen"}, r.unknown).kind == "input"
 
 
+def test_both_compute_does_not_block_eligible_and_flags_only_calc_ineligible(d):
+    """두 판정자 모두 '계산 바꿈'(산정 방법 문장, 12-13 사용자 승인 A안) — 보류하지 않고 '산정 기준 확인'.
+    지원 가능은 막지 않고, 산정에 걸리는 조건(소득·자산 등)으로 지원 불가일 때만 확인 필요. 나이·주택 소유로 불가면 그대로."""
+    assert CR.joint([_R("compute"), _R("compute")]) == ("compute", "")
+    assert CR.joint([_R("compute"), _R("narrow")]) == ("narrow", "")
+    d2 = _both(d, {"direction": "compute"}, {"direction": "compute"})
+    assert d2.unclassified == [] and not d2.widening
+    got = [r for r in d2.resolved if r.status == CR.COMPUTE]
+    assert [(r.page, r.sentence) for r in got] == [IN_AREA] and got[0].label.startswith("산정 기준 확인")
+    r, checks = grading.judge(d2, youth(), "청년")
+    assert (r.verdict, checks) == ("ELIGIBLE", [])                                # 지원 가능은 막지 않는다
+    shown = grading.resolved_for(d2, "청년")                                      # 재판소 결과에 '산정 기준 확인'으로 보인다
+    assert any(x["status"] == CR.COMPUTE and x["page"] == 3 for x in shown)
+    # 청년 계층의 소득·자산은 순위 갈래 안 조건 — 갈래 입력을 다 채워 소득으로 떨어지게 한다
+    rich = dataclasses.replace(youth(), monthly_income=50_000_000, total_assets=5_000_000_000,
+                               parents_count=2, parents_monthly_income=50_000_000,
+                               parents_total_assets=5_000_000_000, parents_car_value=0,
+                               registered_with_parents=False, is_supported_single_parent=False,
+                               welfare_status="해당없음", parent_welfare_status="해당없음")
+    r, checks = grading.judge(d2, rich, "청년")
+    assert r.verdict == "MANUAL_REVIEW" and [c.kind for c in checks] == ["compute"] and checks[0].page == 3
+    from display_status import display_result
+    shown = display_result(r.verdict, r.review_reasons, len(checks), {c.kind for c in checks}, r.unknown)
+    assert shown.group == "보류" and "확인 필요" in shown.title and "산정 방법" in shown.todo
+    r, checks = grading.judge(d2, dataclasses.replace(youth(), home_ownership="주택보유"), "청년")
+    assert (r.verdict, checks) == ("INELIGIBLE", [])                              # 주택 소유로 불가 — 산정과 무관, 그대로
+    r, checks = grading.judge(d2, dataclasses.replace(youth(), monthly_income=None), "청년")
+    if r.verdict == "NEEDS_INFO":
+        assert [c.kind for c in checks] == ["compute"]
+        assert display_result(r.verdict, r.review_reasons, 1, {"compute"}, r.unknown).kind == "input"
+
+
+def _R(direction="", fact=""):
+    return CR.Resolution(SHA, "x", 1, "s", CR.NEW_CONDITION, CR.REQUIRED, "session", "j", direction=direction, fact=fact)
+
+
 def test_split_direction_keeps_the_hold(d):
     d2 = _both(d, {"direction": "widen"}, {"direction": "narrow"})
     assert d2.unclassified == [IN_AREA] and not d2.widening

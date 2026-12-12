@@ -158,6 +158,42 @@ def widening_checks(d, layer: str) -> List[Check]:
             for p, t in widening_for(d, layer)]
 
 
+# 산정 방법 문장('계산 바꿈', 12-13 A안)이 결과를 바꿀 수 있는 조건 — 이 입력을 읽는 조건으로 지원 불가일 때만 확인 필요
+CALC_FIELDS = ("monthly_income", "total_assets", "car_value", "household_size", "parents_monthly_income", "parents_total_assets",
+               "parents_car_value", "real_estate_value")
+
+
+def compute_for(d, layer: str) -> List[Tuple[int, str]]:
+    """그 계층에 걸리는 '산정 기준 확인' 문장(clause_resolution.COMPUTE — 두 판정자 모두 계산 바꿈) — layer_clauses와 같은 쪽 범위 규칙."""
+    import clause_resolution as CR
+    ranges = layer_pages(d.doc) if d.doc else {}
+    out = []
+    for r in getattr(d, "resolved", None) or []:
+        if r.status != CR.COMPUTE:
+            continue
+        inside = [lay for lay, (a, b) in ranges.items() if a <= r.page <= b]
+        if layer in inside or not inside:
+            out.append((r.page, r.sentence))
+    return out
+
+
+def compute_checks(d, layer: str) -> List[Check]:
+    return [Check("compute", p, f"p.{p} \"{t[:60]}{'…' if len(t) > 60 else ''}\" — 이 공고의 산정 방법대로 다시 계산하면 결과가 달라질 수 있습니다")
+            for p, t in compute_for(d, layer)]
+
+
+def _calc_failed(d, layer: str, failed) -> bool:
+    """지원 불가를 만든 조건 중 산정에 걸리는 입력(CALC_FIELDS)을 읽는 것이 있는가 — 나이·주택 소유 등으로만 불가면 산정과 무관."""
+    conds = {}
+
+    def walk(cs):
+        for c in cs:
+            conds[c.rule_id] = c
+            walk([x for t in c.tracks or [] for x in t.conditions])
+    walk(d.notice.layers[layer].conditions)
+    return any(set(conds[rid].inputs) & set(CALC_FIELDS) for rid in failed if rid in conds)
+
+
 def judge(d, profile, layer: str, raw=None):
     """→ (엔진 결과 — 판정만 바꾼 복사본, 원문에서 확인할 곳). 결론이 갈리지 않는 사용자는 확인할 곳 없이 확정.
     raw = 이미 구한 엔진 결과(없으면 profile로 판정) — 소득 범위·맞벌이 모름을 경우마다 판정해 합친 결과(src/income_range.split_eval)에
@@ -178,10 +214,14 @@ def judge(d, profile, layer: str, raw=None):
     g = grades(d)[layer]
     # 넓힘 새 조건(사용자 결정 12-03): '지원 가능'을 틀리게 만들 수 없으니 막지 않고, 지원 불가·정보 부족에만 확인할 곳으로 더한다
     widen = widening_checks(d, layer)
-    if widen and r.verdict == "INELIGIBLE" and not (g.held and set(r.failed) <= set(g.held)):
-        return dataclasses.replace(r, verdict="MANUAL_REVIEW"), widen
-    if widen and r.verdict == "NEEDS_INFO":
-        return r, widen                     # 정보 부족은 그대로(입력하면 판정) — 확인할 곳만 덧붙임
+    # 산정 기준 확인(12-13 A안) — 넓힘과 같은 처리. 지원 불가는 산정에 걸리는 조건으로 불가일 때만
+    comp = compute_checks(d, layer)
+    if r.verdict == "INELIGIBLE" and not (g.held and set(r.failed) <= set(g.held)):
+        extra = widen + (comp if comp and _calc_failed(d, layer, r.failed) else [])
+        if extra:
+            return dataclasses.replace(r, verdict="MANUAL_REVIEW"), extra
+    if (widen or comp) and r.verdict == "NEEDS_INFO":
+        return r, widen + comp              # 정보 부족은 그대로(입력하면 판정) — 확인할 곳만 덧붙임
     if r.verdict == "ELIGIBLE" and (g.held or g.clauses):
         checks = checks_for(d, layer, g.held)
     elif r.verdict == "INELIGIBLE" and g.held and set(r.failed) <= set(g.held):
