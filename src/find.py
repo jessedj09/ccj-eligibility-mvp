@@ -125,7 +125,7 @@ NO_HINT_TEMPLATES = frozenset({"lh.youth_rental"})
 # 화면은 카드 오른쪽 한 줄로 쓴다 — 고정 문구는 30자 안팎(긴 사유는 basis_note).
 INFO, SOURCE, UPLOAD, NOTICE = "info", "source", "upload", "notice"
 NEXT_TEXT = {
-    INFO: "{labels}을(를) 알려 주시면 판정합니다.",
+    INFO: "{labels}{josa} 알려 주시면 판정합니다.",
     SOURCE: "공고문에서 확인할 조건이 있습니다.",
     SOURCE + "_page": "공고문 {page}쪽 조건을 확인하세요.",
     UPLOAD: "공고문을 올리면 바로 판정합니다.",
@@ -134,6 +134,7 @@ NEXT_TEXT = {
     LN.RELAXED_NOTE: "자격 완화 공고라 완화 내용을 확인하세요.",
     LN.FIRST_COME_NOTE: "선착순 모집이라 남은 주택을 확인하세요.",
 }
+RANGE_INCOME_LABEL = "정확한 소득"      # 소득을 범위로 골랐는데 기준선에 걸친 공고의 추가 질문 이름(B2)
 CHECK_RANK = {"hint": 0, INFO: 1, SOURCE: 2, UPLOAD: 3, NOTICE: 4}   # 확인 필요 칸 안 순서(12-10 결정: 충족 표시 → 정보 필요 → 나머지)
 
 
@@ -146,6 +147,22 @@ def status3_of(result: str, basis: str) -> Optional[str]:
     return s
 
 
+def _label(field: str, m: Optional[MasterProfile]) -> str:
+    """물을 항목의 화면 이름 — 소득을 범위로 골랐으면 '정확한 소득'(B2, 2026-12-12)."""
+    import income_range
+    if field == "monthly_income" and m is not None and income_range.has_range(m):
+        return RANGE_INCOME_LABEL
+    return FIELD_LABELS.get(field, field)
+
+
+def josa_eul(word: str) -> str:
+    """목적격 조사 — 마지막 글자에 받침이 있으면 '을', 없으면 '를'(한글이 아니면 '을(를)')."""
+    ch = word[-1:] or " "
+    if not "가" <= ch <= "힣":
+        return "을(를)"
+    return "을" if (ord(ch) - ord("가")) % 28 else "를"
+
+
 def _next_action(card: Dict, matches: List[Match], m: MasterProfile, verify_note: Optional[str], checks) -> Optional[Dict]:
     """확인 필요 카드의 '다음 할 일' — 처음 맞는 규칙 하나(정보 → 공고 종류 안내 → 원문 확인 → 공고문 올리기/공식 공고)."""
     result, basis, state = card["result"], card["basis"], card.get("analysis")
@@ -153,8 +170,9 @@ def _next_action(card: Dict, matches: List[Match], m: MasterProfile, verify_note
         given = _given(m)
         fields = [f for f, _ in missing_fields(matches).items() if f not in given][:MAX_QUESTIONS]
         if fields:
-            out = [{"field": f, "label": FIELD_LABELS.get(f, f)} for f in fields]
-            return {"kind": INFO, "text": NEXT_TEXT[INFO].format(labels="·".join(x["label"] for x in out)), "fields": out}
+            out = [{"field": f, "label": _label(f, m)} for f in fields]
+            labels = "·".join(x["label"] for x in out)
+            return {"kind": INFO, "text": NEXT_TEXT[INFO].format(labels=labels, josa=josa_eul(labels)), "fields": out}
     if verify_note:
         return {"kind": NOTICE, "text": NEXT_TEXT.get(verify_note, NEXT_TEXT[NOTICE]), "fields": []}
     if basis == CONFIRMED:
@@ -259,12 +277,16 @@ def _confirmed_layers(m: MasterProfile, notice, judge: Optional[Callable] = None
     """그 공고문 기준 계층별 판정 — judge가 있으면(올린 공고 초안) grading.judge, 없으면 등록 공고 판정(evaluate_layer).
     facts = 그 공고의 추가 확인 사실(src/extra_facts → 쪽) — 처음 입력에서 받은 답(m.facts)이 '예'·모름이면 '지원 가능'을 확인 필요로."""
     import extra_facts
+    import income_range
+    pair = income_range.ends(m)          # 소득을 범위로 골랐으면 두 끝(evaluate_layer는 스스로 처리)
     layers, matches = [], []
     for layer in notice.layers:
         if judge is None:
             r = evaluate_layer(m, notice, layer)
-        else:
+        elif pair is None:
             r = judge(scoped_profile(m, notice, layer), layer)
+        else:
+            r = judge(scoped_profile(pair[0], notice, layer), layer, scoped_profile(pair[1], notice, layer))
         if r.verdict == "NOT_OFFERED":
             continue
         r, _ = extra_facts.apply(r, [], facts or {}, layer, notice.layers[layer].inputs, m.facts)
@@ -279,10 +301,17 @@ def _preview_layers(m: MasterProfile, rep: J.Registered, announced: Optional[dat
     regs, index = registered()
     notice = ALL_NOTICES[rep.notice_id]
     dated = dataclasses.replace(notice, announcement_date=announced) if announced else notice
+    import income_range
+    pair = income_range.ends(m)
     layers, matches = [], []
     for layer in notice.layers:
-        p = scoped_profile(m, dated, layer)          # 나이는 수집 공고의 공고일 기준
-        lp = J.preview_layer(p, layer, notice, rep.template, index, announced, region)
+        if pair is None:
+            p = scoped_profile(m, dated, layer)          # 나이는 수집 공고의 공고일 기준
+            lp = J.preview_layer(p, layer, notice, rep.template, index, announced, region)
+        else:                                        # 소득을 범위로 골랐으면 두 끝으로 예비 판정해 합친다
+            lo, hi = (J.preview_layer(scoped_profile(x, dated, layer), layer, notice, rep.template, index, announced, region)
+                      for x in pair)
+            lp = _range_preview(lo, hi)
         if lp.outcome == J.NONE:
             continue
         if lp.outcome == J.UNLIKELY and rep.template in stopped:     # 예비 판정 감시가 놓침을 기록한 틀 — '어려움'을 쓰지 않는다
@@ -292,6 +321,17 @@ def _preview_layers(m: MasterProfile, rep: J.Registered, announced: Optional[dat
         if lp.result is not None:
             matches.append(Match(dated, layer, lp.result))
     return layers, matches
+
+
+def _range_preview(lo, hi):
+    """소득 범위의 두 끝 예비 판정 → 하나. 같으면 그대로, 다르면 '공고문 확인'(엔진 결과는 두 끝을 합친 것 — 걸친 소득 조건은 정보 부족)."""
+    import income_range
+    if (lo.outcome, lo.verdict) == (hi.outcome, hi.verdict) or J.NONE in (lo.outcome, hi.outcome):
+        return lo
+    r = income_range.combine(lo.result, hi.result) if lo.result is not None and hi.result is not None else None
+    return dataclasses.replace(lo, outcome=J.CHECK, verdict=r.verdict if r is not None else "NEEDS_INFO",
+                               reasons=list(dict.fromkeys(lo.reasons + hi.reasons)),
+                               fields=list(dict.fromkeys(lo.fields + hi.fields)), result=r)
 
 
 def _best(layers: List[Dict]) -> str:
@@ -369,8 +409,8 @@ def judge_row(m: MasterProfile, row: Dict, today: date, analyzed: Optional[Calla
             import grading
             basis = CONFIRMED
 
-            def _judge(p, layer):              # 원문에서 확인할 곳(수동 확인일 때만) — '다음 할 일'의 쪽 번호
-                r, cs = grading.judge(d, p, layer)
+            def _judge(p, layer, p_hi=None):   # 원문에서 확인할 곳(수동 확인일 때만) — '다음 할 일'의 쪽 번호
+                r, cs = grading.judge(d, p, layer) if p_hi is None else grading.judge(d, p, layer, p_hi)
                 if r.verdict == "MANUAL_REVIEW":
                     checks.extend(cs)
                 return r
@@ -492,7 +532,7 @@ def questions(matches: List[Match], m: Optional[MasterProfile] = None) -> List[D
     """정보 부족이 가장 많이 걸린 항목 MAX_QUESTIONS개 — '이것만 알려 주시면 N건이 더 판정됩니다'."""
     given = _given(m) if m is not None else set()
     counts = [(f, n) for f, n in missing_fields(matches).items() if f not in given]
-    return [{"field": f, "label": FIELD_LABELS.get(f, f), "notices": n} for f, n in counts[:MAX_QUESTIONS]]
+    return [{"field": f, "label": _label(f, m), "notices": n} for f, n in counts[:MAX_QUESTIONS]]
 
 
 def find_open(m: MasterProfile, live_rows: List[Dict], at: datetime, analyzed: Optional[Callable] = None,

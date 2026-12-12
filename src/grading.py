@@ -158,11 +158,15 @@ def widening_checks(d, layer: str) -> List[Check]:
             for p, t in widening_for(d, layer)]
 
 
-def judge(d, profile, layer: str):
-    """→ (엔진 결과 — 판정만 바꾼 복사본, 원문에서 확인할 곳). 결론이 갈리지 않는 사용자는 확인할 곳 없이 확정."""
+def judge(d, profile, layer: str, profile_hi=None):
+    """→ (엔진 결과 — 판정만 바꾼 복사본, 원문에서 확인할 곳). 결론이 갈리지 않는 사용자는 확인할 곳 없이 확정.
+    profile_hi = 소득을 범위로 고른 경우 위 끝 프로필(profile은 아래 끝) — 엔진 결과를 두 끝으로 합친 뒤 등급을 매긴다(src/income_range)."""
     if d.notice is None:
         raise ValueError("판정할 수 있는 초안이 아닙니다")
     r = evaluate(profile, d.notice, layer)
+    if profile_hi is not None:
+        import income_range
+        r = income_range.combine(r, evaluate(profile_hi, d.notice, layer))
     # 선착순·완화 공고는 '해당 없음'(초안에 없는 계층)도 확정하지 않는다 — 계층 구성까지 일반 모집과 다를 수 있음(2026-11-15 피드백 세션 권고)
     if getattr(d, "first_come", False):
         # 선착순 모집(2026-11-15 사용자 결정) — 자격·임대 조건이 일반 모집과 다를 수 있어 어떤 결론도 확정하지 않는다

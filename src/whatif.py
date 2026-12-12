@@ -144,6 +144,7 @@ def separate_household(m: MasterProfile) -> MasterProfile:
     kids = c.get("children_birth_dates") or []
     c.update(house_head_status="세대주", household_size=1 + len(kids), registered_with_parents=False)
     return dataclasses.replace(m, home_household=m.home_self, income_household=m.income_self,
+                               income_household_min=None, income_household_max=None,     # 고른 범위는 예전 세대 것
                                assets_household=m.assets_self, car_household=m.car_self, common=c)
 
 

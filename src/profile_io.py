@@ -113,6 +113,10 @@ def master_from_dict(d: Dict[str, Any]) -> MasterProfile:
         raise ProfileFormatError(f"common의 {sorted(clash)}는 master의 본인·세대 항목(home_self, income_household 등)으로 "
                                  "넣어야 합니다 — 계층마다 범위가 달라 매처가 계산합니다")
     kw = {k: _load(MasterProfile, k, v, "master") for k, v in master.items()}
+    import income_range
+    why = income_range.validate(kw.get("income_household_min"), kw.get("income_household_max"))
+    if why:
+        raise ProfileFormatError(f"master.{why}")
     kw["common"] = {k: _load(HouseholdProfile, k, v, "common") for k, v in upgrade_common(common).items()}
     import extra_facts
     try:

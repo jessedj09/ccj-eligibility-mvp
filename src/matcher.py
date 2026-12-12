@@ -29,6 +29,9 @@ class MasterProfile:
     home_household: Optional[str] = None      # 세대(무주택세대구성원) 전원 기준 "무주택"/"주택보유"
     income_self: Optional[int] = None         # 본인 월평균소득
     income_household: Optional[int] = None    # 세대 전원 월평균소득 합계
+    # 세대 월소득을 범위로 고른 경우(원, min 포함·max 미포함, 끝이 열리면 None) — 정확한 금액이 없을 때만 쓴다(src/income_range, 2026-12-12)
+    income_household_min: Optional[int] = None
+    income_household_max: Optional[int] = None
     assets_self: Optional[int] = None
     assets_household: Optional[int] = None
     car_self: Any = None                      # 본인 자동차가액(없으면 0, "확인불가")
@@ -122,6 +125,10 @@ def _verdict(failed, review, unknown) -> str:
 
 def evaluate_layer(m: MasterProfile, notice: NoticeRuleSet, layer: str) -> EvaluationResult:
     """한 계층 판정. 트랙이 다른 계층 이름(예: 부천 '주거약자' = 지역전략·청년·대학생 중 하나)이면 트랙마다 그 계층의 범위로 판정해 합친다."""
+    import income_range
+    pair = income_range.ends(m)
+    if pair is not None:            # 소득을 범위로 골랐으면 두 끝으로 판정해 합친다
+        return income_range.combine(evaluate_layer(pair[0], notice, layer), evaluate_layer(pair[1], notice, layer))
     ruleset = notice.layers[layer]
     group = next((c for c in ruleset.conditions if c.tracks
                   and all(t.track_id in notice.layers for t in c.tracks)), None)
