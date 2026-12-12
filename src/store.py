@@ -389,6 +389,9 @@ class Store(NullStore):
         """표·색인·칸 — 같은 advisory 잠금 아래 한 트랜잭션. 잠금 없이 동시에 돌면 CREATE INDEX IF NOT EXISTS(ShareLock) 뒤
         ALTER TABLE … ADD COLUMN IF NOT EXISTS(AccessExclusive)로 올리다 서로 기다려 교착 — 하나가 False를 돌려줬다(CI 48909227766, 12-12)."""
         with c.transaction():
+            # ALTER는 매번 AccessExclusive를 잡는다 — 긴 트랜잭션 뒤에서 기다리면 live_notices 읽기까지 줄 선다. 10초 넘게 못 잡으면
+            # 실패(@_safe → False)하고 지나간다 — 표는 이미 있다(검토 권고 12-12)
+            c.execute("SET LOCAL lock_timeout = '10s'")
             c.execute("SELECT pg_advisory_xact_lock(%s, hashtext(current_schema()))", (GEN_LOCK,))
             c.execute(SCHEMA)
 

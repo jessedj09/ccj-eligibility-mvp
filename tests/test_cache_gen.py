@@ -424,3 +424,18 @@ def test_db_revoked_resolutions_for_exposure(db, d):
     db.revoke_judge(A)
     got = db.revoked_resolutions()
     assert [r["sha256"] for r in got] == [SHA] and got[0]["revoked_at"] >= got[0]["created_at"]
+
+
+def test_migrate_schema_sets_lock_timeout_first():
+    """표 만들기는 lock_timeout을 먼저 — 긴 트랜잭션 뒤에서 AccessExclusive를 기다리며 읽기까지 막지 않게(검토 권고 12-12, DB 없이 확인)."""
+    seen = []
+
+    class Conn:
+        def transaction(self):
+            import contextlib
+            return contextlib.nullcontext()
+
+        def execute(self, sql, params=None):
+            seen.append(sql)
+    S.Store._migrate_schema(Conn())
+    assert seen[0] == "SET LOCAL lock_timeout = '10s'" and "pg_advisory_xact_lock" in seen[1] and seen[2] == S.SCHEMA

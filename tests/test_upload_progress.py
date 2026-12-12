@@ -163,3 +163,35 @@ def test_finished_jobs_expire(monkeypatch):
     _wait(job.id)
     monkeypatch.setattr(UP, "TTL", -1)
     assert UP.progress(job.id) is None
+
+
+def test_concurrent_analysis_cap(n12, monkeypatch):
+    """동시에 도는 분석은 MAX_RUNNING개까지 — 넘으면 429, 진행 중인 작업은 정리에서 지우지 않는다(검토 권고 12-12)."""
+    import threading
+    gate = threading.Event()
+    jobs = [UP.start_job(lambda j: gate.wait(30) and {}, lambda e: {}) for _ in range(UP.MAX_RUNNING)]
+    try:
+        assert UP.busy()
+        r = _start(n12)
+        assert r.status_code == 429 and r.json()["detail"] == UP.BUSY
+        with pytest.raises(UP.Busy):
+            UP.start_job(lambda j: {}, lambda e: {})
+        monkeypatch.setattr(UP, "MAX_JOBS", 0)                 # 상한이 넘쳐도 진행 중인 작업은 남는다
+        with UP._jobs_lock:
+            UP._sweep(time.monotonic())
+        assert all(UP.progress(j.id) is not None for j in jobs)
+    finally:
+        gate.set()
+    end = time.monotonic() + 30
+    while any(not j.done for j in jobs) and time.monotonic() < end:     # 정리로 지워졌어도 작업 객체로 확인
+        time.sleep(0.05)
+    assert all(j.done for j in jobs) and not UP.busy()
+
+
+def test_progress_note_errors_do_not_break_analysis(n12, unregistered, monkeypatch):
+    """단계 기록에서 오류가 나도 분석·결과는 그대로 — 그 단계 표시만 덜 채워진다."""
+    def broken(*a, **k):
+        raise RuntimeError("기록 오류(시험)")
+    monkeypatch.setattr(UP, "_found_from_doc", broken)
+    j = _wait(_start(n12).json()["job_id"])
+    assert j["error"] is None and j["result"]["judge"]["by"] == "analysis"
