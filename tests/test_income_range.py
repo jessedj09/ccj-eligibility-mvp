@@ -128,6 +128,28 @@ def test_range_verdict_is_sound_for_every_income_in_range(name, lo, hi):
                 assert "monthly_income" in missing_fields([x]), key
 
 
+def test_lists_merge_even_when_verdict_is_same():
+    """두 끝 판정이 같아도(둘 다 불충족) 위 끝에서만 걸리는 소득 조건은 정보 부족으로 남긴다 — 그래야 what-if가
+    '자산만 줄이면 지원 가능'이라고 틀리게 말하지 않는다(검토 지적 12-12)."""
+    rich = {**FAMILY, "master": {**FAMILY["master"], "assets_household": 2_000_000_000}}
+    for lo, hi in ((5_500_000, 7_000_000), (7_000_000, None)):
+        m = master_from_dict(ranged(rich, lo, hi))
+        matches = match_all(m, ALL_NOTICES)
+        ends = [{(x.notice.notice_id, x.layer): x for x in match_all(master_from_dict(exact(rich, w)), ALL_NOTICES)}
+                for w in (samples(lo, hi)[0], samples(lo, hi)[-1])]
+        for x in matches:
+            k = (x.notice.notice_id, x.layer)
+            a, b = ends[0][k].result, ends[1][k].result
+            if a.verdict == b.verdict:
+                assert x.verdict == a.verdict, k                                          # 판정은 그대로
+                assert set(x.result.failed) == set(a.failed) & set(b.failed), k           # 공통 불충족만 불충족
+                assert set(a.failed) ^ set(b.failed) <= set(x.result.unknown), k          # 한쪽에서만 걸린 것은 정보 부족
+        for n in whatif.near_misses(m, matches):
+            hi_only = ends[1][(n.match.notice.notice_id, n.match.layer)].result
+            if len(hi_only.failed) > 1:
+                assert n.after != "지원 가능", (n.match.notice.notice_id, n.match.layer)
+
+
 def test_straddling_range_is_needs_info_on_income():
     got = _verdicts(ranged(SINGLE, 2_500_000, 4_000_000))
     lo, hi = _verdicts(exact(SINGLE, 2_500_000)), _verdicts(exact(SINGLE, 3_999_999))

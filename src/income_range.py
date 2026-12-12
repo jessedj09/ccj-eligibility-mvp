@@ -54,8 +54,11 @@ def _verdict(lists) -> str:
 
 
 def combine(lo: EvaluationResult, hi: EvaluationResult) -> EvaluationResult:
-    """두 끝의 엔진 결과 → 범위의 결과. 판정이 같으면 아래 끝 결과 그대로, 다르면 갈린 조건을 정보 부족으로."""
-    if lo.verdict == hi.verdict or "NOT_OFFERED" in (lo.verdict, hi.verdict):
+    """두 끝의 엔진 결과 → 범위의 결과. 조건마다 두 끝이 같으면 그대로, 다르면(한쪽에만 있어도) 정보 부족으로 옮기고 판정을 다시 정한다.
+    두 끝 판정이 같아도 목록은 늘 합친다 — 아래 끝 목록을 그대로 쓰면 위 끝에서만 걸리는 소득 조건이 빠져 '자산만 줄이면 지원 가능' 같은
+    틀린 안내가 나온다(검토 지적 12-12). 판정은 바뀌지 않는다: 소득과 무관한 조건은 두 끝이 같고 소득 조건은 단조(lte)라,
+    둘 다 불충족이면 공통 불충족이, 둘 다 수동 확인이면 공통 수동 확인이, 둘 다 정보 부족이면 공통 정보 부족이 남는다."""
+    if "NOT_OFFERED" in (lo.verdict, hi.verdict):
         return lo
     ids = []
     for r in (lo, hi):
