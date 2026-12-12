@@ -207,3 +207,24 @@ def test_uploaded_draft_path_uses_both_cases(n27_draft):
                 assert lu["verdict"] == la["verdict"], (won, lu["layer"])
             else:
                 assert lu["verdict"] not in CONFIRMED, (won, lu["layer"])
+
+
+def test_cannot_be_dual_income_is_never_asked():
+    """맞벌이일 수 없는 사람에게는 카드 '다음 할 일'·추가 질문 어디에도 맞벌이 여부가 나오지 않는다 — 다른 입력이 빠져 정보 부족인
+    조건(입력 목록에 맞벌이가 있음)이 있어도(운영 /find 확인 12-13: 미혼 1인에게 공공분양 카드 3건이 맞벌이를 물었다)."""
+    rows = [{"source": "registered", "external_id": nid, "title": n.title, "issuer": n.meta.get("issuer"), "kind": "",
+             "region": "", "announced": n.announcement_date.isoformat(), "window_start": None, "window_end": None,
+             "status": "", "url": "", "program": n.meta.get("program"), "template": None, "registered_id": nid,
+             "route": "registered", "related": []} for nid, n in ALL_NOTICES.items()]
+    for common in ({"marital_status": "미혼", "household_size": 1, "dual_income": None},
+                   {"marital_status": "한부모", "household_size": 2, "dual_income": None}):
+        m = master_from_dict({**COUPLE, "master": {k: v for k, v in COUPLE["master"].items() if k != "assets_household"},
+                              "common": {**COUPLE["common"], **common}})
+        assert IR.DUAL in F._given(m)
+        matches = []
+        for row in rows:
+            card, ms = F.judge_row(m, row, T.AT.date())
+            matches += ms
+            assert IR.DUAL not in [x["field"] for x in ((card.get("next_action") or {}).get("fields") or [])], row["external_id"]
+        assert IR.DUAL not in [q["field"] for q in F.questions(matches, m)]
+    assert IR.DUAL not in F._given(_profile())                 # 부부는 그대로 묻는다

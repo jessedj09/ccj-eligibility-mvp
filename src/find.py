@@ -561,6 +561,9 @@ def _sort_key(card: Dict):
 def _given(m: MasterProfile) -> set:
     """이미 입력한 항목(엔진 필드 이름) — 여러 항목을 읽는 조건이 정보 부족이어도 이미 준 것은 다시 묻지 않는다."""
     given = {k for k, v in m.common.items() if v is not None}
+    import income_range
+    if not income_range.could_be_dual(m):            # 미혼·한부모·1인 가구는 맞벌이를 모름이어도 외벌이로 판정한다(income_range) — 묻지 않는다
+        given.add(income_range.DUAL)
     if m.birth_date is not None:
         given.add("age")
     if m.home_self is not None or m.home_household is not None:
