@@ -85,7 +85,7 @@ test("상단: 로고와 대표 메뉴(흥신소·재판소 — 텍스트만, v5)
   await expect(page.getByTestId("nav-profile")).toHaveCount(0);
   await expect(page.locator('a[href="/me"]')).toHaveCount(0);
   await page.getByRole("navigation", { name: "대표 메뉴" }).getByRole("link", { name: "흥신소", exact: true }).click();
-  await expect(page.getByRole("heading", { level: 1 })).toContainText("흥신소");
+  await expect(page.getByTestId("find-steps")).toBeVisible();                              // 흥신소는 첫 입력 단계부터(v5 F3-1)
   await page.goto("/me");                                                                   // 주소로 바로 오면 로그인으로
   await expect(page).toHaveURL(/\/login\?next=/);
   await expect(page.getByRole("heading", { name: "로그인" })).toBeVisible();

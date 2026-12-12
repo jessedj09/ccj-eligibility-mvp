@@ -6,6 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { openNotice } from "./notice";
+import { walkSteps } from "./steps";
 
 const DAY = "2026-11-10";
 const NEW = "전남광주통합특별시";
@@ -83,27 +84,42 @@ test("흥신소 추가 질문의 거주 시·군은 거주 시·도의 시·군�
     await route.fulfill({ json: first });
   });
   await page.goto(`/find?at=${DAY}`);
-  await field(page, "master.birth_date").locator("input").fill("1998-03-01");
-  await field(page, "residence_area").locator("select").selectOption("경상북도");
-  await expect(field(page, "residence_city")).toHaveCount(0);                     // 첫 화면에는 없다
-  await page.getByRole("radio", { name: "전국" }).check();
-  await page.getByTestId("find-run").click();
+  await expect(field(page, "residence_city")).toHaveCount(0);                     // 첫 입력(4단계)에는 없다
+  await walkSteps(page, { region: "경상북도" });
+  await expect(page.locator("#f-residence_city")).toHaveCount(0);
+  await page.getByTestId("step-next").click();
   await page.getByTestId("tab-check").click();                                     // 추가 질문은 '확인 필요' 칸에(B단계)
-  await page.getByTestId("find-edit").click();                                     // 거주지는 접힌 입력칸을 펼쳐 바꾼다
 
   const city = page.getByTestId("find-questions").locator('[data-field="residence_city"] select');
   const [gb, jn] = [groups["경상북도"], groups[NEW]];
   await expect(city.locator("option")).toHaveText(["모름", ...short("경상북도", gb)]);
   await city.selectOption(gb[0]);
-  await field(page, "residence_area").first().locator("select").selectOption(NEW);   // 거주지를 바꾸면
-  await expect(city.locator("option")).toHaveText(["모름", ...short(NEW, jn)]);
-  await expect(city).toHaveValue("__unknown__");                                       // 시·군은 비운다
-  await field(page, "residence_area").first().locator("select").selectOption("경상북도");
-  await expect(city).toHaveValue("__unknown__");                                       // 되돌려도 옛 값이 살아나지 않는다
-  await city.selectOption(gb[1]);
   await page.getByTestId("find-rejudge").click();
   await expect.poll(() => sent.length).toBe(2);
-  expect(sent[1]).toMatchObject({ residence_area: "경상북도", residence_city: gb[1] });
+  expect(sent[1]).toMatchObject({ residence_area: "경상북도", residence_city: gb[0] });   // 고른 값은 정규 이름 그대로
+
+  // 거주지는 '조건 수정'(4단계 마지막)에서 바꾼다 — 바꾸면 시·군은 비운다
+  async function moveTo(area: string) {
+    await page.getByTestId("find-edit").click();
+    for (let i = 0; i < 3; i++) await page.getByTestId("step-next").click();
+    await page.getByTestId("step-region").selectOption(area);
+    await page.getByTestId("step-next").click();
+    await expect(page.getByTestId("find-list")).toBeVisible();
+  }
+  await moveTo(NEW);
+  await expect.poll(() => sent.length).toBe(3);
+  expect(sent[2]).toMatchObject({ residence_area: NEW, residence_city: null });
+  await page.getByTestId("tab-check").click();
+  await expect(city.locator("option")).toHaveText(["모름", ...short(NEW, jn)]);
+  await expect(city).toHaveValue("__unknown__");
+  await moveTo("경상북도");
+  await expect.poll(() => sent.length).toBe(4);
+  expect(sent[3]).toMatchObject({ residence_area: "경상북도", residence_city: null });   // 되돌려도 옛 값이 살아나지 않는다
+  await page.getByTestId("tab-check").click();
+  await city.selectOption(gb[1]);
+  await page.getByTestId("find-rejudge").click();
+  await expect.poll(() => sent.length).toBe(5);
+  expect(sent[4]).toMatchObject({ residence_area: "경상북도", residence_city: gb[1] });
 });
 
 test("불러온 내 조건 파일의 옛 지역 이름(광주광역시)은 새 이름(전남광주통합특별시)으로 채운다", async ({ page }) => {
