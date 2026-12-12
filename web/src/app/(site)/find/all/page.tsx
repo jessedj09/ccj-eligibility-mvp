@@ -229,7 +229,7 @@ export default function Find() {
                       수급·장애·국가유공자 같은 민감 항목은 저장한 조건에 넣지 않기 때문에 여기서 다시 묻습니다(입력해도 저장하지 않습니다).
                     </p>
                   )}
-                  <ProfileForm form={ask} values={values} onChange={setValues} asking />
+                  <ProfileForm form={ask} values={values} onChange={setValues} asking idPrefix="q-" />
                   <div className="mt-4 flex justify-end">
                     <button type="button" onClick={run} disabled={busy} data-testid="find-rejudge"
                       className="w-full rounded-md bg-amber-600 px-6 py-2.5 text-sm font-semibold text-white hover:bg-amber-700 disabled:opacity-50 sm:w-auto">
