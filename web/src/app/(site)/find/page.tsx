@@ -4,7 +4,9 @@
 // 입력한 조건은 서버에 저장하지 않는다(로그인해 '내 조건'에 저장한 경우만 — 민감 항목 제외).
 // 2026-12-06 사용자 결정(액션 최소화): '자세히'(/find/all — 전체 조건·지난 공고·What-if) 링크를 뺐다. 그 화면은 주소로만 남는다.
 // v5 F3-1(2026-12-12 사용자 결정): 첫 입력은 4단계(생년월일·혼인·소득·사는 곳과 집, components/FindSteps) — 나머지는 추가 질문으로만.
-// 묻지 않은 가구원수·청약통장·자녀는 답하기 전까지 null로 보낸다(lib/findSteps LATER). 거르기(관심 공고·지역)는 결과 위로 옮겼다.
+// 묻지 않은 가구원수·청약통장·자녀는 답하기 전까지 null로 보낸다(lib/findSteps LATER).
+// v5 F3-3a(12-12 B안): 거르기(지역·임대/분양)는 결과 화면에서 빼고 4번째 질문 아래 '어떤 공고를 볼까요?'로 — '공고 찾기'를 눌러야 반영된다.
+// 지역은 직접 고르기 전까지 사는 곳을 따른다(수도권이면 수도권, 그 밖이면 그 시·도, 모르면 전국).
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import FindList from "@/components/FindList";
@@ -14,12 +16,9 @@ import ProfileForm, { initialValues, toProfile, valuesFrom, type Values } from "
 import { AccountError, getMe, getProfile, type Me } from "@/lib/account";
 import { ApiError, findOpen, getFindForm, getMatchForm, health, type FindForm, type FindResult, type Form } from "@/lib/api";
 import { loadKept, saveKept } from "@/lib/findKeep";
-import { INCOME_EXACT, incomeFrom, incomeText, laterFrom, LATER, withSteps, type Income } from "@/lib/findSteps";
+import { areaOf, CAPITAL, INCOME_EXACT, incomeFrom, incomeText, laterFrom, LATER, scopeText, withSteps, type Area, type AreaPick, type Income } from "@/lib/findSteps";
 import { fromFile, toFile } from "@/lib/profileFile";
 import { revealOnNarrow } from "@/lib/reveal";
-
-const CAPITAL = ["서울특별시", "경기도", "인천광역시"];
-type Area = "capital" | "mine" | "all";
 
 // 판정이 묻는 엔진 항목 → 찾기 양식 이름(본인·세대를 따로 묻는 항목은 둘 다)
 const ASK: Record<string, string[]> = {
@@ -33,12 +32,13 @@ export default function Find() {
   const [full, setFull] = useState<Form | null>(null);
   const [values, setValues] = useState<Values>({});
   const [kind, setKind] = useState("둘 다");
-  const [area, setArea] = useState<Area>("capital");
+  const [area, setArea] = useState<AreaPick>("auto");   // 직접 고르기 전까지 사는 곳을 따른다
   const [error, setError] = useState("");
   const [loaded, setLoaded] = useState("");
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<FindResult | null>(null);
   const [judged, setJudged] = useState<Record<string, unknown> | null>(null);   // 이번 결과를 낸 입력(추가 질문은 이것 기준)
+  const [judgedScope, setJudgedScope] = useState("");                             // 이번 결과를 낸 지역·임대/분양(조건 한 줄)
   const [me, setMe] = useState<Me | null>(null);
   const [autoRun, setAutoRun] = useState(false);
   const [editing, setEditing] = useState(false);   // 찾은 뒤 '조건 수정'으로 입력칸을 다시 펼쳤는가(B단계 12-11 결정: 찾으면 한 줄로 접기)
@@ -52,9 +52,9 @@ export default function Find() {
   const at = useRef<string | null>(null);
   const kept = useRef<"pending" | "restored" | "fresh">("pending");   // 이 탭에서 쓰던 조회를 되살렸는가(과제 ②-B)
   const searched = useRef(false);                                      // 이 탭에서 찾기를 했는가(돌아오면 다시 찾을지)
-  const editFrom = useRef<{ values: Values; income: Income; later: Set<string> } | null>(null);   // '조건 수정'을 시작할 때 값 — 취소하면 되돌린다
+  const editFrom = useRef<{ values: Values; income: Income; later: Set<string>; kind: string; area: AreaPick } | null>(null);   // '조건 수정'을 시작할 때 값 — 취소하면 되돌린다
   const scrollAfter = useRef(false);                                   // 기다림 화면이 끝나면 목록으로 스크롤할지
-  const seq = useRef(0);                                               // 마지막으로 보낸 찾기 — 거르기를 잇달아 바꿀 때 늦게 온 앞 응답은 버린다
+  const seq = useRef(0);                                               // 마지막으로 보낸 찾기 — 앞서 보낸 찾기의 늦은 응답은 버린다
 
   useEffect(() => {
     const q = new URLSearchParams(window.location.search).get("at");      // 기준일(점검·지난 날 보기) — 없으면 지금
@@ -82,7 +82,7 @@ export default function Find() {
       return;
     }
     if (basic.filters.kind.options.includes(k.kind)) setKind(k.kind);
-    if (k.area === "capital" || k.area === "mine" || k.area === "all") setArea(k.area);
+    if (k.area === "auto" || k.area === "capital" || k.area === "mine" || k.area === "all") setArea(k.area);
     if (!at.current && k.at) at.current = k.at;
     searched.current = k.ran;
     if (k.ran) setAutoRun(true);
@@ -116,6 +116,7 @@ export default function Find() {
     return full.region_options.includes(r) && r !== "해당없음" ? r : null;
   }, [values, full]);
 
+  const areaNow = areaOf(area, sido);
   const regionsOf = (a: Area) => (a === "all" ? null : a === "capital" ? CAPITAL : sido ? [sido] : null);
 
   // 보관값·저장 조건 → 입력값·소득 답·아직 답하지 않은 항목
@@ -127,9 +128,9 @@ export default function Find() {
     setLater(laterFrom(prof));
   }
 
-  // fresh: 새로 찾기(입력칸 접고 탭을 처음으로) — 추가 질문 '다시 판정'·거르기 바꾸기는 지금 탭·펼침 그대로
-  // opts: 방금 바꾼 상태(아직 렌더 전) — 추가 질문에 답한 항목, 4단계를 마치며 정한 지역
-  async function run(scroll = true, fresh = true, opts: { later?: Set<string>; area?: Area } = {}) {
+  // fresh: 새로 찾기(입력칸 접고 탭을 처음으로, 기다림 화면) — 추가 질문 '다시 판정'은 지금 탭·펼침 그대로
+  // opts.later: 방금 답한 항목을 뺀 '아직 답하지 않은 항목'(아직 렌더 전)
+  async function run(scroll = true, fresh = true, opts: { later?: Set<string> } = {}) {
     if (!full) return;
     const { profile: raw, errors } = toProfile(full, values);
     if (errors.length) {
@@ -147,10 +148,11 @@ export default function Find() {
       health().then(() => { if (my === seq.current) setWait((w) => w && { ...w, connected: true }); }).catch(() => {});
     }
     try {
-      const r = await findOpen(toFile(profile), { at: at.current, regions: regionsOf(opts.area ?? area), kind: kind === "둘 다" ? null : kind });
+      const r = await findOpen(toFile(profile), { at: at.current, regions: regionsOf(areaNow), kind: kind === "둘 다" ? null : kind });
       if (my !== seq.current) return;
       setResult(r);
       setJudged(profile);
+      setJudgedScope(scopeText(areaNow, sido, kind));
       if (fresh) {
         setEditing(false);
         setRunId((n) => n + 1);
@@ -167,7 +169,7 @@ export default function Find() {
     }
   }
 
-  // 저장 조건을 불러왔으면 한 번 바로 판정, 거르기를 바꾸면 다시
+  // 저장 조건을 불러왔으면 한 번 바로 판정
   useEffect(() => {
     if (autoRun) {
       setAutoRun(false);
@@ -175,10 +177,6 @@ export default function Find() {
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [autoRun]);
-  useEffect(() => {
-    if (result) run(false, false);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [kind, area]);
 
   // 추가 질문은 '이번 결과를 낸 입력'에서 비어 있던 항목 — 값을 넣어도 칸이 사라지지 않고, 다시 찾으면 답한 항목만 빠진다
   const ask = useMemo(() => {
@@ -191,9 +189,8 @@ export default function Find() {
   if (!basic || !full) {
     return error ? <p role="alert" className="text-sm text-red-700">{error}</p> : <p className="text-sm text-slate-500">양식을 불러오는 중…</p>;
   }
-  const areaLabel: Record<Area, string> = { capital: "수도권(서울·경기·인천)", mine: sido ? `내 시·도(${sido})` : "내 시·도(거주지 선택)", all: "전국" };
   const stepping = !result || editing;
-  const chips = judged ? summaryOf(judged, at.current).concat(kind === "둘 다" ? [] : [kind], [areaLabel[area]]) : [];
+  const chips = judged ? summaryOf(judged, at.current).concat(judgedScope ? [judgedScope] : []) : [];
 
   // 추가 질문에 '다시 판정' — 보인 항목은 답한 것으로 본다(청약통장 칸을 비워 두면 '없음'). 가구원수처럼 비워 둔 칸은 값이 없어 다시 묻는다.
   function rejudge() {
@@ -202,9 +199,9 @@ export default function Find() {
     setLater(next);
     run(false, false, { later: next });
   }
-  // '조건 수정' — 시작할 때 값을 잡아 두고, '결과로 돌아가기'로 그만두면 되돌린다(고치다 만 값으로 거르기·새로고침이 다시 찾지 않게)
+  // '조건 수정' — 시작할 때 값을 잡아 두고, '결과로 돌아가기'로 그만두면 되돌린다(고치다 만 값으로 새로고침·추가 질문이 다시 찾지 않게)
   function startEdit() {
-    editFrom.current = { values, income, later };
+    editFrom.current = { values, income, later, kind, area };
     setStep(0);
     setEditing(true);
   }
@@ -214,15 +211,11 @@ export default function Find() {
       setValues(was.values);
       setIncome(was.income);
       setLater(was.later);
+      setKind(was.kind);
+      setArea(was.area);
     }
     editFrom.current = null;
     setEditing(false);
-  }
-  // 4단계를 마치면 찾는다 — 처음 찾을 때 지역은 사는 곳으로(수도권이 아니면 내 시·도)
-  function done() {
-    const a: Area = result ? area : sido && !CAPITAL.includes(sido) ? "mine" : "capital";
-    if (a !== area) setArea(a);
-    run(true, true, { area: a });
   }
 
   const asking = ask && result && (
@@ -252,7 +245,8 @@ export default function Find() {
       <div className="space-y-4 pt-1">
         {loaded && <p className="mx-auto max-w-md text-sm text-green-800" data-testid="profile-loaded">{loaded}</p>}
         <FindSteps form={full} values={values} onChange={setValues} income={income} onIncome={setIncome}
-          step={step} onStep={setStep} onDone={done} onCancel={result ? cancelEdit : undefined}
+          scope={{ area: areaNow, onArea: setArea, kind, kinds: basic.filters.kind.options, onKind: setKind, sido }}
+          step={step} onStep={setStep} onDone={() => run(true, true)} onCancel={result ? cancelEdit : undefined}
           busy={busy} error={error}
           note={step === 0 && (me ? <>저장한 조건은 <Link href="/me" className="underline">내 조건</Link>에서 고칠 수 있어요.</>
             : <>입력한 조건은 서버에 저장하지 않아요.</>)} />
@@ -283,27 +277,6 @@ export default function Find() {
       )}
       {loaded && <p className="text-sm text-green-800" data-testid="profile-loaded">{loaded}</p>}
 
-      {/* 거르기 — 바꾸면 바로 다시 찾는다 */}
-      <div className="flex flex-wrap gap-x-6 gap-y-2 text-sm" data-testid="find-filters">
-        <fieldset className="flex flex-wrap items-center gap-x-4 gap-y-1">
-          <legend className="sr-only">{basic.filters.kind.label}</legend>
-          <span className="font-medium text-ink-soft" aria-hidden="true">{basic.filters.kind.label}</span>
-          {basic.filters.kind.options.map((o) => (
-            <label key={o} className="flex min-h-[32px] items-center gap-1">
-              <input type="radio" name="kind" checked={kind === o} onChange={() => setKind(o)} />{o}
-            </label>
-          ))}
-        </fieldset>
-        <fieldset className="flex flex-wrap items-center gap-x-4 gap-y-1">
-          <legend className="sr-only">지역</legend>
-          <span className="font-medium text-ink-soft" aria-hidden="true">지역</span>
-          {(["capital", "mine", "all"] as Area[]).map((a) => (
-            <label key={a} className="flex min-h-[32px] items-center gap-1">
-              <input type="radio" name="area" checked={area === a} onChange={() => setArea(a)} />{areaLabel[a]}
-            </label>
-          ))}
-        </fieldset>
-      </div>
       {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
 
       {result && (
