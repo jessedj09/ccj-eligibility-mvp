@@ -35,9 +35,9 @@ const OFFICIAL = [
 // 바닥글 '판정 오류 알리기'는 받을 창구가 생길 때까지 두지 않는다(12-12 사용자 결정).
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="ko" className={`${noto.variable} ${dokdo.variable} ${songMyung.variable}`}>
-      {/* 휴대폰은 아래 메뉴 높이(70px + 기기 아래 여백)만큼 비워 둔다 — 바닥글·마지막 내용이 가려지지 않게 */}
-      <body className="flex min-h-screen flex-col bg-hwaseonji pb-[calc(70px+env(safe-area-inset-bottom))] text-ink antialiased sm:pb-0">
+    // 바깥 바탕은 흑적 — iOS에서 끝까지 당겨 튕길 때 머리띠·바닥글 밖으로 드러나는 곳이 같은 색이게(본문은 body의 한지색)
+    <html lang="ko" className={`${noto.variable} ${dokdo.variable} ${songMyung.variable} bg-meok`}>
+      <body className="flex min-h-screen flex-col bg-hwaseonji text-ink antialiased">
         <header className="ccj-cloud overflow-hidden bg-meok text-white">
           {/* overflow-hidden: 로고 금박의 붉은 번짐이 아래 밝은 바탕으로 새지 않게(휴대폰 아래 고정 메뉴는 화면 기준이라 잘리지 않는다) */}
           <div className="mx-auto flex max-w-7xl items-center gap-x-9 px-4 sm:min-h-[76px] sm:px-8">
@@ -55,7 +55,8 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
         </header>
         <ServerWaking />
         <main className="flex-1">{children}</main>
-        <footer className="bg-meok text-[#CFC3BC]">
+        {/* 휴대폰은 아래 메뉴 높이(70px + 기기 아래 여백)만큼 바닥글 아래를 비워 둔다 — 마지막 줄이 가려지지 않게, 빈 곳도 바닥글 색으로 */}
+        <footer className="bg-meok pb-[calc(70px+env(safe-area-inset-bottom))] text-[#CFC3BC] sm:pb-0">
           <div className="mx-auto flex max-w-7xl flex-col gap-3.5 px-4 pb-9 pt-10 text-[13px] leading-relaxed sm:px-8">
             <BrandMark size="sm" />
             <p>판정은 참고용이에요. 최종 자격은 공고 기관의 서류 심사로 확정돼요. 판정에 입력한 정보는 저장하지 않고, 로그인해 저장한 내 조건만 암호화해 보관해요.</p>

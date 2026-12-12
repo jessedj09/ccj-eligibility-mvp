@@ -111,6 +111,10 @@ test("휴대폰: 메뉴는 화면 아래 3칸(흥신소·재판소·로그인)�
   await page.waitForTimeout(200);
   const last = (await page.getByRole("link", { name: "개인정보처리방침" }).boundingBox())!;
   expect(last.y + last.height).toBeLessThanOrEqual((await nav.boundingBox())!.y);
+  expect(await page.evaluate(() => {                                                 // 메뉴 자리도 바닥글(흑적) — 아래에 밝은 띠가 남지 않게
+    const f = document.querySelector("footer")!;
+    return document.documentElement.scrollHeight - (f.getBoundingClientRect().bottom + window.scrollY);
+  })).toBeLessThanOrEqual(1);
 
   await nav.getByRole("link", { name: "흥신소" }).click();                           // 입력 단계의 '다음'은 메뉴 바로 위
   await expect(nav.getByRole("link", { name: "흥신소" })).toHaveAttribute("aria-current", "page");
