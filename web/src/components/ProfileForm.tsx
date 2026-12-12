@@ -3,6 +3,7 @@
 import { useMemo } from "react";
 import type { Field, Form } from "@/lib/api";
 import DateText from "@/components/DateText";
+import { arrowPick, roving } from "@/lib/roving";
 
 export type Values = Record<string, unknown>;
 type AgeValue = { mode: "birth" | "age"; birth: string; age: string };
@@ -101,7 +102,7 @@ export function toProfile(form: Form, values: Values): {
         break;
       }
       case "bool":
-        profile[f.name] = Boolean(v);
+        profile[f.name] = v === null ? null : Boolean(v);      // null = 잘 모르겠어요(추가 질문의 세 갈래) — 서버는 모름으로 판정
         break;
       case "int":
         profile[f.name] = v === "" ? null : Number(v);
@@ -181,8 +182,32 @@ function money(s: string): string {
   return d ? Number(d).toLocaleString("ko-KR") : "";
 }
 
-function FieldControl({ f, form, value, values, set }: {
-  f: Field; form: Form; value: unknown; values: Values; set: (v: unknown) => void;
+// 추가 질문 칸의 예·아니오 항목 — 질문 말투와 짧은 안내(운영 12-13: 짧은 안내 말투). 서버 양식의 이름은 입력 화면용이라 길다.
+const ASK_TEXT: Record<string, { q: string; help: string }> = {
+  dual_income: { q: "맞벌이인가요?", help: "본인과 배우자 모두 근로·사업소득이 있으면 맞벌이예요." },
+  has_subscription_account: { q: "지금 청약통장이 있나요?", help: "대부분 입주 전까지만 가입하면 돼요." },
+};
+const TRI: [string, boolean | null][] = [["예", true], ["아니오", false], ["잘 모르겠어요", null]];
+
+/** 추가 질문 칸의 예·아니오 — '예 / 아니오 / 잘 모르겠어요' 세 갈래(모르겠어요 = null, 그대로 두면 모름).
+ * 체크 상자 하나로는 '모름'을 고를 수 없어, 그대로 두면 '아니오'로 보내던 것을 바로잡는다(맞벌이 모름은 서버가 두 경우로 판정). */
+function TriPick({ id, value, set }: { id: string; value: unknown; set: (v: boolean | null) => void }) {
+  const now = value === true || value === false ? value : null;
+  return (
+    <div id={id} role="radiogroup" aria-labelledby={`${id}-q`} onKeyDown={arrowPick}
+      className="grid grid-cols-3 gap-1 rounded-[10px] bg-[#ECE4D8] p-1">
+      {TRI.map(([t, v]) => (
+        <button key={t} type="button" role="radio" aria-checked={now === v} onClick={() => set(v)} tabIndex={roving(now === v)}
+          className={`ccj-press min-h-[44px] rounded-lg px-1 text-sm ${now === v ? "bg-white font-bold text-ink shadow-[0_1px_3px_rgba(42,18,19,0.14)]" : "font-medium text-ink-soft"}`}>
+          {t}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function FieldControl({ f, form, value, values, set, asking }: {
+  f: Field; form: Form; value: unknown; values: Values; set: (v: unknown) => void; asking: boolean;
 }) {
   const id = `f-${f.name}`;
   switch (f.type) {
@@ -246,6 +271,7 @@ function FieldControl({ f, form, value, values, set }: {
         </select>
       );
     case "bool":
+      if (asking) return <TriPick id={id} value={value} set={set} />;      // 질문 글(<p id="…-q">)은 ProfileForm이 위에 그린다
       return (
         <label className="flex items-center gap-2 text-sm">
           <input id={id} type="checkbox" checked={Boolean(value)} onChange={(e) => set(e.target.checked)} />
@@ -337,6 +363,8 @@ export default function ProfileForm({ form, values, onChange, asking = false }: 
     for (const f of form.fields) if (asking || !f.ask_only) (m[f.section] ??= []).push(f);
     return m;
   }, [form, asking]);
+  const tri = (f: Field) => asking && f.type === "bool";          // 추가 질문 칸의 예·아니오 → 세 갈래(질문 말투 이름)
+  const helpOf = (f: Field) => (tri(f) ? ASK_TEXT[f.name]?.help ?? f.help : f.help);
 
   return (
     <div className="space-y-6">
@@ -352,11 +380,13 @@ export default function ProfileForm({ form, values, onChange, asking = false }: 
           <div className="grid grid-cols-1 gap-x-6 gap-y-5 sm:grid-cols-2">
             {bySection[s].filter((f) => visible(f, values)).map((f) => (
               <div key={f.name} className={f.type === "children" ? "sm:col-span-2" : ""} data-field={f.name}>
-                <label htmlFor={`f-${f.name}`} className="mb-1 block text-sm font-medium text-slate-800">{f.label}</label>
-                <FieldControl f={f} form={form} value={values[f.name]} values={values}
+                {tri(f)
+                  ? <p id={`f-${f.name}-q`} className="mb-1.5 text-sm font-medium text-slate-800">{ASK_TEXT[f.name]?.q ?? f.label}</p>
+                  : <label htmlFor={`f-${f.name}`} className="mb-1 block text-sm font-medium text-slate-800">{f.label}</label>}
+                <FieldControl f={f} form={form} value={values[f.name]} values={values} asking={asking}
                   set={(v) => onChange(clearDependents(form, values, { ...values, [f.name]: v }))} />
                 {f.scope && <p className="mt-1 text-xs text-blue-800">이 계층 기준: {f.scope.join(" / ")}</p>}
-                {f.help && <p className="mt-1 text-xs text-slate-500">{f.help}</p>}
+                {helpOf(f) && <p className="mt-1 text-xs text-slate-500">{helpOf(f)}</p>}
                 {f.detail && f.detail.length > 0 && (
                   <details className="mt-1 text-xs text-slate-600" data-testid={`detail-${f.name}`}>
                     <summary className="cursor-pointer text-blue-700">자세히</summary>

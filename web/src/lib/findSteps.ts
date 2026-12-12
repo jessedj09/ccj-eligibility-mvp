@@ -19,8 +19,13 @@ export const INCOME_RANGES: readonly { label: string; min?: number; max?: number
 export type Income = { mode: "range"; i: number } | { mode: "exact" } | { mode: "unknown" } | null;
 
 /** 첫 입력에서 묻지 않아 추가 질문으로 답하기 전까지 '모름'(null)으로 보내는 항목. 키를 빼면 서버가 엔진 기본값(1인·청약통장 없음·
- * 자녀 없음)으로 판정해 '지원 어려움'이 틀리게 나온다('판정 및 UX 개선' 확인 12-12). 자산·차(master.*)는 빼면 모름이라 여기 없다. */
-export const LATER = ["household_size", "has_subscription_account", "children_birth_dates"] as const;
+ * 자녀 없음)으로 판정해 '지원 어려움'이 틀리게 나온다('판정 및 UX 개선' 확인 12-12). 자산·차(master.*)는 빼면 모름이라 여기 없다.
+ * 맞벌이(dual_income, 12-13 master 0ea25dc 뒤): 모르면 서버가 외벌이·맞벌이 두 경우로 판정하고, 갈리는 공고가 있을 때만 '맞벌이 여부'를 묻는다
+ * (미혼·한부모·1인 가구는 외벌이로 보고 묻지 않음). 예전에는 양식 기본값 false를 늘 보내 맞벌이 부부가 외벌이 한도로 판정됐다. */
+export const LATER = ["household_size", "has_subscription_account", "dual_income", "children_birth_dates"] as const;
+
+/** LATER 중 예·아니오 항목 — 입력값도 null(잘 모르겠어요)에서 시작한다(양식 기본값 false면 추가 질문 칸이 '아니오'로 골라진 채 열림) */
+export const LATER_BOOL = ["has_subscription_account", "dual_income"] as const;
 
 /** 양식 값(toProfile 결과) → 보낼 조건: 아직 답하지 않은 LATER는 null, 소득 범위 키, 세대 무주택이면 본인도 무주택 */
 export function withSteps(profile: Record<string, unknown>, income: Income, later: ReadonlySet<string>): Record<string, unknown> {
