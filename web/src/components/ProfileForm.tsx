@@ -11,6 +11,10 @@ type ChildrenValue = { has: boolean; dates: string[] };
 
 export const UNKNOWN = "__unknown__";
 
+// 모르면 비워 두는 횟수 칸 — 서버 양식 기본값 0을 채우면 청약통장 '예'를 고르는 순간 '0개월·0회'로 보내져, 가입 기간·납입 횟수를
+// 보는 공고(N43 등)가 틀린 '지원 불가'가 된다(검토 12-13). 비워 두면 모름(null) — 갈리면 서버가 추가 질문으로 묻는다.
+const BLANK_INT = new Set(["subscription_months", "subscription_payment_count"]);
+
 export function initialValues(form: Form): Values {
   const v: Values = {};
   for (const f of form.fields) {
@@ -25,7 +29,7 @@ export function initialValues(form: Form): Values {
         v[f.name] = Boolean(f.default);
         break;
       case "int":
-        v[f.name] = String(f.default ?? f.min ?? "");
+        v[f.name] = BLANK_INT.has(f.name) ? "" : String(f.default ?? f.min ?? "");
         break;
       case "select":
         v[f.name] = f.default !== undefined ? String(f.default) : UNKNOWN;
@@ -284,7 +288,7 @@ function FieldControl({ id, f, form, value, values, set, tri, described }: {
     case "int":
       return (
         <input id={id} type="number" className={input} min={f.min} max={f.max} value={String(value)}
-          onChange={(e) => set(e.target.value)} />
+          placeholder={BLANK_INT.has(f.name) ? "모르면 비워 두세요" : undefined} onChange={(e) => set(e.target.value)} />
       );
     case "amount":
       return (
