@@ -18,7 +18,7 @@ function basisText(at: string): string {
 function hrefOf(c: LiveCard): { href: string; external: boolean } | null {
   if (c.notice_id) return { href: `/court?notice_id=${encodeURIComponent(c.notice_id)}`, external: false };
   if (c.sha) return { href: `/court?sha256=${encodeURIComponent(c.sha)}`, external: false };
-  if (c.url) return { href: c.url, external: true };
+  if (c.url && /^https?:\/\//i.test(c.url)) return { href: c.url, external: true };   // 공식 공고 주소만(javascript: 등은 링크로 만들지 않는다)
   return null;
 }
 

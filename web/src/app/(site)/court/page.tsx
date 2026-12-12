@@ -103,6 +103,7 @@ export default function Home() {
   const [canBack, setCanBack] = useState(false);       // 이 탭에 흥신소 조회가 남아 있을 때만 '결과로 돌아가기' — 새 탭·받은 주소면 돌아갈 결과가 없다
   const [opened, setOpened] = useState(false);         // 첫 화면 '지금 모집 중' 카드에서 주소(?notice_id·?sha256)로 연 공고
   const [openMiss, setOpenMiss] = useState("");        // 주소로 열 수 없는 공고(404) — 공고문을 올리라고 안내
+  const seq = useRef(0);                               // 요청 순번 — 잠든 서버라 /target이 늦는 동안 PDF를 올리거나 PDF를 연달아 올리면, 늦게 온 응답은 버린다
   useEffect(() => {
     const q = new URLSearchParams(window.location.search);
     setFromNotice(q.get("from") ?? "");
@@ -124,6 +125,10 @@ export default function Home() {
 
   async function onFile(file: File | undefined) {
     if (!file) return;
+    const my = ++seq.current;                          // 아직 오는 중인 주소 열기·앞서 올린 응답은 버린다
+    setBusy("");                                       // 그 '여는 중' 표시도 거둔다(큰 파일로 바로 끝나는 경로 포함)
+    setOpened(false);
+    setOpenMiss("");
     reset();
     setUp(null);
     setConfirmed(false);
@@ -132,11 +137,10 @@ export default function Home() {
       return;
     }
     setUploadBytes(file.size);
-    setOpened(false);
-    setOpenMiss("");
     setBusy(READING);
     try {
       const r = await upload(file);
+      if (my !== seq.current) return;
       setUp(r);
       const j = r.judge;
       if (j.by === "registered")
@@ -144,27 +148,30 @@ export default function Home() {
       else if (j.by === "analysis")
         setPicked({ target: { sha256: r.sha256 }, title: j.program, layers: j.layers, unsupported: [] });
     } catch (e) {
-      setError((e as Error).message);
+      if (my === seq.current) setError((e as Error).message);
     } finally {
-      setBusy("");
+      if (my === seq.current) setBusy("");
     }
   }
 
   // 주소로 공고 열기(GET /target) — 응답은 /upload의 judge와 같은 모양이라 올렸을 때와 같이 계층 고르기로 이어진다
   async function openTarget(t: Target) {
+    const my = ++seq.current;
     setBusy(OPENING);
     try {
       const j = await getTarget(t);
+      if (my !== seq.current) return;
       if (j.by === "registered")
         setPicked({ target: { notice_id: j.notice_id }, title: j.title, layers: j.layers, unsupported: j.unsupported_layers });
       else
         setPicked({ target: { sha256: j.sha256 }, title: j.program, layers: j.layers, unsupported: [] });
       setOpened(true);
     } catch (e) {
+      if (my !== seq.current) return;
       if (e instanceof ApiError && e.status === 404) setOpenMiss(e.message);
       else setError((e as Error).message);
     } finally {
-      setBusy("");
+      if (my === seq.current) setBusy("");
     }
   }
 
