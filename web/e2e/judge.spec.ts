@@ -223,3 +223,26 @@ test("두 판정자의 판단이 갈린 문장은 결론을 바꾸지 않고 '�
   const vw = page.viewportSize()!.width;
   expect(box!.x + box!.width).toBeLessThanOrEqual(vw + 1);
 });
+
+test("판정하는 중에 새 파일을 올리면, 늦게 온 옛 판정 결과는 붙이지 않는다(요청 순번)", async ({ page }) => {
+  await page.goto("/court");
+  await openNotice(page, "N12");
+  await page.getByRole("button", { name: "청년", exact: true }).click();
+  await page.getByRole("radio", { name: "만 나이" }).check();
+  await page.getByRole("spinbutton", { name: "만 나이" }).fill("50");
+  let release!: () => void;
+  const gate = new Promise<void>((r) => { release = r; });
+  await page.route("**/evaluate", async (r) => { await gate; await r.continue(); });
+  await page.getByRole("button", { name: "판정하기" }).click();
+  await expect(page.getByTestId("busy")).toContainText("판정하는 중입니다");
+
+  await page.getByTestId("pdf-input").setInputFiles({ name: "memo.pdf", mimeType: "application/pdf", buffer: Buffer.from("hello") });
+  await expect(page.getByRole("alert").filter({ hasText: "PDF" })).toContainText("PDF 파일이 아닙니다");
+  const answered = page.waitForResponse("**/evaluate");
+  release();
+  await answered;
+  await page.waitForTimeout(300);                                                       // 늦은 결과가 화면에 닿을 틈
+  await expect(page.getByTestId("result")).toHaveCount(0);
+  await expect(page.getByTestId("busy")).toHaveCount(0);
+  await expect(page.getByRole("alert").filter({ hasText: "PDF" })).toBeVisible();
+});
