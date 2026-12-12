@@ -68,7 +68,12 @@ FULL_SCAN = False
 # 지시어 — 앞이 한글 글자가 아니고(낱말 시작) 뒤가 조사·띄어쓰기·요건류인 것만('위반'·'단위'·'위치'·'해당없음' 같은 낱말은 아님)
 DEICTIC = re.compile(r"(?<![가-힣])(?:위|아래|다음|상기|해당|이\s*공고|본\s*공고)(?=\s|의|에|와|과|를|을|은|는|요건|조건|사항|표|기준|하는|하지|되는|자|각|공고|문|$)")
 
+# 두 판정자 모두 '새 조건·계산 바꿈'으로 본 문장(산정 방법 — 2026-12-13 사용자 승인 A안): 보류하지 않고 '산정 기준 확인'으로 보인다.
+# '지원 가능'은 막지 않고, 산정에 걸리는 조건(소득·자산·자동차·가구원수)으로 지원 불가이면 확인 필요(grading.compute_checks).
+# 측정(api-judge 12-07~11, 공고 16건): 보류 계층 9/31 중 8이 이것뿐 — 모두 같은 사업 등록 공고에도 있는 표준 산정 문장이었다.
+COMPUTE = "compute"
 LABEL = {ACTIVE: "운영 검토로 조건 아님 확인", PROVISIONAL: "운영 검토로 조건 아님 판단(교차 확인 중)",
+         COMPUTE: "산정 기준 확인 — 이 공고의 소득·자산·가구원수 산정 방법을 정한 문장입니다. 이 방법대로 계산한 값을 넣었는지 공고문 이 쪽에서 확인하세요",
          DISPUTED: "직접 확인 필요 — 운영 검토에서 판단이 갈린 문장입니다. 공고문 이 쪽에서 직접 확인하세요"}
 VIA_NOTE = {"dictionary": " — 같은 사업의 다른 공고에서 판정한 같은 문장",
             "finding": " (규칙이 고르지 않았지만 검토자 한 명이 조건으로 본 문장)",
@@ -81,10 +86,11 @@ DIRECTION_WORDS = {"좁힘": "narrow", "넓힘": "widen", "계산 바꿈": "comp
 
 
 def joint(new_rows) -> Tuple[str, str]:
-    """두(이상) 판정자가 모두 '새 조건'으로 본 문장의 (방향, 연결 사실) — 방향은 모두 '넓힘'일 때만 넓힘, 하나라도 좁힘·계산 바꿈·모름이면
-    좁힘(보수적). 연결 사실은 모두 같은 사실을 연결했을 때만(갈리거나 한쪽만 연결하면 없음). 사용자 결정 12-03."""
+    """두(이상) 판정자가 모두 '새 조건'으로 본 문장의 (방향, 연결 사실) — 방향은 모두 '넓힘'이면 넓힘, 모두 '계산 바꿈'이면 계산 바꿈
+    (12-13 A안), 섞이거나 좁힘·모름이 하나라도 있으면 좁힘(보수적). 연결 사실은 모두 같은 사실을 연결했을 때만(갈리거나 한쪽만 연결하면 없음). 사용자 결정 12-03."""
     rows = list(new_rows)
-    direction = "widen" if rows and all(r.direction == "widen" for r in rows) else "narrow"
+    same = {r.direction for r in rows}
+    direction = "widen" if rows and same == {"widen"} else "compute" if rows and same == {"compute"} else "narrow"
     facts = {r.fact for r in rows}
     return direction, (facts.pop() if len(facts) == 1 and "" not in facts else "")
 
@@ -288,7 +294,7 @@ def apply(d, sha256: str, rows: Iterable[Resolution], now: Optional[datetime] = 
             elif verdicts == {NOT_CONDITION}:
                 resolved.append(Resolved(page, text, ACTIVE, "dual"))
             elif verdicts == {NEW_CONDITION}:
-                _place(page, text, v.values(), keep, widening, linked, fact_lines)
+                _place(page, text, v.values(), keep, widening, linked, fact_lines, resolved)
             else:
                 resolved.append(Resolved(page, text, DISPUTED, "dual"))
         elif sid in blocked_ids or key in blocked_keys:
@@ -316,7 +322,7 @@ def apply(d, sha256: str, rows: Iterable[Resolution], now: Optional[datetime] = 
             if sid in human_new or sentence_key(r.sentence) in human_new_keys:
                 keep.append((r.page, r.sentence))                       # 사람·정식 등록의 '새 조건'
             elif len(new) == len(v) == len(done):
-                _place(r.page, r.sentence, new, keep, widening, linked, fact_lines)   # 두 판정자 모두 찾음 — 방향·연결 사실대로
+                _place(r.page, r.sentence, new, keep, widening, linked, fact_lines, resolved)   # 두 판정자 모두 찾음 — 방향·연결 사실대로
             else:
                 resolved.append(Resolved(r.page, r.sentence, DISPUTED, "finding"))  # 한 명만 찾음·'새 조건'과 '조건 아님'으로 갈림(검토 2)
     if not resolved and not widening and not linked and not fact_lines and len(keep) == len(pending):
@@ -329,9 +335,10 @@ def apply(d, sha256: str, rows: Iterable[Resolution], now: Optional[datetime] = 
                    fact_lines=list(getattr(d, "fact_lines", []) or []) + fact_lines)
 
 
-def _place(page: int, text: str, new_rows, keep, widening, linked, fact_lines):
+def _place(page: int, text: str, new_rows, keep, widening, linked, fact_lines, resolved):
     """두 판정자가 모두 '새 조건'으로 본 문장 — 연결 사실이 같으면 그 질문이 대신(보류하지 않음), 모두 넓힘이면 '지원 가능'은 막지 않고
-    지원 불가·정보 부족에만 확인 필요(widening), 그 밖(좁힘·계산 바꿈·모름·갈림)은 지금처럼 보류(사용자 결정 12-03)."""
+    지원 불가·정보 부족에만 확인 필요(widening), 모두 계산 바꿈이면 '산정 기준 확인'(COMPUTE — 지원 가능은 막지 않음, 12-13 A안),
+    그 밖(좁힘·모름·갈림)은 지금처럼 보류(사용자 결정 12-03)."""
     direction, fact = joint(new_rows)
     if fact:
         # 질문은 extra_facts.for_layer가 거르는 계층에만 걸린다(특례 = 신혼부부) — 문장은 미분류에 두고, 질문이 걸리는 계층에서만
@@ -341,6 +348,8 @@ def _place(page: int, text: str, new_rows, keep, widening, linked, fact_lines):
         fact_lines.append((page, text, fact))
     elif direction == "widen":
         widening.append((page, text))
+    elif direction == "compute":
+        resolved.append(Resolved(page, text, COMPUTE, "dual"))
     else:
         keep.append((page, text))
 

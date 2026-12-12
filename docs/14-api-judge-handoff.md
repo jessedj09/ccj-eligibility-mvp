@@ -39,7 +39,7 @@ PC·세션이 늘 켜져 있어야 해서 운영이 어렵다(사용자 지적 1
   - CLI `packet`·`answer`·`rounds`·`revoke`(판정자 기록 전부 취소).
 - `src/clause_resolution.py`(**ProjectCCJ_work 세션 소유** — 바꿀 일이 있으면 그 세션에 요청)
   - 두 판정자 규칙(읽을 때 계산, `apply(..., done=store.judged_by(sha))`): 둘 다 '조건 아님' → 보류 풂 / 둘 다 '새 조건' → `joint` 방향·사실
-    (모두 넓힘 → '지원 가능'을 막지 않음, 같은 사실 연결 → 그 질문이 걸리는 계층에서 질문이 대신, 그 밖 → 보류) / 갈림 → '직접 확인 필요'(보류 안 함) /
+    (모두 넓힘 → '지원 가능'을 막지 않음, 모두 계산 바꿈 → '산정 기준 확인'(보류 안 함 — 산정 칸 조건으로 지원 불가일 때만 확인 필요, 12-13 A안), 같은 사실 연결 → 그 질문이 걸리는 계층에서 질문이 대신, 그 밖 → 보류) / 갈림 → '직접 확인 필요'(보류 안 함) /
     완료한 판정자의 판정이 빠진 문장 → 보류. 사람(operator)·정식 등록 기록이 늘 먼저.
   - `revoke_judge`(store) — 그 판정자 기록 전부 취소(보류로 돌아감).
 - `src/store.py` — `clause_resolutions`(direction·fact·units_version 열), `judge_rounds`, `mark_judged`/`judged_by`.
