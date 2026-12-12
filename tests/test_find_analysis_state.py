@@ -81,7 +81,7 @@ def test_remainder_confirmed_by_its_own_analysis_stays_confirmed(monkeypatch):
     import grading
     from notices_data import ALL_NOTICES
     from rule_engine import evaluate
-    monkeypatch.setattr(grading, "judge", lambda d, p, layer: (evaluate(p, d.notice, layer), []))
+    monkeypatch.setattr(grading, "judge", lambda d, p, layer, raw=None: (raw or evaluate(p, d.notice, layer), []))
     d = SimpleNamespace(notice=ALL_NOTICES["N46"], facts=None)
     r = row("시흥하중 A1블록 신혼희망타운(공공분양) 잔여세대 추가입주자모집공고", "공공분양(신혼희망)")
     card, _ = F.judge_row(MasterProfile(), r, TODAY, analyzed=lambda _r: d)

@@ -317,15 +317,17 @@ def _confirmed_layers(m: MasterProfile, notice, judge: Optional[Callable] = None
     facts = 그 공고의 추가 확인 사실(src/extra_facts → 쪽) — 처음 입력에서 받은 답(m.facts)이 '예'·모름이면 '지원 가능'을 확인 필요로."""
     import extra_facts
     import income_range
-    pair = income_range.ends(m)          # 소득을 범위로 골랐으면 두 끝(evaluate_layer는 스스로 처리)
+    from rule_engine import evaluate
     layers, matches = [], []
     for layer in notice.layers:
         if judge is None:
-            r = evaluate_layer(m, notice, layer)
-        elif pair is None:
-            r = judge(scoped_profile(m, notice, layer), layer)
+            r = evaluate_layer(m, notice, layer)        # 소득 범위·맞벌이 모름은 evaluate_layer가 스스로 나눈다
+        elif income_range.splits(m, notice.layers[layer].inputs):    # 경우마다 엔진 판정해 합친 결과에 등급을 매긴다
+            raw = income_range.split_eval(m, notice.layers[layer].inputs,
+                                          lambda v: evaluate(scoped_profile(v, notice, layer), notice, layer))
+            r = judge(scoped_profile(m, notice, layer), layer, raw)
         else:
-            r = judge(scoped_profile(pair[0], notice, layer), layer, scoped_profile(pair[1], notice, layer))
+            r = judge(scoped_profile(m, notice, layer), layer)
         if r.verdict == "NOT_OFFERED":
             continue
         r, _ = extra_facts.apply(r, [], facts or {}, layer, notice.layers[layer].inputs, m.facts)
@@ -341,16 +343,12 @@ def _preview_layers(m: MasterProfile, rep: J.Registered, announced: Optional[dat
     notice = ALL_NOTICES[rep.notice_id]
     dated = dataclasses.replace(notice, announcement_date=announced) if announced else notice
     import income_range
-    pair = income_range.ends(m)
     layers, matches = [], []
     for layer in notice.layers:
-        if pair is None:
-            p = scoped_profile(m, dated, layer)          # 나이는 수집 공고의 공고일 기준
-            lp = J.preview_layer(p, layer, notice, rep.template, index, announced, region)
-        else:                                        # 소득을 범위로 골랐으면 두 끝으로 예비 판정해 합친다
-            lo, hi = (J.preview_layer(scoped_profile(x, dated, layer), layer, notice, rep.template, index, announced, region)
-                      for x in pair)
-            lp = _range_preview(lo, hi)
+        # 나이는 수집 공고의 공고일 기준. 소득 범위의 두 끝·맞벌이 모름의 두 경우는 각각 예비 판정해 합친다
+        lp = income_range.split_eval(m, notice.layers[layer].inputs,
+                                     lambda x: J.preview_layer(scoped_profile(x, dated, layer), layer, notice, rep.template,
+                                                               index, announced, region), _range_preview)
         if lp.outcome == J.NONE:
             continue
         if lp.outcome == J.UNLIKELY and rep.template in stopped:     # 예비 판정 감시가 놓침을 기록한 틀 — '어려움'을 쓰지 않는다
@@ -362,12 +360,13 @@ def _preview_layers(m: MasterProfile, rep: J.Registered, announced: Optional[dat
     return layers, matches
 
 
-def _range_preview(lo, hi):
-    """소득 범위의 두 끝 예비 판정 → 하나. 같으면 그대로, 다르면 '공고문 확인'(엔진 결과는 두 끝을 합친 것 — 걸친 소득 조건은 정보 부족)."""
+def _range_preview(lo, hi, axis=None):
+    """두 경우(소득 범위의 두 끝, 외벌이·맞벌이 — axis = 가른 항목)의 예비 판정 → 하나. 같으면 그대로,
+    다르면 '공고문 확인'(엔진 결과는 합친 것 — 갈린 조건은 정보 부족, 물을 항목은 axis)."""
     import income_range
     if (lo.outcome, lo.verdict) == (hi.outcome, hi.verdict) or J.NONE in (lo.outcome, hi.outcome):
         return lo
-    r = income_range.combine(lo.result, hi.result) if lo.result is not None and hi.result is not None else None
+    r = income_range.combine(lo.result, hi.result, axis) if lo.result is not None and hi.result is not None else None
     return dataclasses.replace(lo, outcome=J.CHECK, verdict=r.verdict if r is not None else "NEEDS_INFO",
                                reasons=list(dict.fromkeys(lo.reasons + hi.reasons)),
                                fields=list(dict.fromkeys(lo.fields + hi.fields)), result=r)
@@ -454,8 +453,8 @@ def judge_row(m: MasterProfile, row: Dict, today: date, analyzed: Optional[Calla
             sha = sha_of(row) if sha_of else None
             no_met = bool(getattr(d, "first_come", False) or getattr(d, "relaxed", ""))   # 일반 기준 결과는 참고로만
 
-            def _judge(p, layer, p_hi=None):   # 원문에서 확인할 곳(수동 확인일 때만) — '다음 할 일'의 쪽 번호
-                r, cs = grading.judge(d, p, layer) if p_hi is None else grading.judge(d, p, layer, p_hi)
+            def _judge(p, layer, raw=None):   # 원문에서 확인할 곳(수동 확인일 때만) — '다음 할 일'의 쪽 번호
+                r, cs = grading.judge(d, p, layer) if raw is None else grading.judge(d, p, layer, raw=raw)
                 if r.verdict == "MANUAL_REVIEW":
                     checks.extend(cs)
                 return r

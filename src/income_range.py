@@ -34,6 +34,39 @@ def ends(m) -> Optional[Tuple[object, object]]:
             dataclasses.replace(m, income_household=max(lo, hi), **clear))
 
 
+# 맞벌이 여부(2026-12-12 사용자 승인): 모르면 엔진 기본값(외벌이)으로 판정하지 않고 외벌이·맞벌이 두 경우로 판정해 합친다 —
+# 같으면 그대로(외벌이로 충족하면 맞벌이로도 충족 — 맞벌이 기준선이 같거나 높다), 갈리면 그 조건만 정보 부족이 되어 '맞벌이 여부'를 묻는다.
+# 모르던 때는 맞벌이 부부가 외벌이 한도로 묻지도 않고 '지원 어려움'을 받았다(2인 650만: 14건). 그 계층 조건이 맞벌이를 읽을 때만 나눈다.
+DUAL = "dual_income"
+RANGE = "monthly_income"      # 소득 범위의 두 끝이 갈리면 물을 항목 — 정확한 소득(화면 이름은 find._label)
+
+
+def dual_unknown(m) -> bool:
+    return m.common.get(DUAL) is None
+
+
+def _splits_dual(m, inputs) -> bool:
+    return dual_unknown(m) and (inputs is None or DUAL in inputs)
+
+
+def splits(m, inputs=None) -> bool:
+    """그 계층(조건이 읽는 필드 inputs — LayerRuleSet.inputs, None이면 늘)을 여러 경우로 나눠 판정해야 하는가."""
+    return has_range(m) or _splits_dual(m, inputs)
+
+
+def split_eval(m, inputs, fn, merge=None):
+    """fn(프로필) → 결과를 경우마다 불러 합친다 — 맞벌이 모름(외벌이·맞벌이) 안에서 소득 범위(두 끝).
+    merge(a, b, 갈린 항목) = 두 결과 합치기(기본 combine). 나눌 것이 없으면 fn(m) 그대로."""
+    merge = merge or combine
+    if _splits_dual(m, inputs):
+        a, b = (dataclasses.replace(m, common={**m.common, DUAL: v}) for v in (False, True))
+        return merge(split_eval(a, inputs, fn, merge), split_eval(b, inputs, fn, merge), DUAL)
+    pair = ends(m)
+    if pair is not None:
+        return merge(fn(pair[0]), fn(pair[1]), RANGE)
+    return fn(m)
+
+
 def validate(lo: Optional[int], hi: Optional[int]) -> Optional[str]:
     """범위 값 검사 — 문제가 있으면 사람이 읽을 이유, 없으면 None."""
     for name, v in (("income_household_min", lo), ("income_household_max", hi)):
@@ -53,11 +86,13 @@ def _verdict(lists) -> str:
             else "NEEDS_INFO" if lists["unknown"] else "ELIGIBLE")
 
 
-def combine(lo: EvaluationResult, hi: EvaluationResult) -> EvaluationResult:
-    """두 끝의 엔진 결과 → 범위의 결과. 조건마다 두 끝이 같으면 그대로, 다르면(한쪽에만 있어도) 정보 부족으로 옮기고 판정을 다시 정한다.
-    두 끝 판정이 같아도 목록은 늘 합친다 — 아래 끝 목록을 그대로 쓰면 위 끝에서만 걸리는 소득 조건이 빠져 '자산만 줄이면 지원 가능' 같은
+def combine(lo: EvaluationResult, hi: EvaluationResult, axis: Optional[str] = None) -> EvaluationResult:
+    """두 경우의 엔진 결과 → 하나. 조건마다 두 경우가 같으면 그대로, 다르면(한쪽에만 있어도) 정보 부족으로 옮기고 판정을 다시 정한다.
+    두 경우 판정이 같아도 목록은 늘 합친다 — 아래 끝 목록을 그대로 쓰면 위 끝에서만 걸리는 소득 조건이 빠져 '자산만 줄이면 지원 가능' 같은
     틀린 안내가 나온다(검토 지적 12-12). 판정은 바뀌지 않는다: 소득과 무관한 조건은 두 끝이 같고 소득 조건은 단조(lte)라,
-    둘 다 불충족이면 공통 불충족이, 둘 다 수동 확인이면 공통 수동 확인이, 둘 다 정보 부족이면 공통 정보 부족이 남는다."""
+    둘 다 불충족이면 공통 불충족이, 둘 다 수동 확인이면 공통 수동 확인이, 둘 다 정보 부족이면 공통 정보 부족이 남는다.
+    axis = 두 경우를 가른 항목(DUAL·RANGE) — 그 때문에만 정보 부족이 된 조건은 split에 적어, 추가 질문이 그 조건의 입력 전부가 아니라
+    그 항목만 묻게 한다(matcher.missing_fields — 이미 넣은 소득을 다시 묻지 않게). 한쪽이라도 그 자체로 정보 부족이면 적지 않는다."""
     if "NOT_OFFERED" in (lo.verdict, hi.verdict):
         return lo
     ids = []
@@ -65,11 +100,17 @@ def combine(lo: EvaluationResult, hi: EvaluationResult) -> EvaluationResult:
         for k in LISTS:
             ids += [x for x in getattr(r, k) if x not in ids]
     lists = {k: [] for k in LISTS}
+    split = {}
     for rid in ids:
         a, b = _where(lo, rid), _where(hi, rid)
         lists[a if a == b else "unknown"].append(rid)
+        sides = [r for r, w in ((lo, a), (hi, b)) if w == "unknown"]
+        if (a == b and a != "unknown") or (a != b and axis is None) or any(rid not in r.split for r in sides):
+            continue
+        fields = ([axis] if a != b else []) + [f for r in sides for f in r.split[rid]]
+        split[rid] = list(dict.fromkeys(fields))
     reasons = {rid: (lo.review_reasons.get(rid) or hi.review_reasons.get(rid)) for rid in lists["review"]}
-    tracks = {tid: combine(lo.tracks[tid], hi.tracks[tid]) if tid in hi.tracks else lo.tracks[tid] for tid in lo.tracks}
+    tracks = {tid: combine(lo.tracks[tid], hi.tracks[tid], axis) if tid in hi.tracks else lo.tracks[tid] for tid in lo.tracks}
     total = len(ids)
     return dataclasses.replace(lo, verdict=_verdict(lists), score=round(len(lists["matched"]) / total * 100, 1) if total else None,
-                               review_reasons={k: v for k, v in reasons.items() if v is not None}, tracks=tracks, **lists)
+                               review_reasons={k: v for k, v in reasons.items() if v is not None}, tracks=tracks, split=split, **lists)
