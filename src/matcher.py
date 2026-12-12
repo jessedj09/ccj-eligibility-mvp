@@ -201,6 +201,8 @@ FIELD_LABELS = {
     "subscription_payment_count": "청약통장 납입 횟수",
 }
 
+_ASK_ORDER = {f: i for i, f in enumerate(FIELD_LABELS)}
+
 
 def missing_inputs(matches: List[Match]) -> Dict[str, int]:
     """'추가 정보 필요' 판정에서 정보 부족 조건이 읽는 항목별로, 그 항목 때문에 판정이 멈춘 공고·계층 수(화면 표시 이름)."""
@@ -230,7 +232,13 @@ def missing_fields(matches: List[Match]) -> Dict[str, int]:
             labels.update(c.inputs)
         for field in labels:
             counts[field] = counts.get(field, 0) + 1
-    return dict(sorted(counts.items(), key=lambda kv: -kv[1]))
+    return dict(sorted(counts.items(), key=lambda kv: (-kv[1], _ask_rank(kv[0]))))
+
+
+def _ask_rank(field: str):
+    """건수가 같은 항목의 고정 순서 — FIELD_LABELS 순서, 없으면 뒤에 이름순.
+    set 순회 순서(문자열 해시 시드, 프로세스마다 다름)를 따르면 같은 입력에도 서버마다 다른 질문이 나온다(화면 세션 발견, 2026-12-12)."""
+    return (_ASK_ORDER.get(field, len(_ASK_ORDER)), field)
 
 
 def _all_conditions(conditions):
