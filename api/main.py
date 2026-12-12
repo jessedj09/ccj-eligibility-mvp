@@ -935,15 +935,24 @@ def find_open_notices(req: FindRequest):
     store = get_store()
     peers = _live["peers"]          # 같은 날 같은 사업 공고가 하나뿐인지 볼 비교 대상(마감 포함 — _live_rows)
 
+    found: Dict[tuple, str] = {}          # 행 → 판정에 쓴 분석 지문(카드 '판결문 보기' — /live/summary sha_of와 같은 조건)
+
     def from_upload(row):
         sha = find.match_analyzed(row, analyzed, peers)
         if sha is None:
             return None
         d = _draft_for(sha)
-        return None if d is None or _paused(d, store) else d
+        if d is None or _paused(d, store):
+            return None
+        found[(row["source"], row["external_id"])] = sha
+        return d
+
+    def sha_of(row):                      # 재판소 공개 전이면 /target이 열지 못한다 — 싣지 않음
+        return found.get((row["source"], row["external_id"])) if auto_public() else None
     try:
         return find.find_open(master, rows, _at(req.at), from_upload, req.regions,
-                              req.kind if req.kind in (find.RENT, find.SALE) else None, ok, _stopped(store) if ok else frozenset())
+                              req.kind if req.kind in (find.RENT, find.SALE) else None, ok, _stopped(store) if ok else frozenset(),
+                              sha_of)
     except (TypeError, ValueError) as e:
         raise HTTPException(422, f"프로필 값 오류: {e}")
 
