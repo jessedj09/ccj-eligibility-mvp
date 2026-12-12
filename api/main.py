@@ -678,6 +678,29 @@ def _verification(notice, d) -> Optional[Dict[str, Any]]:
     return V.verification_json(template, _demoted())
 
 
+@app.get("/target")
+def target(notice_id: Optional[str] = None, sha256: Optional[str] = None):
+    """재판소가 공고 하나를 열 때 필요한 것 — /upload 답의 judge와 같은 모양(첫 화면 '지금 모집 중' 카드 → /court, 2026-12-12).
+    등록 공고 {by: registered, notice_id, title, layers, unsupported_layers}, 분석 공고 {by: analysis, sha256, program,
+    announcement_date, layers, grades}. 없는 공고·분석 없음·지금 판정할 수 없는 공고는 404(화면은 공고문 올리기 안내), 둘 다·둘 다 없음은 422.
+    받는 조건 없음(읽기만)."""
+    if (notice_id is None) == (sha256 is None):
+        raise HTTPException(422, "notice_id와 sha256 중 하나만 주세요.")
+    if notice_id is not None:
+        n = ALL_NOTICES.get(notice_id)
+        if n is None:
+            raise HTTPException(404, f"공고가 없습니다: {notice_id}")
+        return {"by": "registered", "notice_id": notice_id, "title": n.title, "layers": list(n.layers),
+                "unsupported_layers": [{"name": u["name"], "note": u["note"], "page": u.get("page")}
+                                       for u in n.meta.get("unsupported_layers", [])]}
+    d = _draft_for(sha256) if auto_public() else None
+    if d is None or d.notice is None or _paused(d, get_store()):
+        raise HTTPException(404, "이 공고는 지금 바로 판정할 수 없습니다. 공고문 PDF를 올려 주세요.")
+    import grading
+    return {"by": "analysis", "sha256": sha256, "program": d.program, "announcement_date": d.announcement_date,
+            "layers": list(d.notice.layers), "grades": {k: g.grade for k, g in grading.grades(d).items()}}
+
+
 @app.get("/verification")
 def verification_list():
     """이용 안내 지원 범위 표 — 새 공고 자동 판정 사업마다 이름·검증 상태(R-⑤)."""
