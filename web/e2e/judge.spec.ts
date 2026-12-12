@@ -132,11 +132,11 @@ test("맞벌이는 '잘 모르겠어요'로 시작해 모름으로 보내고, �
   await fillAmount(page, "monthly_income", "6500000");
   await fillAmount(page, "total_assets", "50000000");
   await page.locator('[data-field="car_value"] input').first().fill("0");
-  await page.getByRole("radiogroup", { name: "청약통장 가입 여부(현재)" }).getByRole("radio", { name: "예" }).click();
+  await expect(page.locator('[data-field="has_subscription_account"]')).toHaveCount(0);   // N1 신혼부부는 청약통장을 읽지 않아 묻지 않는다(서버 form-two-fields)
   await page.getByRole("button", { name: "판정하기" }).click();
   await expect(page.getByTestId("result-title")).toContainText("보류");
   expect(bodies[0].profile.dual_income).toBeNull();
-  expect(bodies[0].profile.has_subscription_account).toBe(true);
+  expect(bodies[0].profile).not.toHaveProperty("has_subscription_account");          // 칸이 없으면 값도 보내지 않는다
   const first = await (await request.post(`${API}/evaluate`, { data: bodies[0] })).json();
   expect(first.verdict).toBe("NEEDS_INFO");
   expect(first.questions.map((x: { fields: string[] }) => x.fields)).toEqual([["dual_income"]]);   // 갈린 조건은 맞벌이만 묻는다(소득 등은 이미 넣음)
@@ -169,8 +169,9 @@ test("청약통장은 '잘 모르겠어요'로 시작해, 통장이 자격인 �
   await page.getByRole("button", { name: "일반", exact: true }).click();
   const mainPick = page.getByRole("radiogroup", { name: "청약통장 가입 여부(현재)" });
   await expect(mainPick.getByRole("radio", { name: "잘 모르겠어요" })).toHaveAttribute("aria-checked", "true");
-  await expect(mainPick).toHaveAccessibleDescription("행복주택은 보통 입주 전까지 가입하면 돼요. 분양·공공임대는 공고일 기준으로 봐요.");
-  await expect(page.locator("main")).not.toContainText("입주 전까지만");                // 서버 양식의 옛 안내(분양·공공임대와 반대)는 보이지 않는다
+  await expect(mainPick).toHaveAccessibleDescription("주택청약종합저축·청약저축 모두 해당돼요. 공고일 기준으로 봐요.");   // 흥신소 추가 질문과 같은 말(사용자 승인 eval-r5 12-13)
+  await expect(page.locator("main")).not.toContainText("입주 전까지만");                // 옛 안내(분양·공공임대와 반대)는 보이지 않는다
+  await expect(page.locator('[data-field="dual_income"]')).toHaveCount(0);           // N44 일반은 맞벌이를 읽지 않아 묻지 않는다(서버 form-two-fields)
   await page.getByRole("textbox", { name: "생년월일" }).fill("1990-01-01");
   await fillAmount(page, "monthly_income", "3000000");
   await fillAmount(page, "total_assets", "50000000");
@@ -178,6 +179,7 @@ test("청약통장은 '잘 모르겠어요'로 시작해, 통장이 자격인 �
   await page.getByRole("button", { name: "판정하기" }).click();
   await expect(page.getByTestId("result-title")).toContainText("보류");
   expect(bodies[0].profile.has_subscription_account).toBeNull();
+  expect(bodies[0].profile).not.toHaveProperty("dual_income");                       // 칸이 없으면 값도 보내지 않는다
   const unknown = await (await request.post(`${API}/evaluate`, { data: bodies[0] })).json();
   expect(unknown.verdict).toBe("NEEDS_INFO");
   const no = await (await request.post(`${API}/evaluate`, { data: { ...bodies[0], profile: { ...bodies[0].profile, has_subscription_account: false } } })).json();
