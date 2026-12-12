@@ -1,0 +1,178 @@
+// 흥신소 첫 입력 4단계(v5 F3-1, 2026-12-12 사용자 결정) — 생년월일 → 혼인 → 한 달 소득 → 사는 곳·집.
+// 묻지 않은 가구원수·청약통장·자녀는 null로 보내고(키를 빼면 엔진 기본값으로 판정), 소득 '대략 고르기'는 범위 키(B2 계약)로 보낸다.
+// 화면 결과는 화면이 보낸 요청을 API에 그대로 보낸 결과와 같아야 한다.
+import { expect, test, type Page, type Request } from "@playwright/test";
+import { walkSteps } from "./steps";
+
+const API = "http://127.0.0.1:8765";
+const DAY = "2026-11-10";
+const isFind = (r: Request) => new URL(r.url()).port === "8765" && new URL(r.url()).pathname === "/find" && r.method() === "POST";
+
+type Body = { profile: { master: Record<string, unknown>; common: Record<string, unknown> }; [k: string]: unknown };
+async function expectSameAsApi(page: Page, request: import("@playwright/test").APIRequestContext, body: Body) {
+  const want = await (await request.post(`${API}/find`, { data: body })).json();
+  for (const s of ["eligible", "check", "unlikely"]) await expect(page.getByTestId(`count-${s}`)).toHaveText(String(want.status3_counts[s]));
+}
+
+test("4단계: 진행 칸·안내·뒤로 가기, 마치면 찾고 — 뺀 항목은 null, 소득은 범위 키로 보내며 결과가 API와 같다", async ({ page, request }) => {
+  await page.goto(`/find?at=${DAY}`);
+  const next = page.getByTestId("step-next");
+  const progress = page.getByTestId("step-progress");
+  await expect(progress).toHaveAttribute("aria-valuenow", "1");
+  await expect(page.getByTestId("step-title")).toHaveText("생년월일을 알려 주세요");
+  await expect(page.getByTestId("step-back")).toBeHidden();                        // 첫 질문에는 뒤로 갈 곳이 없다
+  await expect(page.locator("[data-field]")).toHaveCount(0);                       // 예전 한 화면 양식은 없다
+  await next.click();
+  await expect(page.getByRole("alert").filter({ hasText: "생년월일" })).toBeVisible();
+  await page.locator("#step-birth").fill("19980301");
+  await next.click();
+
+  await expect(progress).toHaveAttribute("aria-valuenow", "2");
+  await expect(page.getByRole("radio", { name: "미혼", exact: true })).toHaveAttribute("aria-checked", "true");   // 서버 기본값
+  await page.getByRole("radio", { name: "결혼했어요(혼인신고)" }).click();
+  await next.click();
+  await expect(page.getByRole("alert").filter({ hasText: "혼인신고일" })).toBeVisible();
+  await page.getByRole("radio", { name: "미혼", exact: true }).click();
+  await expect(page.locator("#step-marriage")).toHaveCount(0);
+  await next.click();
+
+  await expect(progress).toHaveAttribute("aria-valuenow", "3");
+  await expect(page.getByTestId("step-title")).toHaveText("한 달 소득은 어느 정도예요?");
+  await expect(page.getByRole("radiogroup", { name: "월소득 범위" }).getByRole("radio"))
+    .toHaveText(["250만 원 미만", "250 ~ 400만 원", "400 ~ 550만 원", "550 ~ 700만 원", "700만 원 이상", /잘 모르겠어요/]);
+  await next.click();
+  await expect(page.getByRole("alert").filter({ hasText: "하나를 골라" })).toBeVisible();
+  await page.getByRole("button", { name: "이전 질문" }).click();                   // 뒤로 가도 고른 값은 남는다
+  await expect(progress).toHaveAttribute("aria-valuenow", "2");
+  await page.getByRole("button", { name: "이전 질문" }).click();
+  await expect(page.locator("#step-birth")).toHaveValue("19980301");
+  await next.click();
+  await next.click();
+  await page.getByRole("radio", { name: "400 ~ 550만 원" }).click();
+  await expect(page.getByRole("radio", { name: "400 ~ 550만 원" })).toHaveAttribute("aria-checked", "true");
+  await next.click();
+
+  await expect(progress).toHaveAttribute("aria-valuenow", "4");
+  await page.getByTestId("step-region").selectOption("서울특별시");
+  await page.getByRole("radio", { name: "세대 전원 집이 없어요" }).click();
+  await expect(next).toHaveText("공고 찾기");
+  const sent = page.waitForRequest(isFind);
+  await next.click();
+  const body = (await sent).postDataJSON() as Body;
+  expect(body.profile.master).toMatchObject({ birth_date: "1998-03-01", income_household_min: 4000000, income_household_max: 5500000,
+    home_household: "무주택", home_self: "무주택" });
+  expect(body.profile.master).not.toHaveProperty("income_household");
+  expect(body.profile.common).toMatchObject({ marital_status: "미혼", residence_area: "서울특별시",
+    household_size: null, has_subscription_account: null, children_birth_dates: null });
+  expect(body.regions).toEqual(["서울특별시", "경기도", "인천광역시"]);             // 서울에 살면 처음 지역은 수도권
+
+  await expect(page.getByTestId("find-list")).toBeVisible();
+  await expect(page.getByTestId("find-steps")).toHaveCount(0);
+  const summary = page.getByTestId("find-summary");
+  await expect(summary).toContainText("만 28세");
+  await expect(summary).toContainText("세대 월소득 400~550만 원");
+  await expect(summary).toContainText("서울특별시 거주");
+  await expect(page.getByRole("radio", { name: "수도권(서울·경기·인천)" })).toBeChecked();
+  await expectSameAsApi(page, request, body);
+});
+
+test("소득 '정확히 입력'은 금액만, '잘 모르겠어요'는 소득 키 없이 보내고 — 조건 수정은 고른 값을 그대로 보여 준다", async ({ page }) => {
+  await page.goto(`/find?at=${DAY}`);
+  await walkSteps(page, { income: 5200000, region: "부산광역시" });
+  const first = page.waitForRequest(isFind);
+  await page.getByTestId("step-next").click();
+  const a = (await first).postDataJSON() as Body;
+  expect(a.profile.master.income_household).toBe(5200000);
+  expect(a.profile.master).not.toHaveProperty("income_household_min");
+  expect(a.profile.master).not.toHaveProperty("income_household_max");
+  expect(a.regions).toEqual(["부산광역시"]);                                       // 수도권이 아니면 처음 지역은 내 시·도
+  await expect(page.getByTestId("find-summary")).toContainText("세대 월소득 520만 원");
+
+  await page.getByTestId("find-edit").click();                                      // 조건 수정 = 4단계를 처음부터, 값은 그대로
+  await expect(page.getByTestId("find-list")).toHaveCount(0);
+  await expect(page.locator("#step-birth")).toHaveValue("19980301");
+  await page.getByTestId("step-next").click();
+  await page.getByTestId("step-next").click();
+  await expect(page.getByRole("tab", { name: "정확히 입력" })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByTestId("income-exact")).toHaveValue("5,200,000");
+  await expect(page.getByText("약 520만 원")).toBeVisible();
+  await page.getByRole("tab", { name: "대략 고르기" }).click();
+  await page.getByRole("radio", { name: /잘 모르겠어요/ }).click();
+  await page.getByTestId("step-next").click();
+  const again = page.waitForRequest(isFind);
+  await page.getByTestId("step-next").click();
+  const b = (await again).postDataJSON() as Body;
+  for (const k of ["income_household", "income_household_min", "income_household_max"]) expect(b.profile.master).not.toHaveProperty(k);
+  expect(b.regions).toEqual(["부산광역시"]);                                       // 다시 찾을 때는 고른 지역 그대로
+  await expect(page.getByTestId("find-summary")).not.toContainText("월소득");
+});
+
+test("조건 수정 첫 질문에서 뒤로 가면 다시 찾지 않고 결과로 돌아간다", async ({ page }) => {
+  await page.goto(`/find?at=${DAY}`);
+  await walkSteps(page);
+  await page.getByTestId("step-next").click();
+  await expect(page.getByTestId("find-list")).toBeVisible();
+  let calls = 0;
+  page.on("request", (r) => { if (isFind(r)) calls++; });
+  await page.getByTestId("find-edit").click();
+  await page.getByRole("button", { name: "결과로 돌아가기" }).click();
+  await expect(page.getByTestId("find-list")).toBeVisible();
+  expect(calls).toBe(0);
+});
+
+test("묻지 않은 항목은 추가 질문으로 돌아오고, 답한 항목만 값으로 보낸다(답하며 몇 번 되풀이)", async ({ page }) => {
+  const bodies: Body[] = [];
+  page.on("request", (r) => { if (isFind(r)) bodies.push(r.postDataJSON()); });
+  await page.goto(`/find?at=${DAY}`);
+  await walkSteps(page, { income: "잘 모르겠어요", home: "모름" });
+  await page.getByTestId("step-next").click();
+  await expect(page.getByTestId("find-list")).toBeVisible();
+  await page.getByRole("radio", { name: "전국" }).check();
+  await expect.poll(() => bodies.length).toBe(2);
+  await expect(page.getByTestId("find-list")).toBeVisible();
+
+  const asked: string[] = [];
+  for (let round = 0; round < 8; round++) {
+    if (!(await page.getByTestId("tab-check").isEnabled())) break;
+    await page.getByTestId("tab-check").click();
+    const q = page.getByTestId("find-questions");
+    if (!(await q.count())) break;
+    const names = await q.locator("[data-field]").evaluateAll((els) => els.map((e) => e.getAttribute("data-field")!));
+    for (const n of names) {
+      expect(asked).not.toContain(n);                                              // 답한 항목은 다시 묻지 않는다
+      asked.push(n);
+      const box = q.locator(`[data-field="${n}"]`);
+      // 그럴듯한 값으로 답한다 — 소득·자산을 0으로 답하면 모든 기준을 넘어 가구원수가 필요 없어진다
+      const amount = n.includes("income") ? "3000000" : n.includes("assets") ? "50000000" : n.includes("car") ? "0" : null;
+      if (n === "household_size") await box.locator("input").fill("2");
+      else if (amount !== null && await box.locator('input[inputmode="numeric"]').count()) await box.locator('input[inputmode="numeric"]').first().fill(amount);
+      else if (await box.locator("select").count()) await box.locator("select").selectOption({ index: 1 });
+      // 청약통장(체크 상자)·자녀(없음)는 그대로 두면 '없음'으로 답한 것
+    }
+    const before = bodies.length;
+    await q.getByTestId("find-rejudge").click();
+    await expect.poll(() => bodies.length).toBe(before + 1);
+    const sent = bodies[bodies.length - 1].profile;
+    for (const n of names.filter((x) => ["household_size", "has_subscription_account", "children_birth_dates"].includes(x)))
+      expect(sent.common[n], n).not.toBeNull();
+  }
+  test.info().annotations.push({ type: "추가 질문 차례", description: asked.join(" → ") });
+  expect(asked).toContain("household_size");                                       // 첫 입력에서 뺀 가구원수가 돌아온다
+  expect(asked.some((n) => n.startsWith("master.income"))).toBe(true);             // '잘 모르겠어요'로 둔 소득도
+  const last = bodies[bodies.length - 1].profile.common;
+  for (const k of ["household_size", "has_subscription_account", "children_birth_dates"])
+    if (!asked.includes(k)) expect(last[k], `${k}는 묻지 않았으면 끝까지 모름`).toBeNull();
+});
+
+test("휴대폰: 4단계가 가로로 넘치지 않고 '다음'이 화면 안에 있다", async ({ page, isMobile }) => {
+  test.skip(!isMobile, "휴대폰 화면 전용");
+  await page.goto(`/find?at=${DAY}`);
+  for (let i = 0; i < 4; i++) {
+    const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    expect(over).toBeLessThanOrEqual(1);
+    await expect(page.getByTestId("step-next")).toBeInViewport();
+    if (i === 0) await page.locator("#step-birth").fill("19980301");
+    if (i === 2) await page.getByRole("radio", { name: "250 ~ 400만 원" }).click();
+    if (i < 3) await page.getByTestId("step-next").click();
+  }
+});
