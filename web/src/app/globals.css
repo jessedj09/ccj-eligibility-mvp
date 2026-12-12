@@ -141,6 +141,9 @@ body {
 @supports (background-clip: text) or (-webkit-background-clip: text) {
   .ccj-gold { color: transparent !important; }
 }
+/* 인쇄는 배경 그래픽을 빼는 것이 기본이라 금박이 빈칸이 된다 — 먹 글자로. 고대비 모드는 시스템 글자색으로(검토 1d20518 ①) */
+@media print { .ccj-gold { color: #1E0E0F !important; background: none; filter: none; } }
+@media (forced-colors: active) { .ccj-gold { color: CanvasText !important; background: none; filter: none; } }
 /* 어두운 바탕의 구름 무늬(시안 ccjCloud4, 160×96, 옅기 .5) — 머리띠와 첫 화면이 같은 무늬를 이어 쓴다.
    첫 화면은 머리띠 높이(휴대폰 56px · 넓은 화면 76px)만큼 무늬를 올려 이음매가 보이지 않게(.ccj-cloud-under). */
 .ccj-cloud {

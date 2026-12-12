@@ -52,6 +52,17 @@ test("첫 화면: 기기에서 '동작 줄이기'를 켜면 제목·도장 움�
   await expect(page.getByTestId("door-find")).toBeVisible();
 });
 
+// v8 금박(.ccj-gold)은 글자를 투명하게 하고 배경을 글자 모양으로 잘라 그린다 — 인쇄는 배경을 빼는 것이 기본이라 먹 글자로 바꾼다(검토 1d20518 ①)
+test("첫 화면: 금박 글씨는 화면에서는 투명 글자 + 금 그라데이션, 인쇄하면 먹 글자로 보인다", async ({ page }) => {
+  await page.goto("/");
+  const gold = page.locator("h1 .ccj-gold").first();
+  await expect(gold).toBeVisible();
+  const look = () => gold.evaluate((el) => { const s = getComputedStyle(el); return { color: s.color, bg: s.backgroundImage }; });
+  expect(await look()).toEqual({ color: "rgba(0, 0, 0, 0)", bg: expect.stringContaining("linear-gradient") });
+  await page.emulateMedia({ media: "print" });
+  expect(await look()).toEqual({ color: "rgb(30, 14, 15)", bg: "none" });
+});
+
 test("예전 주소 '/?from=…'은 재판소로 넘기고 안내를 그대로 보인다", async ({ page }) => {
   await page.goto(`/?from=${encodeURIComponent("시험 공고")}`);
   await expect(page).toHaveURL(/\/court\?from=/);

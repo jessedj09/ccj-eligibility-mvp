@@ -41,7 +41,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
         <header className="ccj-cloud overflow-hidden bg-meok text-white">
           {/* overflow-hidden: 로고 금박의 붉은 번짐이 아래 밝은 바탕으로 새지 않게(휴대폰 아래 고정 메뉴는 화면 기준이라 잘리지 않는다) */}
           <div className="mx-auto flex max-w-7xl items-center gap-x-9 px-4 sm:min-h-[76px] sm:px-8">
-            <Link href="/" className="flex min-h-[56px] items-center sm:min-h-[60px]" aria-label={`${SERVICE} — ${TAGLINE}`}>
+            <Link href="/" className="flex min-h-[56px] items-center focus-visible:outline-offset-[-3px] sm:min-h-[60px]" aria-label={`${SERVICE} — ${TAGLINE}`}>
               <BrandMark />
             </Link>
             {/* 메뉴 — 넓은 화면은 머리띠 오른쪽, 휴대폰은 화면 아래 고정 3칸(흥신소·재판소·로그인/내 조건, v5 F3-3c 12-12 사용자 결정) */}

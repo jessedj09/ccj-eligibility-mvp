@@ -232,15 +232,15 @@ export default function FindList({ result, questions, asked = null }: { result: 
         <div ref={askRef} tabIndex={-1} className="scroll-mt-4 outline-none">{questions}</div>
       ) : (
         <section aria-label="추가 질문 안내" data-testid="find-ask"
-          className="ccj-in flex items-center gap-2.5 rounded-xl border border-[#EAD3B5] bg-[#FBF1E4] py-2.5 pl-3.5 pr-2.5 text-ink">
-          <div className="flex min-w-0 flex-auto flex-col gap-0.5">
+          className="ccj-in flex flex-wrap items-center gap-2.5 rounded-xl border border-[#EAD3B5] bg-[#FBF1E4] py-2.5 pl-3.5 pr-2.5 text-ink">
+          <div className="flex min-w-0 flex-[1_1_12rem] flex-col gap-0.5">{/* 좁은 화면(320px)은 단추를 다음 줄 오른쪽으로 */}
             <p className="text-[15px] font-bold leading-snug">
               추가 질문 {result.questions.length}개에 답하면 &lsquo;{result.status3_labels.check}&rsquo; {counts.check}건을 다시 판정해요
             </p>
             <p className="text-[13px] leading-relaxed text-[#5E5552]">{result.questions.map((q) => q.label).join(", ")}</p>
           </div>
           <button type="button" onClick={() => setAsking(true)} data-testid="find-ask-open"
-            className="ccj-press ccj-btn-gold min-h-[44px] flex-none rounded-lg px-3.5 text-[15px] font-black">
+            className="ccj-press ccj-btn-gold ml-auto min-h-[44px] flex-none rounded-lg px-3.5 text-[15px] font-black">
             질문 답하기
           </button>
         </section>
