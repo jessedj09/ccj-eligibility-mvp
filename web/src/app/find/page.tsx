@@ -177,7 +177,7 @@ export default function Find() {
   return (
     <div className="mx-auto max-w-4xl space-y-5">
       <div>
-        <h1 className="text-xl font-bold sm:text-2xl">청약 흥신소 <span className="text-base font-medium text-slate-500">지금 지원 가능한 LH·SH 공고</span></h1>
+        <h1 className="text-xl font-bold sm:text-2xl">흥신소 <span className="text-base font-medium text-slate-500">지금 지원 가능한 LH·SH 공고</span></h1>
         {!result && (
           <p className="mt-1 text-sm text-slate-600">
             기본 조건만 넣으면 지금 모집 중인 공고를 판정해 드립니다. 모르는 항목은 &lsquo;모름&rsquo;으로 두세요 — 더 필요한 정보는 결과에서 여쭙니다.

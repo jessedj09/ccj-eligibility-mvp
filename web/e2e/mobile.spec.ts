@@ -62,7 +62,7 @@ test("서버가 늦게 깨어나면 '서버 시동 중' 안내(돌아가는 모�
 
 test("이용 안내: 판정 범위·한계·개인정보 처리를 보이고, 화면 아래에서 갈 수 있다", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("link", { name: "이용 안내·개인정보 처리" }).click();
+  await page.getByRole("contentinfo").getByRole("link", { name: "서비스 소개" }).click();
   await expect(page.getByRole("heading", { name: "이용 안내" })).toBeVisible();
   await expect(page.getByText("판정에 입력한 조건(나이·소득·자산 등)은 저장하지 않습니다.")).toBeVisible();
   await expect(page.getByText("최종 자격은 공고 기관(LH·SH)의 서류 심사로 확정")).toBeVisible();
@@ -70,20 +70,22 @@ test("이용 안내: 판정 범위·한계·개인정보 처리를 보이고, �
 });
 
 
-test("상단: 서비스 이름과 대표 메뉴(재판소·청약 흥신소 — 텍스트만), 로그인 전에는 '내 조건'이 없고 /me는 로그인 화면으로", async ({ page }) => {
+test("상단: 로고와 대표 메뉴(흥신소·재판소 — 텍스트만, v5), 로그인 전에는 로그인만 있고 '내 조건'이 없으며 /me는 로그인 화면으로", async ({ page }) => {
   await page.goto("/");
   await expect(page).toHaveTitle("청약 포청천 — 청약 지원자격 판정 AI");
   await expect(page.getByRole("heading", { level: 1 })).toContainText("재판소");
   await expect(page.getByRole("navigation", { name: "대표 메뉴" })).not.toContainText("⚖️");
-  const menu = page.getByRole("navigation", { name: "대표 메뉴" }).getByRole("link");     // 순서: 재판소 → 청약 흥신소(2026-12-06)
+  const menu = page.getByRole("navigation", { name: "대표 메뉴" }).getByRole("link");     // 순서: 흥신소 → 재판소(v5, 12-12)
   await expect(menu).toHaveCount(2);                                                         // 내 조건은 로그인 뒤 계정 영역에만(베타 A단계)
-  await expect(menu.nth(0)).toHaveAttribute("href", "/");
-  await expect(menu.nth(1)).toHaveAttribute("href", "/find");
+  await expect(menu.nth(0)).toHaveAttribute("href", "/find");
+  await expect(menu.nth(1)).toHaveAttribute("href", "/");
+  await expect(menu.nth(1)).toHaveAttribute("aria-current", "page");                        // 지금 보는 메뉴
   await expect(page.getByTestId("account-nav")).toBeVisible();
+  await expect(page.getByTestId("account-nav").getByRole("link")).toHaveText(["로그인"]);   // 회원가입은 로그인 화면에서(12-12)
   await expect(page.getByTestId("nav-profile")).toHaveCount(0);
   await expect(page.locator('a[href="/me"]')).toHaveCount(0);
-  await page.getByRole("navigation", { name: "대표 메뉴" }).getByRole("link", { name: /청약 흥신소/ }).click();
-  await expect(page.getByRole("heading", { level: 1 })).toContainText("청약 흥신소");
+  await page.getByRole("navigation", { name: "대표 메뉴" }).getByRole("link", { name: "흥신소", exact: true }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toContainText("흥신소");
   await page.goto("/me");                                                                   // 주소로 바로 오면 로그인으로
   await expect(page).toHaveURL(/\/login\?next=/);
   await expect(page.getByRole("heading", { name: "로그인" })).toBeVisible();

@@ -1,53 +1,71 @@
 import type { Metadata } from "next";
+import { East_Sea_Dokdo, Noto_Sans_KR } from "next/font/google";
 import Link from "next/link";
 import AccountNav from "@/components/AccountNav";
+import BrandMark from "@/components/BrandMark";
+import MainNav from "@/components/MainNav";
 import ServerWaking from "@/components/ServerWaking";
 import "./globals.css";
 
 const SERVICE = "청약 포청천";
 const TAGLINE = "청약 지원자격 판정 AI";
 
+// 글꼴(v5, 12-12 사용자 결정): 본문 Noto Sans KR, 붓글씨 East Sea Dokdo는 로고·첫 화면 제목 한 줄·흥신소/재판소 이름·도장에만.
+// 한글 글꼴은 글자 묶음별로 나뉘어 필요한 묶음만 내려받는다(preload 없음).
+const noto = Noto_Sans_KR({ weight: ["400", "500", "700", "900"], display: "swap", preload: false, variable: "--font-noto" });
+const dokdo = East_Sea_Dokdo({ weight: "400", display: "swap", preload: false, variable: "--font-dokdo" });
+
 export const metadata: Metadata = {
   title: `${SERVICE} — ${TAGLINE}`,
   description: "LH·SH 입주자모집공고문 원문을 근거로 청약 지원 자격을 판정합니다.",
 };
 
-// 상단 대표 메뉴 — 이름과 하는 일(이모지 없이 텍스트만, 2026-11-01 결정). '내 조건'(/me)은 회원가입·로그인과 함께 연다(2026-11-03). 화면 이름은 12-10 사용자 결정으로 '내 조건' → '내 조건'.
-// 2026-12-06 사용자 요청: 재판소(첫 화면 /)가 맨 앞, 청약 흥신소가 두 번째
-// 베타 A단계(12-08 사용자 지시): '내 조건'은 로그인 전 대표 메뉴에서 빼고, 로그인 뒤 오른쪽 계정 영역(AccountNav)의 '내 조건'으로
-const MENU = [
-  { href: "/", label: "재판소", desc: "공고문 올리고 지원 자격 판정" },
-  { href: "/find", label: "청약 흥신소", desc: "지금 지원 가능한 공고 찾기" },
+// 신청은 공식 사이트에서(바닥글) — 이 서비스는 판정만 한다
+const OFFICIAL = [
+  { href: "https://apply.lh.or.kr", label: "LH청약플러스" },
+  { href: "https://www.i-sh.co.kr", label: "SH 인터넷청약" },
+  { href: "https://www.myhome.go.kr", label: "마이홈포털" },
+  { href: "https://www.applyhome.co.kr", label: "청약홈" },
 ];
 
+// 머리띠·바닥글(v5 F1): 먹 바탕, 인장 '포' + 흰 붓글씨 로고, 메뉴 흥신소·재판소, 오른쪽은 로그인만(회원가입은 로그인 화면에서 — 12-12 사용자 결정).
+// 바닥글 '판정 오류 알리기'는 받을 창구가 생길 때까지 두지 않는다(12-12 사용자 결정).
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="ko">
-      <body className="min-h-screen bg-slate-50 text-slate-900 antialiased">
-        <header className="border-b border-slate-200 bg-white">
-          <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-8 gap-y-2 px-4 py-3 sm:px-8 sm:py-4">
-            <Link href="/" className="flex items-baseline gap-2" aria-label={`${SERVICE} — ${TAGLINE}`}>
-              <span className="text-lg font-bold text-blue-800">{SERVICE}</span>
-              <span className="hidden text-xs text-slate-500 sm:inline">{TAGLINE}</span>
+    <html lang="ko" className={`${noto.variable} ${dokdo.variable}`}>
+      <body className="flex min-h-screen flex-col bg-hwaseonji text-ink antialiased">
+        <header className="bg-meok text-white">
+          <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-9 px-4 sm:min-h-[76px] sm:flex-nowrap sm:px-8">
+            <Link href="/" className="flex min-h-[60px] items-center" aria-label={`${SERVICE} — ${TAGLINE}`}>
+              <BrandMark />
             </Link>
-            <nav className="flex flex-wrap items-center gap-x-5 gap-y-1 text-sm sm:gap-x-7" aria-label="대표 메뉴">
-              {MENU.map((m) => (
-                <Link key={m.href} href={m.href} title={m.desc} className="group text-slate-700 hover:text-blue-700">
-                  <span className="font-medium">{m.label}</span>
-                  <span className="ml-1.5 hidden text-xs text-slate-500 group-hover:text-blue-600 lg:inline">{m.desc}</span>
-                </Link>
-              ))}
-            </nav>
-            <div className="ml-auto"><AccountNav /></div>
+            <div className="order-3 w-full border-t border-white/10 sm:order-none sm:flex sm:w-auto sm:flex-1 sm:justify-end sm:border-0">
+              <MainNav />
+            </div>
+            <div className="ml-auto sm:ml-0"><AccountNav /></div>
           </div>
         </header>
         <ServerWaking />
-        <div className="mx-auto max-w-7xl px-4 py-5 sm:px-8 sm:py-8">{children}</div>
-        <footer className="mx-auto max-w-7xl px-4 pb-10 text-xs text-slate-500 sm:px-8">
-          판정 근거는 조건별로 표시한 공고문 원문입니다. 최종 자격은 공고 기관의 서류 심사로 확정됩니다. 판정에 입력한 정보는 저장하지 않고, 로그인해 저장한 내 조건만 암호화해 보관합니다.{" "}
-          <Link href="/about" className="underline hover:text-blue-700">이용 안내·개인정보 처리</Link>{" · "}
-          <Link href="/privacy" className="underline hover:text-blue-700">개인정보 처리방침</Link>{" · "}
-          <Link href="/terms" className="underline hover:text-blue-700">이용약관</Link>
+        <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-5 sm:px-8 sm:py-8">{children}</main>
+        <footer className="bg-meok text-[#CFC3BC]">
+          <div className="mx-auto flex max-w-7xl flex-col gap-3.5 px-4 pb-9 pt-10 text-[13px] leading-relaxed sm:px-8">
+            <BrandMark size="sm" />
+            <p>판정은 참고용이에요. 최종 자격은 공고 기관의 서류 심사로 확정돼요. 판정에 입력한 정보는 저장하지 않고, 로그인해 저장한 내 조건만 암호화해 보관해요.</p>
+            <p>
+              신청은 공식 사이트에서:{" "}
+              {OFFICIAL.map((o, i) => (
+                <span key={o.href}>
+                  {i > 0 && " · "}
+                  <a href={o.href} target="_blank" rel="noreferrer" className="text-[#E4D9D2] underline-offset-2 hover:underline">{o.label}</a>
+                </span>
+              ))}
+            </p>
+            <div className="flex flex-wrap gap-x-5 gap-y-2 border-t border-[#2A221E] pt-3.5">
+              <Link href="/about" className="text-[#E4D9D2] hover:text-white">서비스 소개</Link>
+              <Link href="/terms" className="text-[#E4D9D2] hover:text-white">이용약관</Link>
+              <Link href="/privacy" className="font-bold text-white">개인정보처리방침</Link>
+            </div>
+          </div>
         </footer>
       </body>
     </html>

@@ -139,7 +139,7 @@ export default function Find() {
   return (
     <div className="space-y-6">
       <div>
-        <p className="text-sm"><Link href="/find" className="text-blue-700 underline">← 청약 흥신소(지금 모집 중인 공고)</Link></p>
+        <p className="text-sm"><Link href="/find" className="text-blue-700 underline">← 흥신소(지금 모집 중인 공고)</Link></p>
         <h1 className="mt-1 text-xl font-bold sm:text-2xl">자세히 <span className="text-base font-medium text-slate-500">전체 조건으로 모든 등록 공고 보기(지난 공고·What-if)</span></h1>
         <p className="mt-1 text-sm text-slate-600">
           한 번 입력하면 보유한 모든 공고의 계층·주택형을 판정합니다. 모르는 항목은 &lsquo;모름&rsquo;으로 두세요 — 그 정보가 필요한 공고는

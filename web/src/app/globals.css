@@ -1,13 +1,75 @@
 @import "tailwindcss";
 
-/* 한글 화면 — 운영체제 기본 한글 글꼴(외부 글꼴을 내려받지 않음). 밝은 화면 하나로 시작(다크 모드는 이후). */
+/* v5 브랜드(2026-12-12 사용자 승인, 기획서/시안_v5/v5-Brand) — 먹·자단·금사, 본문 Noto Sans KR, 붓글씨(East Sea Dokdo)는
+   로고·첫 화면 제목 한 줄·흥신소/재판소 이름·도장에만. 글꼴은 layout.tsx의 next/font가 --font-noto·--font-dokdo로 넣는다. */
 @theme {
-  --font-sans: "Pretendard", "Apple SD Gothic Neo", "Malgun Gothic", "맑은 고딕", system-ui, sans-serif;
+  --font-sans: var(--font-noto), "Apple SD Gothic Neo", "Malgun Gothic", "맑은 고딕", system-ui, sans-serif;
+  --font-brush: var(--font-dokdo), cursive;
+  --color-meok: #0F0C0B;        /* 먹 — 머리띠·첫 화면·바닥글 */
+  --color-meok-2: #17110F;      /* 검은 옻칠 — 재판소 문 */
+  --color-jadan: #6E2A1A;       /* 자단 — 흥신소 문·주 버튼 */
+  --color-geumsa: #C9A24A;      /* 금사 — 선·무늬 */
+  --color-geum-btn: #D2B064;    /* 금색 버튼(단색) */
+  --color-geum-ink: #E2C26A;    /* 어두운 바탕 위 금빛 글자 */
+  --color-juchil: #571711;      /* 주칠 — 모집 중 구역 */
+  --color-inju: #C0281E;        /* 인주 — 도장·밑줄·마감 */
+  --color-hwaseonji: #F6F2EA;   /* 화선지 — 바탕·결과 종이 */
+  --color-pyeonaek: #1E3A34;    /* 편액 청록 — 판정 방식 한 곳 */
+  --color-ink: #1E1717;         /* 본문 글자 */
+  --color-ink-soft: #5E5552;    /* 보조 글자 */
+  /* 판정 3색(시안 그대로) */
+  --color-ok: #17603A;
+  --color-ok-bg: #E6F2EA;
+  --color-chk: #8A4600;
+  --color-chk-bg: #FCEFD9;
+  --color-no: #4A5262;
+  --color-no-bg: #ECEEF2;
 }
 
 body {
   font-family: var(--font-sans);
   word-break: keep-all;
+}
+
+/* ---- 움직임 기준(v5-Brand): 반응 0.2초 · 등장 0.5초 · 도장 0.5초 · 제목 1초, 곡선 cubic-bezier(.22,1,.36,1), 도장만 살짝 튕김.
+   등장은 fill-mode backwards — 끝난 뒤에는 transform을 남기지 않아 hover·눌림과 겹치지 않는다. 지연은 style="--d: .5s"로 준다. */
+:root { --ease-out: cubic-bezier(.22,1,.36,1); --ease-stamp: cubic-bezier(.3,0,.2,1); }
+@keyframes ccj-in { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
+@keyframes ccj-brush { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
+@keyframes ccj-stamp {
+  0% { opacity: 0; transform: scale(1.6) rotate(-14deg); }
+  55% { opacity: 1; transform: scale(.94) rotate(-8deg); }
+  78% { transform: scale(1.02) rotate(-8deg); }
+  100% { opacity: 1; transform: scale(1) rotate(-8deg); }
+}
+@keyframes ccj-ring { 0% { opacity: .55; transform: scale(1); } 100% { opacity: 0; transform: scale(1.35); } }
+@keyframes ccj-thud { 0%, 100% { transform: none; } 40% { transform: translateY(2px); } }
+@keyframes ccj-draw { from { stroke-dashoffset: 12; } to { stroke-dashoffset: 0; } }
+@keyframes ccj-glow { 0%, 100% { box-shadow: 0 0 0 0 rgba(201,162,74,0); } 50% { box-shadow: 0 0 0 5px rgba(201,162,74,.35); } }
+@keyframes ccj-grind {
+  0% { transform: translate(0, 0); } 25% { transform: translate(12px, 3px); } 50% { transform: translate(0, 6px); }
+  75% { transform: translate(-12px, 3px); } 100% { transform: translate(0, 0); }
+}
+.ccj-in { animation: ccj-in .5s var(--ease-out) var(--d, 0s) backwards; }
+.ccj-brush { animation: ccj-brush 1s cubic-bezier(.6,0,.2,1) var(--d, .1s) backwards; }
+.ccj-stamp { transform: rotate(-8deg); animation: ccj-stamp .5s var(--ease-stamp) var(--d, 0s) backwards; }
+.ccj-thud { animation: ccj-thud .2s ease-out var(--d, 0s); }
+.ccj-draw { stroke-dasharray: 12; animation: ccj-draw .35s var(--ease-out) var(--d, 0s) backwards; }
+.ccj-glow { animation: ccj-glow 2.4s ease-in-out infinite; }
+.ccj-grind { animation: ccj-grind 1.6s linear infinite; }
+/* 반응 — 누르면 눌림(모든 버튼·문), 문은 살짝 떠오름 */
+.ccj-press { transition: transform .12s ease-out, filter .12s ease-out; }
+.ccj-press:active { transform: translateY(1px) scale(.98); filter: brightness(.94); }
+.ccj-door { transition: transform .2s var(--ease-out), box-shadow .2s var(--ease-out); }
+.ccj-door:hover { transform: translateY(-4px); }
+.ccj-door:active { transform: translateY(-1px) scale(.99); }
+.ccj-arrow { display: inline-block; transition: transform .2s ease; }
+.ccj-door:hover .ccj-arrow, .ccj-press:hover .ccj-arrow { transform: translateX(4px); }
+/* 기기에서 '동작 줄이기'를 켜면 모두 멈추고 결과만 보인다 */
+@media (prefers-reduced-motion: reduce) {
+  .ccj-in, .ccj-brush, .ccj-stamp, .ccj-thud, .ccj-draw, .ccj-glow, .ccj-grind { animation: none !important; }
+  .ccj-press, .ccj-door, .ccj-arrow { transition: none !important; }
+  .ccj-door:hover, .ccj-door:active, .ccj-press:active { transform: none; }
 }
 
 /* 서버 시동 안내의 모래시계 — 뒤집히며 돈다(움직임 줄이기 설정이면 멈춤) */

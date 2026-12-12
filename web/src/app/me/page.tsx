@@ -92,7 +92,7 @@ export default function MyProfiles() {
       <div>
         <h1 className="text-xl font-bold sm:text-2xl">내 조건</h1>
         <p className="mt-1 text-sm text-slate-600">
-          조건을 여러 개 저장해 두고(예: 나 / 배우자와 함께 / 내년 결혼 가정) 청약 흥신소에서 바로 판정하세요. 저장한 조건은 암호화해 보관하며
+          조건을 여러 개 저장해 두고(예: 나 / 배우자와 함께 / 내년 결혼 가정) 흥신소에서 바로 판정하세요. 저장한 조건은 암호화해 보관하며
           본인만 볼 수 있습니다. 장애·국가유공자·수급자 같은 민감 항목은 저장하지 않으니 판정할 때 따로 입력해 주세요.
         </p>
       </div>
@@ -129,7 +129,7 @@ export default function MyProfiles() {
             <button type="button" className={btn} onClick={() => open()} disabled={!me.profile_saving} data-testid="profile-new">+ 새 조건</button>
           </div>
           {me.profiles.length === 0 ? (
-            <p className="text-sm text-slate-600">아직 저장한 조건이 없습니다. &lsquo;새 조건&rsquo;으로 시작하거나 청약 흥신소에서 입력한 뒤 저장하세요.</p>
+            <p className="text-sm text-slate-600">아직 저장한 조건이 없습니다. &lsquo;새 조건&rsquo;으로 시작하거나 흥신소에서 입력한 뒤 저장하세요.</p>
           ) : (
             <ul className="divide-y divide-slate-100" data-testid="profile-list">
               {me.profiles.map((p) => (
