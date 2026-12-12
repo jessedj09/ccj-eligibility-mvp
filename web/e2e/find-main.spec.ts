@@ -24,7 +24,8 @@ async function openYouth(page: Page, profile: unknown = PROFILE) {
 
 const S3 = ["eligible", "check", "unlikely"] as const;
 type Find = { questions: { field: string; label: string; notices: number }[]; status3_order: string[]; status3_counts: Record<string, number>; status3_keys: Record<string, string[]>; unjudged_count: number;
-  items: { key: string; status3: string | null; info?: { deposit?: number[] } | null; hint: string | null; next_action: { kind: string; text: string } | null }[] };
+  items: { key: string; status3: string | null; info?: { deposit?: number[] } | null; hint: string | null; next_action: { kind: string; text: string; fields: { field: string; label: string }[] } | null }[] };
+const ASK_SHORT = "추가 질문에 답하면 다시 판정해요";
 
 // 3상태 칸 건수가 API와 같은지
 async function expectCounts(page: Page, want: Find) {
@@ -72,16 +73,23 @@ test("찾으면 입력칸이 '내 조건' 한 줄로 접히고, 3칸 건수가 A
   await expect(page.getByTestId("find-list")).toBeVisible();
 });
 
-test("확인 필요 카드: 다음 할 일 문구가 API와 같고, 공고문 올리기만 재판소 글자 링크(단추 없음)", async ({ page, request }) => {
+test("확인 필요 카드: 다음 할 일이 API와 같고(정보가 더 필요하면 남은 조건 칩 + 짧은 안내), 공고문 올리기만 재판소 글자 링크(단추 없음)", async ({ page, request }) => {
   await openYouth(page);
   const want: Find = await (await request.post(`${API}/find`, { data: { profile: PROFILE, at: AT } })).json();
   test.skip(!want.status3_counts.check, "표본에 확인 필요 카드가 없다");
   await openTab(page, "check");
+  const asking = want.questions.length > 0;
   const byKey = new Map(want.items.map((c) => [c.key, c]));
   for (const k of want.status3_keys.check) {
     const card = page.locator(`[data-testid="find-card"][data-key="${k}"]`);
     const n = byKey.get(k)!.next_action!;
-    await expect(card.getByTestId("card-status")).toContainText(n.text);
+    if (n.kind === "info") {                                                       // 남은 조건 이름은 칩에, 문장은 짧게
+      await expect(card.getByTestId("card-left").getByRole("listitem")).toHaveText(n.fields.map((f) => f.label));
+      await expect(card.getByTestId("card-next")).toHaveText(asking ? ASK_SHORT : n.text);
+    } else {
+      await expect(card.getByTestId("card-status")).toContainText(n.text);
+      await expect(card.getByTestId("card-left")).toHaveCount(0);
+    }
     await expect(card.getByTestId("card-upload")).toHaveCount(n.kind === "upload" ? 1 : 0);
   }
   await expect(page.getByRole("button", { name: /분석 요청|올리면 바로 확정/ })).toHaveCount(0);
@@ -225,6 +233,53 @@ test("'판결문 보기'는 재판소가 열 수 있는 공고에만 있고, 충
   await expect(card(keys[2]).getByTestId("card-met")).toHaveCount(0);
   await card(keys[0]).getByTestId("card-court").click();
   await expect(page).toHaveURL(/\/court\?notice_id=N1$/);
+});
+
+// 확인 필요 카드의 칩 줄: ✓ 맞는 조건(met) · ? 남은 조건(next_action 'info'의 fields) — 확인할 것이 무엇인지 한눈에(12-12 사용자 승인)
+test("확인 필요 카드는 맞는 조건(✓)과 남은 조건(?)을 한 줄 칩으로 보이고, 남은 조건이 칩에 있으면 아래 문장은 짧게", async ({ page }) => {
+  let keys: string[] = [];
+  await page.route((u) => u.port === "8765" && u.pathname === "/find", async (route) => {
+    const res = await route.fetch();
+    const body = await res.json();
+    const check = body.status3_keys.check as string[];
+    const others = (["eligible", "unlikely"] as const).flatMap((s) => body.status3_keys[s] as string[]);
+    keys = [...check.slice(0, 3)];
+    const at = (k: string) => body.items.find((x: { key: string }) => x.key === k);
+    while (keys.length < 3 && others.length) {                                       // 표본 확인 필요 카드가 모자라면 다른 칸 카드를 옮겨 쓴다
+      const k = others.shift()!;
+      for (const s of ["eligible", "unlikely"]) body.status3_keys[s] = body.status3_keys[s].filter((x: string) => x !== k);
+      body.status3_keys.check.push(k);
+      Object.assign(at(k), { status3: "check", hint: null, hint_text: null });
+      keys.push(k);
+    }
+    for (const s of ["eligible", "check", "unlikely"]) body.status3_counts[s] = body.status3_keys[s].length;
+    const [a, b, c] = keys.map(at);
+    Object.assign(a, { met: ["무주택", "소득"], hint: null, hint_text: null,
+      next_action: { kind: "info", text: "총자산·자동차를 알려 주시면 판정합니다.", fields: [{ field: "total_assets", label: "총자산" }, { field: "car_value", label: "자동차" }] } });
+    Object.assign(b, { met: [], hint: null, hint_text: null,
+      next_action: { kind: "info", text: "가구원수를 알려 주시면 판정합니다.", fields: [{ field: "household_size", label: "가구원수" }] } });
+    Object.assign(c, { met: ["무주택"], hint: null, hint_text: null, next_action: { kind: "source", text: "공고문 7쪽 조건을 확인하세요.", fields: [] } });
+    if (!body.questions.length) body.questions = [{ field: "total_assets", label: "총자산", notices: 1 }];
+    await route.fulfill({ response: res, json: body });
+  });
+  await openYouth(page);
+  expect(keys).toHaveLength(3);
+  await openTab(page, "check");
+  const card = (k: string) => page.locator(`[data-testid="find-card"][data-key="${k}"]`);
+  const [a, b, c] = keys.map(card);
+  await expect(a.getByTestId("card-met").getByRole("listitem")).toHaveText(["무주택", "소득"]);
+  await expect(a.getByTestId("card-left").getByRole("listitem")).toHaveText(["총자산", "자동차"]);
+  await expect(a.getByRole("list", { name: "남은 조건" })).toBeVisible();
+  await expect(a.getByTestId("card-next")).toHaveText(ASK_SHORT);
+  const mBox = (await a.getByTestId("card-met").boundingBox())!;                     // ✓ 다음에 ? (같은 줄이거나 다음 줄)
+  const lBox = (await a.getByTestId("card-left").boundingBox())!;
+  expect(lBox.y > mBox.y + 2 || lBox.x > mBox.x).toBe(true);
+  await expect(b.getByTestId("card-met")).toHaveCount(0);                           // 맞는 조건이 없으면 남은 조건만
+  await expect(b.getByTestId("card-left").getByRole("listitem")).toHaveText(["가구원수"]);
+  await expect(b.getByTestId("card-next")).toHaveText(ASK_SHORT);
+  await expect(c.getByTestId("card-met").getByRole("listitem")).toHaveText(["무주택"]);   // 원문 확인 등은 칩 없이 문장 그대로
+  await expect(c.getByTestId("card-left")).toHaveCount(0);
+  await expect(c.getByTestId("card-next")).toHaveText("공고문 7쪽 조건을 확인하세요.");
 });
 
 test("흥신소에는 '자세히' 링크가 없고(액션 최소화), /find/all은 주소로 그대로 열린다", async ({ page }) => {

@@ -63,17 +63,47 @@ function Info({ c }: { c: FindCard }) {
   return <p className="text-sm leading-relaxed text-ink-soft" data-testid="card-info">{parts.join(" · ")}</p>;
 }
 
-function Status({ c }: { c: FindCard }) {
+// 남은 조건 칩의 '?' 표시(확인 필요 색) — 글자가 아니라 그림이라 칩 이름(읽는 글)에 섞이지 않는다
+function Ask() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" className="shrink-0">
+      <circle cx="8" cy="8" r="8" fill="#8A4600" />
+      <path d="M5.9 6.1a2.15 2.15 0 1 1 3 2c-.6.3-.9.7-.9 1.3v.3" stroke="#fff" strokeWidth="1.7" fill="none" strokeLinecap="round" />
+      <circle cx="8" cy="12.1" r="1" fill="#fff" />
+    </svg>
+  );
+}
+
+// 칩 줄(12-12 사용자 승인, 운영 전달): 이미 맞는 조건 ✓(서버 met) · 남은 조건 ?(확인 필요 카드의 next_action.kind 'info' fields) — 확인할 것이 무엇인지 한눈에.
+// 남은 조건을 칩으로 보이면 아래 문장은 이름을 되풀이하지 않고 짧게(추가 질문 칸이 있을 때 — 없으면 서버 문장 그대로).
+const ASK_SHORT = "추가 질문에 답하면 다시 판정해요";
+
+function Status({ c, ask }: { c: FindCard; ask: boolean }) {
   const s = c.status3!;
   const n = c.next_action;
   const met = c.met ?? [];
+  const left = n?.kind === "info" ? n.fields : [];
   return (
     <div className={`flex flex-col gap-2 rounded-[4px_10px_10px_4px] border-l-[3px] p-3 ${TONE[s].box}`} data-testid="card-status">
       <span className={`flex items-center gap-2 text-[17px] font-black ${TONE[s].ink}`}><Icon s={s} />{TONE[s].say}</span>
-      {met.length > 0 && (
-        <ul className="flex flex-wrap gap-x-3.5 gap-y-1 text-[13px] text-ink" aria-label="충족한 조건" data-testid="card-met">
-          {met.map((m) => <li key={m} className="flex items-center gap-1.5"><Icon s="eligible" size={14} />{m}</li>)}
-        </ul>
+      {(met.length > 0 || left.length > 0) && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[13px]">
+          {met.length > 0 && (
+            <ul className="flex flex-wrap gap-x-3.5 gap-y-1 text-ink" aria-label="충족한 조건" data-testid="card-met">
+              {met.map((m) => <li key={m} className="flex items-center gap-1.5"><Icon s="eligible" size={14} />{m}</li>)}
+            </ul>
+          )}
+          {met.length > 0 && left.length > 0 && <span aria-hidden="true" className="font-bold text-ink-soft">·</span>}
+          {left.length > 0 && (
+            <ul className="flex flex-wrap gap-1.5" aria-label="남은 조건" data-testid="card-left">
+              {left.map((f) => (
+                <li key={f.field} className="flex items-center gap-1 rounded-full border border-dashed border-chk bg-white/70 py-px pl-1 pr-2 font-bold text-chk">
+                  <Ask />{f.label}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
       )}
       {c.hint_text && (
         <span className="self-start rounded-full border border-[#D8C8B4] bg-white px-2.5 py-0.5 text-xs font-medium text-ink" data-testid="card-hint">
@@ -84,7 +114,7 @@ function Status({ c }: { c: FindCard }) {
         <Link href={`/court?from=${encodeURIComponent(c.title)}`} data-testid="card-upload" className="text-sm text-chk underline underline-offset-2 hover:text-ink">
           {n.text}
         </Link>
-      ) : <span className="text-sm text-ink" data-testid="card-next">{n.text}</span>)}
+      ) : <span className="text-sm text-ink" data-testid="card-next">{left.length > 0 && ask ? ASK_SHORT : n.text}</span>)}
     </div>
   );
 }
@@ -96,7 +126,7 @@ function courtHref(c: FindCard): string | null {
   return null;
 }
 
-function Card({ c, i }: { c: FindCard; i: number }) {
+function Card({ c, i, ask }: { c: FindCard; i: number; ask: boolean }) {
   const court = courtHref(c);
   return (
     <li className="ccj-in flex flex-col gap-3 rounded-[4px_4px_14px_14px] border border-t-[5px] border-[#E6DCCD] border-t-jadan bg-gradient-to-b from-white to-[#FBF8F2] px-4 pb-4 pt-[18px] shadow-[0_8px_24px_rgba(74,26,16,0.10)]"
@@ -108,7 +138,7 @@ function Card({ c, i }: { c: FindCard; i: number }) {
       </div>
       <h3 className="text-lg font-bold leading-snug break-keep text-ink">{c.title}</h3>
       <Info c={c} />
-      <Status c={c} />
+      <Status c={c} ask={ask} />
       {(court || c.url) && (
         <div className="flex gap-2">
           {court && (
@@ -186,7 +216,7 @@ export default function FindList({ result, questions }: { result: FindResult; qu
 
       {tab && (
         <section role="tabpanel" aria-label={result.status3_labels[tab]} data-testid={`panel-${tab}`}>
-          <ul key={tab} className="space-y-3.5">{shown.map((c, i) => <Card key={c.key} c={c} i={i} />)}</ul>
+          <ul key={tab} className="space-y-3.5">{shown.map((c, i) => <Card key={c.key} c={c} i={i} ask={Boolean(questions)} />)}</ul>
           {cards.length > shown.length && (
             <button type="button" onClick={() => setMore(true)} data-testid="find-more"
               className="ccj-press mt-3.5 min-h-[44px] w-full rounded-[10px] border border-[#D8C8B4] bg-white text-sm text-jadan">
