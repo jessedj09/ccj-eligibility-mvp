@@ -314,6 +314,9 @@ class EvaluationResult:
     review: List[str] = field(default_factory=list)              # 정책 해석 미확정 조건 rule_id
     review_reasons: Dict[str, ReviewNeeded] = field(default_factory=dict)
     tracks: Dict[str, "EvaluationResult"] = field(default_factory=dict)   # 트랙 id -> 그 트랙만의 판정(C4)
+    # 정보 부족 조건 id -> 그 조건을 가른 항목(맞벌이 모름·소득 범위로 경우를 나눠 판정했을 때만 — src/income_range.combine).
+    # 추가 질문은 그 조건의 입력 전부가 아니라 이 항목만 묻는다(matcher.missing_fields). 엔진 evaluate()는 채우지 않는다.
+    split: Dict[str, List[str]] = field(default_factory=dict)
 
     @property
     def eligible_tracks(self) -> List[str]:
