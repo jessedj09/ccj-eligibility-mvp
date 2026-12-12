@@ -44,6 +44,44 @@ def test_only_layer_inputs_are_added():
     assert names[:2] == ["age", "marital_status"]
 
 
+def test_dual_income_and_subscription_only_when_the_layer_reads_them():
+    """맞벌이·청약통장은 그 계층이 읽을 때만 묻는다(12-13 사용자 승인 — 검토 review/eval-r5). 예전엔 모든 계층에 늘 넣었다."""
+    def names(nid, layer):
+        return {f["name"] for f in F.fields_for(ALL_NOTICES[nid].layers[layer].inputs)}
+    n1 = names("N1", "신혼부부")                   # 행복주택 신혼부부: 맞벌이는 읽고, 청약통장은 입주 전까지라 판정에 안 씀
+    assert "dual_income" in n1 and "has_subscription_account" not in n1
+    for nid in ("N3", "N12"):                      # 청년: 둘 다 안 읽음
+        assert not {"dual_income", "has_subscription_account"} & names(nid, "청년"), nid
+    n56 = names("N56", "신혼부부")
+    assert {"dual_income", "has_subscription_account"} <= n56
+    n46 = names("N46", "신혼부부")                 # 분양: 청약통장과 딸린 칸(기간·횟수)
+    assert {"has_subscription_account", "subscription_months"} <= n46
+    # 안전장치: 딸린 칸만 읽어도 가입 여부 칸을 함께(딸린 칸 show_if가 가리킬 곳)
+    only = {f["name"]: f for f in F.fields_for({"subscription_months"})}
+    assert "has_subscription_account" in only and only["subscription_months"]["show_if"]["field"] == "has_subscription_account"
+    assert F.SUBSCRIPTION_HELP == "주택청약종합저축·청약저축 모두 해당돼요. 공고일 기준으로 봐요."
+    for nid, n in ALL_NOTICES.items():             # 등록 공고 전부: 칸이 있음 ⇔ 계층이 읽음(청약통장은 딸린 칸 포함)
+        for layer, ls in n.layers.items():
+            got = {f["name"] for f in F.fields_for(ls.inputs)}
+            assert ("dual_income" in got) == ("dual_income" in ls.inputs), (nid, layer)
+            reads = "has_subscription_account" in ls.inputs or any(f in ls.inputs for f in F.SUBSCRIPTION_INTS)
+            assert ("has_subscription_account" in got) == reads, (nid, layer)
+
+
+def test_draft_form_follows_the_same_rule():
+    """자동 분석 초안(form_for에 초안 NoticeRuleSet)도 같은 규칙 — 등록 공고와 같은 fields_for를 쓴다."""
+    import draft
+    import source_verify as sv
+    d = draft.make_draft(sv.pdf_path("N1").read_bytes(), pages=sv.pdf_pages("N1"), exclude="N1")
+    assert d.notice is not None
+    for layer, ls in d.notice.layers.items():
+        got = {f["name"] for f in F.form_for(d.notice, layer)["fields"]}
+        assert ("dual_income" in got) == ("dual_income" in ls.inputs), layer
+        reads = "has_subscription_account" in ls.inputs or any(f in ls.inputs for f in F.SUBSCRIPTION_INTS)
+        assert ("has_subscription_account" in got) == reads, layer
+    assert any("dual_income" in ls.inputs for ls in d.notice.layers.values())    # 신혼부부 초안 계층은 맞벌이를 묻는다
+
+
 def test_streamlit_screen_uses_the_same_definitions():
     src = (api.Path(api.__file__).resolve().parent.parent / "ops" / "preview.py").read_text(encoding="utf-8")
     assert "from form_spec import" in src
