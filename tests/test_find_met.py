@@ -89,3 +89,45 @@ def test_unlikely_and_unjudged_cards_have_no_met():
     assert all(c["met"] == [] for c in cards if c["status3"] in (F.S_UNLIKELY, None))
     for c in cards:
         assert "무주택" not in c["met"]                                       # 유주택이면 '무주택' 칩은 나오지 않는다
+
+
+# ---- 올린 공고 초안(grading.judge) — 원문으로 확인하지 못한 조건은 엔진이 충족으로 셌어도 ✓를 붙이지 않는다(검토 review/eval-r5 4528447)
+def _draft_card(nid, held=None, **kw):
+    import draft as D
+    import test_find_analysis_state as A
+    n = ALL_NOTICES[nid]
+    import json
+    from pathlib import Path
+    doc = json.loads((Path(__file__).resolve().parents[1] / "rules" / "notices" / f"{nid}.json").read_text(encoding="utf-8"))
+    d = D.Draft(D.OK, notice=n, held_conditions=held or {}, doc=doc, **kw)
+    r = A.row(n.title, n.meta.get("program") or "행복주택")
+    r["template"], r["registered_id"], r["region"] = "lh.happy_housing", None, ""
+    return F.judge_row(master_from_dict(YOUTH_1), r, T.AT.date(), analyzed=lambda _r: d)[0]
+
+
+def _income_eligible_notice():
+    m = master_from_dict(YOUTH_1)
+    for nid, n in ALL_NOTICES.items():
+        for layer in n.layers:
+            r = evaluate_layer(m, n, layer)
+            if r.verdict == "ELIGIBLE" and "소득" in F._met_chips(Match(n, layer, r)) and len(n.layers) == 1:
+                ids = [c.rule_id for c in n.layers[layer].conditions if F.MET_CHIPS.get(c.field) == "소득"]
+                if ids:
+                    return nid, layer, ids
+    raise AssertionError("소득 칩이 붙는 한 계층 공고가 없다")
+
+
+def test_draft_held_income_condition_gets_no_income_chip():
+    nid, layer, income_ids = _income_eligible_notice()
+    plain = _draft_card(nid)
+    assert plain["basis"] == F.CONFIRMED and plain["status3"] == F.S_ELIGIBLE and "소득" in plain["met"]
+    held = _draft_card(nid, {layer: set(income_ids)})
+    assert held["basis"] == F.CONFIRMED and held["status3"] == F.S_CHECK      # 보류 조건 → 확인 필요
+    assert "소득" not in held["met"] and held["met"]                           # 다른 충족 조건은 그대로
+
+
+@pytest.mark.parametrize("kw", [{"first_come": True}, {"relaxed": "p.3 입주자격 완화"}])
+def test_draft_first_come_or_relaxed_has_no_met(kw):
+    nid, _, _ = _income_eligible_notice()
+    card = _draft_card(nid, **kw)
+    assert card["status3"] == F.S_CHECK and card["met"] == []

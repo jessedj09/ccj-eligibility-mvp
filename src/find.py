@@ -210,25 +210,29 @@ def three_state(card: Dict, matches: List[Match], m: MasterProfile, verify_note:
     return {"status3": s, "hint": hint, "hint_text": HINT_TEXT.get(hint), "next_action": nxt, "check_rank": rank}
 
 
-def _met_chips(match: Match) -> List[str]:
-    """한 계층 판정에서 충족한 조건 → 칩 이름(MET_ORDER 순, 중복 없음). 트랙은 충족한 트랙의 조건만 센다."""
+def _met_chips(match: Match, held: frozenset = frozenset()) -> List[str]:
+    """한 계층 판정에서 충족한 조건 → 칩 이름(MET_ORDER 순, 중복 없음). 트랙은 충족한 트랙의 조건만 센다.
+    held = 올린 공고 초안에서 원문으로 확인하지 못한 최상위 조건 ID — 엔진이 충족으로 셌어도 칩에서 뺀다(그 트랙 조건도)."""
     from matcher import _all_conditions
     r = match.result
-    conds = {c.rule_id: c for c in _all_conditions(match.notice.layers[match.layer].conditions)}
-    ids = list(r.matched)
-    for tid in r.eligible_tracks:
-        ids += r.tracks[tid].matched
+    top = match.notice.layers[match.layer].conditions
+    conds = {c.rule_id: c for c in _all_conditions(top)}
+    ids = [i for i in r.matched if i not in held]
+    if not any(c.rule_id in held for c in top if c.tracks):
+        for tid in r.eligible_tracks:
+            ids += r.tracks[tid].matched
     got = {MET_CHIPS.get(conds[i].field) for i in ids if i in conds}
     return [c for c in MET_ORDER if c in got]
 
 
-def met_of(card: Dict, matches: List[Match]) -> List[str]:
+def met_of(card: Dict, matches: List[Match], held: Optional[Dict[str, set]] = None) -> List[str]:
     """카드의 충족한 조건(최대 MAX_MET개) — 카드 결과를 낸 계층(같은 결과 계층이 여럿이면 칩이 가장 많은 것, 동률이면 앞 계층) 기준.
-    소득을 범위로 골랐으면 엔진 결과가 두 끝을 합친 것이라 두 끝 모두 충족할 때만 '소득'이 들어간다(income_range.combine)."""
+    소득을 범위로 골랐으면 엔진 결과가 두 끝을 합친 것이라 두 끝 모두 충족할 때만 '소득'이 들어간다(income_range.combine).
+    held = 초안의 계층별 보류 조건(grading.judge는 판정만 낮추고 matched는 그대로 둔다 — 검토 review/eval-r5 4528447)."""
     if card["basis"] != CONFIRMED or card.get("status3") not in (S_ELIGIBLE, S_CHECK):
         return []
     best = {x["layer"] for x in card["layers"] if x["result"] == card["result"]}
-    chips = [_met_chips(mt) for mt in matches if mt.layer in best]
+    chips = [_met_chips(mt, frozenset((held or {}).get(mt.layer, ()))) for mt in matches if mt.layer in best]
     return max(chips, key=len, default=[])[:MAX_MET]
 
 
@@ -429,6 +433,7 @@ def judge_row(m: MasterProfile, row: Dict, today: date, analyzed: Optional[Calla
     """수집 공고(같은 공고 묶은 행) 하나 → 공고 카드와 판정(추가 질문 집계용)."""
     announced = _d(row.get("announced"))
     basis, rep, layers, matches, state, checks = NONE, None, [], [], None, []
+    held, no_met = None, False                  # 초안의 보류 조건·선착순/자격 완화(충족 칩을 싣지 않음)
     rid = row.get("registered_id")
     verify_note = {LN.FIRST_COME_ROUTE: LN.FIRST_COME_NOTE, LN.RELAXED_ROUTE: LN.RELAXED_NOTE}.get(row.get("route"))
     if verify_note:
@@ -443,6 +448,8 @@ def judge_row(m: MasterProfile, row: Dict, today: date, analyzed: Optional[Calla
         if d is not None and d.notice is not None and not clash:
             import grading
             basis = CONFIRMED
+            held = getattr(d, "held_conditions", None)
+            no_met = bool(getattr(d, "first_come", False) or getattr(d, "relaxed", ""))   # 일반 기준 결과는 참고로만
 
             def _judge(p, layer, p_hi=None):   # 원문에서 확인할 곳(수동 확인일 때만) — '다음 할 일'의 쪽 번호
                 r, cs = grading.judge(d, p, layer) if p_hi is None else grading.judge(d, p, layer, p_hi)
@@ -487,7 +494,7 @@ def judge_row(m: MasterProfile, row: Dict, today: date, analyzed: Optional[Calla
         "analysis": state,          # 판정 틀이 있는데 이 공고문으로 확정하지 못한 카드만(그 밖은 None) — analysis_state
     }
     card.update(three_state(card, matches, m, verify_note, rep, checks))
-    card["met"] = met_of(card, matches)
+    card["met"] = [] if no_met else met_of(card, matches, held)
     return card, matches
 
 
