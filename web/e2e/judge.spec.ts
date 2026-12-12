@@ -187,6 +187,7 @@ test("공고문을 분석하는 동안 진행 막대·단계·경과 시간을 �
   await expect(page.getByRole("progressbar", { name: "분석 진행(예상)" })).toHaveAttribute("aria-valuenow", /\d+/);
   await expect(busy).toContainText(/[1-9]\d*초/);
   await expect(page.getByTestId("upload-stage")).toHaveAttribute("role", "status");     // 화면 읽기는 단계 글만(경과 초는 매초 읽지 않음)
+  await expect(page.getByTestId("upload-stage")).toContainText("공고문 분석 중 — ");   // 숨은 앞말 — 처음 나타날 때 첫 글을 놓치는 화면 읽기에도 단계가 바뀔 때마다 뜻이 같이 읽힘
   const scene = busy.getByTestId("scene");                                          // v8 명장면(꾸밈) — 넓은 화면에서만(휴대폰은 글과 막대만)
   await expect(scene).toHaveAttribute("aria-hidden", "true");
   await expect(scene.locator("text")).toHaveText("- 낱낱이 읽거라! -");

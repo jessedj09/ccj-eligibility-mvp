@@ -39,7 +39,7 @@ export default function UploadProgress({ bytes }: { bytes: number }) {
         <span className="ccj-gold font-brush text-[22px] leading-none">재판소</span>
         <p className="text-xl font-black leading-snug tracking-tight sm:text-2xl">공고문을 읽고 분석하는 중입니다</p>
         <p className="flex items-baseline gap-2 text-sm text-[#E0C2AA]">
-          <span role="status" aria-live="polite" data-testid="upload-stage">{stage}</span>
+          <span role="status" aria-live="polite" data-testid="upload-stage"><span className="sr-only">공고문 분석 중 — </span>{stage}</span>
           <span className="ml-auto tabular-nums text-geum-ink">{s}초</span>
         </p>
         <div className="h-[5px] w-full overflow-hidden rounded-[3px] bg-[#4A2A26]" role="progressbar" aria-label="분석 진행(예상)"
