@@ -456,15 +456,31 @@ def upload(request: Request, file: UploadFile = File(...)):
     """공고문 PDF → 식별 → 등록 공고면 그 공고의 검증된 규칙, 미등록이면 자동 분석(공개했을 때)으로 판정할 수 있는지.
     판정은 /evaluate(notice_id 또는 sha256). judge.by: registered / confirm(같은 공고의 다른 파일 — 사용자가 확인한 뒤 notice_id로) /
     analysis / none(판정할 수 없음 — reason)."""
+    data = _read_upload(request, file)
+    return _upload_body(data, file.filename)
+
+
+def _read_upload(request: Request, file: UploadFile) -> bytes:
     data = file.file.read(MAX_UPLOAD + 1)
     if len(data) > MAX_UPLOAD:
         raise HTTPException(413, "파일이 너무 큽니다(20MB까지).")
     if not data.startswith(b"%PDF"):
         raise HTTPException(422, "PDF 파일이 아닙니다. 공고문 PDF를 올려 주세요.")
     _rate_limit(request)                 # 형식 오류는 세지 않는다 — 실제로 읽는 업로드만
+    return data
+
+
+def _upload_body(data: bytes, filename: Optional[str], job=None) -> Dict[str, Any]:
+    """/upload의 답 — /upload/start의 작업도 같은 함수(job이 있으면 단계를 적는다, src/upload_progress.py)."""
+    import upload_progress as UP
     store = get_store()
-    ident = _correction(_identify(data, store), file.filename)
+    if job is not None:
+        job.begin("receive")
+    ident = _correction(_identify(data, store), filename)
     store.count("uploads")
+    if job is not None:
+        job.end("receive", {REGISTERED: "등록된 공고", SAME_NOTICE_OTHER_FILE: "등록 공고와 같은 공고의 다른 파일",
+                            UNREGISTERED: "새 공고"}.get(ident.status, "공고문으로 알아보지 못함"))
     body = {"sha256": ident.sha256, "identification": _ident_json(ident)}
     if ident.status in (REGISTERED, SAME_NOTICE_OTHER_FILE):
         n = ALL_NOTICES[ident.notice_id]
@@ -472,11 +488,17 @@ def upload(request: Request, file: UploadFile = File(...)):
                          "title": n.title, "layers": list(n.layers),
                          "unsupported_layers": [{"name": u["name"], "note": u["note"], "page": u.get("page")}
                                                 for u in n.meta.get("unsupported_layers", [])]}
+        if job is not None:
+            job.skip_rest("등록된 공고 — 검증된 규칙으로 판정")
         return body
     d = None
     if ident.status == UNREGISTERED and auto_public():
         import analysis
-        d = analysis.analyze(data, ident, store)
+        with UP.analyzing(job):
+            d = analysis.analyze(data, ident, store)
+        UP.after_analysis(job, d)
+    elif job is not None:
+        job.skip_rest("자동 분석하지 않는 공고")
     paused = _paused(d, store)
     if d is None or d.notice is None or paused:
         import draft
@@ -499,6 +521,35 @@ def upload(request: Request, file: UploadFile = File(...)):
                      "layers": list(d.notice.layers),
                      "grades": {k: g.grade for k, g in grading.grades(_with_resolutions(d, ident.sha256)).items()}}
     return body
+
+
+@app.post("/upload/start")
+def upload_start(request: Request, file: UploadFile = File(...)):
+    """/upload와 같은 일을 백그라운드로 — 바로 {job_id}. 진행은 GET /upload/progress/{job_id}(베타 UX v5 B1, 2026-12-12).
+    파일 크기·형식·횟수 제한은 여기서 바로 HTTP 오류로(/upload와 같다)."""
+    import upload_progress as UP
+    data = _read_upload(request, file)
+    name = file.filename
+    job = UP.start_job(lambda j: _upload_body(data, name, j), _job_error)
+    return {"job_id": job.id}
+
+
+def _job_error(e: Exception) -> Dict[str, Any]:
+    if isinstance(e, HTTPException):
+        return {"status": e.status_code, "detail": e.detail}
+    logging.getLogger("ccj.api").exception("업로드 분석 작업 실패")
+    return {"status": 500, "detail": "공고문을 분석하다 오류가 났습니다. 잠시 뒤 다시 올려 주세요."}
+
+
+@app.get("/upload/progress/{job_id}")
+def upload_progress(job_id: str):
+    """분석 단계 — {job_id, stage, stages:[{key, title, state, detail}], found:[{text, page, ok}], current, done, result, error}.
+    result는 /upload의 답과 같다. 없거나 끝난 지 10분이 지난 작업은 404(다시 올리기)."""
+    import upload_progress as UP
+    got = UP.progress(job_id)
+    if got is None:
+        raise HTTPException(404, "분석 작업이 없거나 만료됐습니다. 공고문을 다시 올려 주세요.")
+    return got
 
 
 def _profile(raw: Dict[str, Any], notice=None):
