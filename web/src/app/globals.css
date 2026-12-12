@@ -78,6 +78,8 @@ body {
 @keyframes ccj-sub { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
 .ccj-push { animation: ccj-push 14s ease-in-out infinite alternate; will-change: transform; }
 .ccj-sub { animation: ccj-sub .45s cubic-bezier(.22,1,.36,1) .7s backwards; }
+/* 화면 밖에서 기다리는 움직임(PlayWhenSeen) — 보이면 data-wait를 떼어 이어서 돈다 */
+[data-wait], [data-wait] * { animation-play-state: paused; }
 /* 기기에서 '동작 줄이기'를 켜면 모두 멈추고 결과만 보인다 */
 @media (prefers-reduced-motion: reduce) {
   .ccj-in, .ccj-brush, .ccj-stamp, .ccj-thud, .ccj-ring, .ccj-draw, .ccj-glow, .ccj-fill, .ccj-pop,

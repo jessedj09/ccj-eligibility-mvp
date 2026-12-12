@@ -1,13 +1,15 @@
 // 첫 화면(v5 F2 — 12-12 사용자 승인 시안 v5-Landing·v5-Landing-mobile).
 // 문 두 개: 흥신소(/find)와 재판소(/court). 재판소 문에는 검색 칸 없이 PDF 올리기만 둔다(12-12 사용자 결정).
 // '지금 모집 중' 구역(LiveNow)은 브라우저에서 늦게 채운다 — 첫 화면이 잠든 서버를 기다리지 않게(v5 B3).
-// 움직임(2초 안): 제목 붓질 → 명장면 → 문 → 결과 예시 → 도장. 기기에서 '동작 줄이기'를 켜면 globals.css가 모두 멈춘다.
+// 움직임(2초 안): 제목 붓질 → 명장면 → 문. 첫 화면 아래 결과 예시(숫자 → 줄 → 도장)는 화면에 보일 때 이어서 돈다(PlayWhenSeen).
+// 기기에서 '동작 줄이기'를 켜면 globals.css가 모두 멈춘다.
 // v8(HANDOFF 2·4장): 흑적 바탕에 붉은 빛·구름 무늬(머리띠와 이어짐), 제목 붓글씨는 금박, 흥신소 문은 금 카드 + 먹 단추, 재판소 문은 먹 칸 + 놋 테.
 // v8 3단계(HANDOFF 5·6장): 첫 화면 오른쪽(휴대폰은 맨 위)에 명장면, 결과 예시는 첫 화면에서 빼서 '결과는 세 가지로 나와요' 아래로.
 //   '이용 방법' → '판정은 이렇게 진행돼요'(01~04), '판정 방식'(엔진 단계 줄) → '결과는 세 가지로 나와요'(편액 공명정대는 그대로).
 import Link from "next/link";
 import type { CSSProperties } from "react";
 import LiveNow from "@/components/LiveNow";
+import PlayWhenSeen from "@/components/PlayWhenSeen";
 import Scene from "@/components/Scene";
 
 const d = (s: number) => ({ "--d": `${s}s` }) as CSSProperties;
@@ -151,7 +153,7 @@ export default function Landing() {
         </div>
         <h2 id="method-title" className="mt-2 text-center text-[22px] font-black tracking-[-0.02em] sm:text-[26px]">결과는 세 가지로 나와요</h2>
         <div className="mt-2 flex w-full flex-wrap items-center justify-center gap-x-14 gap-y-7">
-          <div className="min-w-0 flex-[0_1_420px]">
+          <PlayWhenSeen className="min-w-0 flex-[0_1_420px]">
             <div className="ccj-thud relative flex flex-col gap-3.5 rounded border border-t-[6px] border-[#E6DCCD] border-t-jadan px-5 pb-[22px] pt-[22px] text-ink shadow-[0_18px_40px_rgba(42,18,19,0.14)] sm:px-6 sm:pt-[26px]"
               style={{ ...d(1.78), background: "linear-gradient(180deg,#FBF8F2 0%,#F1EBDF 100%)" }}
               data-testid="landing-sample">
@@ -178,7 +180,7 @@ export default function Landing() {
               </ul>
               <span className="text-xs leading-normal text-ink-soft">판정은 참고용이에요. 최종 자격은 공고 기관이 정해요.</span>
             </div>
-          </div>
+          </PlayWhenSeen>
           <dl data-testid="landing-meaning" className="flex min-w-0 max-w-[520px] flex-[1_1_420px] flex-col gap-5">
             {MEANING.map(([k, body]) => (
               <div key={k} className="flex items-baseline gap-3.5">

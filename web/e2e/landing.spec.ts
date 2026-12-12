@@ -81,6 +81,21 @@ test("첫 화면 명장면: PC는 제목 오른쪽 480px, 휴대폰은 맨 위 �
   await noSideScroll(page);
 });
 
+// 결과 예시(도장 찍기)는 첫 화면 아래라 쪽이 열릴 때 돌면 아무도 못 본 채 끝난다 — 보일 때까지 멈춰 두었다가 이어서 돈다(검토 권고)
+test("첫 화면: 결과 예시 카드의 움직임은 화면에 보일 때까지 기다렸다가 돈다", async ({ page }) => {
+  await page.goto("/");
+  const wrap = page.getByTestId("play-when-seen");
+  const stamp = wrap.locator(".ccj-stamp");
+  const state = () => stamp.evaluate((el) => getComputedStyle(el).animationPlayState);
+  await expect(wrap).toHaveAttribute("data-wait", "");                                       // 처음엔 화면 밖(PC·휴대폰 모두)
+  expect(await state()).toBe("paused");
+  await wrap.scrollIntoViewIfNeeded();
+  await expect(wrap).not.toHaveAttribute("data-wait");
+  expect(await state()).toBe("running");
+  await page.evaluate(() => window.scrollTo(0, 0));                                          // 한 번 보이면 다시 멈추지 않는다
+  await expect(wrap).not.toHaveAttribute("data-wait");
+});
+
 test("첫 화면: 재판소 문을 누르면 재판소(/court)로 간다", async ({ page }) => {
   await page.goto("/");
   await page.getByTestId("door-court").click();
