@@ -866,6 +866,25 @@ def find_open_notices(req: FindRequest):
         raise HTTPException(422, f"프로필 값 오류: {e}")
 
 
+@app.get("/live/summary")
+def live_summary(at: Optional[datetime] = None):
+    """첫 화면 '지금 모집 중' 요약(src/live_summary.py) — 공고 수(흥신소 /find와 같은 목록)와 마감이 가까운 카드 4장. 받는 조건 없음.
+    sha: 분석된 공고로 이어지고 지금 판정할 수 있으면(흥신소가 '이 공고문 기준'으로 판정하는 것과 같은 조건) 그 지문."""
+    import find
+    import live_summary as LS
+    rows, analyzed, ok = _live_rows()
+    store = get_store()
+    peers = _live["peers"]
+
+    def sha_of(row):
+        sha = find.match_analyzed(row, analyzed, peers)
+        d = _draft_for(sha) if sha else None
+        if d is None or d.notice is None or _paused(d, store) or find.region_clash(d, row):
+            return None
+        return sha
+    return LS.summarize(rows, _at(at), ok, sha_of)
+
+
 @app.post("/find/request-analysis")
 def request_analysis(req: AnalysisRequest, request: Request):
     """분석 전 공고의 '분석 요청' — 공고별 익명 건수 +1(운영자 분석 대기 순서). 같은 접속자의 같은 공고는 하루 한 번."""
