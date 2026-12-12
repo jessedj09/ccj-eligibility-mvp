@@ -34,7 +34,7 @@ CHILD_DETAIL = (
     "이후 출생 자녀가 없으면 0명입니다.",
     "가산 기준일 이후 출생 여부와 미성년 여부는 선택한 공고의 공고일로 판단합니다.",
 )
-SUBSCRIPTION_HELP = "대부분 입주 전까지만 가입하면 됩니다(우선공급 배점엔 영향 가능)."
+SUBSCRIPTION_HELP = "주택청약종합저축·청약저축 모두 해당돼요. 공고일 기준으로 봐요."   # 흥신소·재판소 같은 문장(12-13 사용자 결정)
 REGION_HELP = "주민등록상 사는 곳(경기는 시·군까지)을 고르세요."     # 거주지 칸에만(대학·근무처 칸은 라벨이 설명)
 REGION_DETAIL = ("'해당없음'은 그런 곳이 없다는 뜻입니다(예: 소득이 없어 소득 근거지가 없음, 대학생이 아님).",)
 # 전국 공통 예외(2026-11-16 사용자 결정 (i) — 피드백 세션 전달): 공고문의 이 문장들은 조항 장부에서 '무관'(OWNERSHIP_EXCEPTION·정의)으로
@@ -222,8 +222,11 @@ def fields_for(inputs) -> List[Dict]:
            detail=HOME_DETAIL),
         _f("household_size", "가구원수(판정 대상)", "int", BASIC, min=1, max=10, default=1, help=HOUSEHOLD_SHORT,
            detail=HOUSEHOLD_DETAIL),
-        _f("dual_income", "맞벌이 여부", "bool", BASIC, default=False),
     ]
+    # 맞벌이·청약통장은 계층이 읽을 때만 묻는다(12-13 사용자 승인 — 검토 review/eval-r5). 청약통장은 딸린 칸(기간·횟수)이 있으면
+    # 그 칸의 show_if가 가리킬 곳이 사라지지 않게 함께 묻는다
+    if "dual_income" in inputs:
+        out.append(_f("dual_income", "맞벌이 여부", "bool", BASIC, default=False))
     if "house_head_status" in inputs:
         out.append(_f("house_head_status", "세대주/세대원 (등본 기준)", "select", BASIC, options=["세대주", "세대원"],
                       unknown=True))
@@ -244,8 +247,9 @@ def fields_for(inputs) -> List[Dict]:
         _f("monthly_income", "월소득(원)", "amount", MONEY),
         _f("total_assets", "총자산(원)", "amount", MONEY, help=ASSETS_HELP, detail=ASSET_DETAIL),
         _f("car_value", "자동차가액(원)", "car", MONEY, default=0, detail=CAR_DETAIL),
-        _f("has_subscription_account", "청약통장 가입 여부(현재)", "bool", MONEY, default=False, help=SUBSCRIPTION_HELP),
     ]
+    if "has_subscription_account" in inputs or any(f in inputs for f in SUBSCRIPTION_INTS):
+        out.append(_f("has_subscription_account", "청약통장 가입 여부(현재)", "bool", MONEY, default=False, help=SUBSCRIPTION_HELP))
     out += [_f(f, label, "int", MONEY, min=0, max=600, default=0, show_if={"field": "has_subscription_account", "in": [True]})
             for f, label in SUBSCRIPTION_INTS.items() if f in inputs]
     regions = [f for f in REGION_LABELS if f in inputs]
