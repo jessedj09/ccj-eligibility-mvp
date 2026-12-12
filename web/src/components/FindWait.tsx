@@ -96,6 +96,9 @@ export default function FindWait({ connected, result, onDone }: { connected: boo
                   ))}
                 </span>
               )}
+              {judging && result.unjudged_count > 0 && (                          // 제목의 N건과 k / n이 다른 까닭(검토 review/eval-r5 5198405 ①)
+                <span className="text-[13px] text-[#CFC3BC]" data-testid="wait-unjudged">판정하지 않는 공고 {result.unjudged_count}건은 결과 맨 아래에 따로 보여요</span>
+              )}
             </li>
           );
         })}

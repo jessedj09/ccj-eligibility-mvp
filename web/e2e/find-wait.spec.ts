@@ -9,7 +9,7 @@ const DAY = "2026-11-10";
 const S3 = ["eligible", "check", "unlikely"] as const;
 const FIND = (u: URL) => u.port === "8765" && u.pathname === "/find";
 type Body = { profile: unknown; [k: string]: unknown };
-type Find = { items: unknown[]; status3_counts: Record<string, number> };
+type Find = { items: unknown[]; status3_counts: Record<string, number>; unjudged_count: number };
 
 // /find를 붙잡아 둔다 — 놓으면 서버로 보낸다
 async function holdFind(page: Page) {
@@ -55,6 +55,8 @@ test("새로 찾으면 기다림 화면 — 단계는 실제 응답으로 넘어
   await expect(page.getByTestId("wait-step-2")).toContainText(`${n}건`);
   await expect(page.getByTestId("wait-step-3")).toHaveAttribute("data-state", "now");
   for (const s of S3) await expect(page.getByTestId(`wait-count-${s}`)).toHaveText("0");   // 0부터 센다
+  if (want.unjudged_count) await expect(page.getByTestId("wait-unjudged")).toContainText(`판정하지 않는 공고 ${want.unjudged_count}건`);   // 제목 N건과 k / n이 다른 까닭
+  else await expect(page.getByTestId("wait-unjudged")).toHaveCount(0);
 
   await page.clock.runFor(1_000);                                                   // 1초 안에 다 센다
   for (const s of S3) await expect(page.getByTestId(`wait-count-${s}`)).toHaveText(String(want.status3_counts[s]));
