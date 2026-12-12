@@ -86,8 +86,8 @@ export default function Landing() {
                 data-testid="landing-sample">
                 <Stamp className="absolute right-4 top-2.5 h-12 w-12 sm:right-3.5 sm:top-4 sm:h-[76px] sm:w-[76px]" style={d(1.5)} />
                 <p className="flex flex-col gap-0.5 pr-16 sm:gap-1 sm:pr-[84px]">
-                  <span className="text-sm font-bold sm:text-[15px]">결과 예시</span>
-                  <span className="text-xs text-ink-soft sm:text-[13px]">33세 · 신혼 · 서울 · 월 520만 · 가상 공고</span>
+                  <span className="text-sm font-bold sm:text-[15px]">결과 예시 <span className="font-medium text-ink-soft">(가상 공고)</span></span>
+                  <span className="text-xs text-ink-soft sm:text-[13px]">33세 · 신혼 · 서울 · 월 520만</span>
                 </p>
                 <div className="ccj-in grid grid-cols-3 gap-1.5 sm:gap-2" style={d(0.95)}>
                   {SAMPLE_COUNTS.map(([k, n]) => (
