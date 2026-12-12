@@ -380,9 +380,17 @@ class Store(NullStore):
 
     @_safe(False)
     def migrate(self):
-        self._run(lambda c: c.execute(SCHEMA))
+        self._run(self._migrate_schema)
         self._run(self._migrate_gens)
         return True
+
+    @staticmethod
+    def _migrate_schema(c):
+        """표·색인·칸 — 같은 advisory 잠금 아래 한 트랜잭션. 잠금 없이 동시에 돌면 CREATE INDEX IF NOT EXISTS(ShareLock) 뒤
+        ALTER TABLE … ADD COLUMN IF NOT EXISTS(AccessExclusive)로 올리다 서로 기다려 교착 — 하나가 False를 돌려줬다(CI 48909227766, 12-12)."""
+        with c.transaction():
+            c.execute("SELECT pg_advisory_xact_lock(%s, hashtext(current_schema()))", (GEN_LOCK,))
+            c.execute(SCHEMA)
 
     @staticmethod
     def _migrate_gens(c):
