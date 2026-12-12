@@ -429,11 +429,13 @@ def region_clash(d, row: Dict) -> Optional[str]:
 
 
 def judge_row(m: MasterProfile, row: Dict, today: date, analyzed: Optional[Callable] = None,
-              stopped: frozenset = frozenset()) -> Tuple[Dict, List[Match]]:
-    """수집 공고(같은 공고 묶은 행) 하나 → 공고 카드와 판정(추가 질문 집계용)."""
+              stopped: frozenset = frozenset(), sha_of: Optional[Callable] = None) -> Tuple[Dict, List[Match]]:
+    """수집 공고(같은 공고 묶은 행) 하나 → 공고 카드와 판정(추가 질문 집계용).
+    sha_of(row) = 그 행을 확정한 분석 공고의 지문(재판소가 열 수 있을 때만, 아니면 None) — 카드 '판결문 보기'(/court?sha256=)."""
     announced = _d(row.get("announced"))
     basis, rep, layers, matches, state, checks = NONE, None, [], [], None, []
     held, no_met = None, False                  # 초안의 보류 조건·선착순/자격 완화(충족 칩을 싣지 않음)
+    sha = None                                  # 이 카드를 확정한 분석 공고의 지문(재판소로 열기)
     rid = row.get("registered_id")
     verify_note = {LN.FIRST_COME_ROUTE: LN.FIRST_COME_NOTE, LN.RELAXED_ROUTE: LN.RELAXED_NOTE}.get(row.get("route"))
     if verify_note:
@@ -449,6 +451,7 @@ def judge_row(m: MasterProfile, row: Dict, today: date, analyzed: Optional[Calla
             import grading
             basis = CONFIRMED
             held = getattr(d, "held_conditions", None)
+            sha = sha_of(row) if sha_of else None
             no_met = bool(getattr(d, "first_come", False) or getattr(d, "relaxed", ""))   # 일반 기준 결과는 참고로만
 
             def _judge(p, layer, p_hi=None):   # 원문에서 확인할 곳(수동 확인일 때만) — '다음 할 일'의 쪽 번호
@@ -488,6 +491,7 @@ def judge_row(m: MasterProfile, row: Dict, today: date, analyzed: Optional[Calla
         "preview_from": None if rep is None else {"notice_id": rep.notice_id, "title": ALL_NOTICES[rep.notice_id].title,
                                                    "announced": rep.announcement_date.isoformat()},
         "registered_id": rid if basis == CONFIRMED and rid else None,
+        "sha256": sha,              # 분석 공고로 확정한 카드만 — 재판소 /court?sha256=(등록 공고는 registered_id)
         "result": result, "label": LABELS[result], "layers": layers,
         "related": [{"title": r["title"], "url": r.get("url")} for r in row.get("related", [])],
         "info": _info(row.get("extra")),
@@ -580,8 +584,9 @@ def questions(matches: List[Match], m: Optional[MasterProfile] = None) -> List[D
 
 def find_open(m: MasterProfile, live_rows: List[Dict], at: datetime, analyzed: Optional[Callable] = None,
               regions: Optional[List[str]] = None, kind: Optional[str] = None, live_ok: bool = True,
-              stopped: frozenset = frozenset()) -> Dict:
+              stopped: frozenset = frozenset(), sha_of: Optional[Callable] = None) -> Dict:
     """기본 조건 → 지금 모집 중인 공고 카드 목록. live_rows: 저장소의 수집 공고(같은 공고 묶기 전).
+    sha_of: 카드에 실을 분석 공고 지문(judge_row) — API가 재판소 공개 스위치까지 보고 준다.
     live_ok=False(저장소에 닿지 않음)면 등록 공고만으로 만들고 알린다."""
     today = at.date()
     rows = [r for r in LN.merge_duplicates([r for r in live_rows if _is_open(r, today)])] if live_ok else []
@@ -591,7 +596,7 @@ def find_open(m: MasterProfile, live_rows: List[Dict], at: datetime, analyzed: O
     for row in rows:
         if not _region_ok(row, regions) or (kind in (RENT, SALE) and kind_of(row) != kind):
             continue
-        card, ms = judge_row(m, row, today, analyzed, stopped)
+        card, ms = judge_row(m, row, today, analyzed, stopped, sha_of)
         cards.append(card)
         matches += ms
     cards.sort(key=_sort_key)
