@@ -19,6 +19,27 @@ async function fillAndFind(page: Page) {
   await seedFind(page, `/find?at=${DAY}`, { profile: PROFILE, kind: "임대", area: "all" });
 }
 
+// 되살리는 렌더에서 보관 효과가 옛 값(빈 칸)과 '찾았음'을 함께 써 두면, 그 틈에 새로고침·이동할 때 빈 입력으로 다시 찾는다(CI에서 본 실패)
+test("되살릴 때 보관값을 빈 입력으로 한 번도 덮지 않는다 — 흥신소가 쓰는 보관값은 모두 되살린 조건", async ({ page }) => {
+  await page.addInitScript(() => {
+    const w = window as unknown as { __kept: string[] };
+    w.__kept = [];
+    const set = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (k: string, v: string) {
+      if (k === "ccj.find/1") w.__kept.push(v);
+      return set.call(this, k, v);
+    };
+  });
+  await fillAndFind(page);
+  const writes = await page.evaluate(() => (window as unknown as { __kept: string[] }).__kept);
+  expect(writes.length).toBeGreaterThan(0);
+  for (const w of writes) {
+    const k = JSON.parse(w);
+    expect(k.profile.master?.birth_date, w).toBe(PROFILE.master.birth_date);
+    expect(k.kind).toBe("임대");
+  }
+});
+
 // '확인 필요' 칸의 첫 '공고문 올리기' 글자 링크(B단계 — 단추 대신 다음 할 일 문구가 재판소 링크)
 async function uploadLink(page: Page) {
   await page.getByTestId("tab-check").click();

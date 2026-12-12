@@ -45,6 +45,7 @@ export default function Find() {
   const [step, setStep] = useState(0);             // 입력 4단계 중 지금(0부터)
   const [income, setIncome] = useState<Income>(null);
   const [later, setLater] = useState<Set<string>>(() => new Set(LATER));   // 아직 답하지 않은 항목(null로 보냄)
+  const [keepReady, setKeepReady] = useState(false);   // 보관값을 되살린(또는 없음을 확인한) 렌더부터 보관 — 되살리는 그 순간의 옛 값(빈 칸)으로 덮지 않게
   const listRef = useRef<HTMLDivElement>(null);
   const at = useRef<string | null>(null);
   const kept = useRef<"pending" | "restored" | "fresh">("pending");   // 이 탭에서 쓰던 조회를 되살렸는가(과제 ②-B)
@@ -68,6 +69,7 @@ export default function Find() {
     if (!full || !basic || kept.current !== "pending") return;
     const k = loadKept();
     kept.current = k ? "restored" : "fresh";
+    setKeepReady(true);                                                  // 아래 되살린 값과 같은 렌더에 반영된다
     if (!k) return;
     try {
       restore(full, fromFile(k.profile));
@@ -82,11 +84,11 @@ export default function Find() {
     if (k.ran) setAutoRun(true);
   }, [full, basic]);
 
-  // 입력·거르기를 이 탭에 보관(되살린 뒤부터 — 처음 빈 값으로 보관값을 덮지 않게)
+  // 입력·거르기를 이 탭에 보관(되살린 값이 반영된 뒤부터 — 처음 빈 값으로 보관값을 덮지 않게)
   useEffect(() => {
-    if (!full || kept.current === "pending") return;
+    if (!full || !keepReady) return;
     saveKept({ profile: toFile(withSteps(toProfile(full, values).profile, income, later)), kind, area, ran: searched.current, at: at.current });
-  }, [full, values, kind, area, result, busy, income, later]);
+  }, [full, values, kind, area, result, busy, income, later, keepReady]);
 
   // 저장한 조건으로 바로 목록: ?profile=… 이 있으면 그것, 로그인했고 대표 조건(완성)이 있으면 그것.
   // 이 탭에서 쓰던 조회를 되살렸으면 대표 조건으로 덮지 않는다(주소의 ?profile=은 사용자가 고른 것이라 그대로)

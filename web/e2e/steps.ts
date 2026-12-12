@@ -37,11 +37,12 @@ export async function walkSteps(page: Page, w: Walk = {}) {
   }
 }
 
-/** 자세한 조건으로 바로 결과를 연다 — 같은 탭에서 쓰던 조회(sessionStorage 'ccj.find/1')를 넣어 두고 다시 연다(찾았던 조회면 바로 다시 찾는다) */
+/** 자세한 조건으로 바로 결과를 연다 — 같은 탭에서 쓰던 조회(sessionStorage 'ccj.find/1')를 넣어 두고 연다(찾았던 조회면 바로 다시 찾는다).
+ *  보관값은 흥신소가 아닌 화면(/about)에서 넣는다 — 흥신소를 먼저 열면 그 화면의 보관과 넣는 순서가 엇갈릴 수 있다. */
 export async function seedFind(page: Page, url: string, kept: { profile: unknown; kind?: string; area?: string; ran?: boolean; at?: string | null }) {
-  await page.goto(url);
+  await page.goto("/about");
   await page.evaluate((k) => window.sessionStorage.setItem("ccj.find/1", JSON.stringify(k)),
     { kind: "둘 다", area: "all", ran: true, at: null, ...kept });
-  await page.reload();
+  await page.goto(url);
   if (kept.ran !== false) await expect(page.getByTestId("find-list")).toBeVisible({ timeout: 30_000 });   // 서버가 처음 판정할 때는 느릴 수 있다
 }
