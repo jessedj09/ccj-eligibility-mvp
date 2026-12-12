@@ -17,9 +17,11 @@ type Picked = { target: Target; title: string; layers: string[]; unsupported: Un
 
 const READING = "공고문을 읽고 분석하는 중입니다…";
 const OPENING = "공고를 여는 중입니다…";
-// 처음부터 '예 / 아니오 / 잘 모르겠어요'로 묻는 예·아니오 — 맞벌이는 모르면(null) 서버가 외벌이·맞벌이 두 경우로 판정하고, 갈리면 다시 묻는다
-// (서버 evaluate-dual df3ffec, 12-13). 체크 상자는 비워 두면 '아니오'(false)로 보내 모름을 고를 수 없었다.
-const TRI_BOOL = ["dual_income"] as const;
+// 처음부터 '예 / 아니오 / 잘 모르겠어요'로 묻는 예·아니오 — 체크 상자는 비워 두면 '아니오'(false)로 보내 모름을 고를 수 없었다.
+// 맞벌이: 모르면(null) 서버가 외벌이·맞벌이 두 경우로 판정하고, 갈리면 다시 묻는다(서버 evaluate-dual df3ffec, 12-13).
+// 청약통장: 분양·공공임대 일반공급(N39·N44·N49~N52·N56·N57·N63·N64)은 비워 둔 체크 상자가 곧바로 틀린 '지원 불가'였다 — 모르면 보류하고 묻는다.
+//   행복주택 등 값이 결론을 바꾸지 않는 계층은 모름이어도 결과가 같다. 짧은 안내는 흥신소와 같은 말(행복주택/분양·공공임대).
+const TRI_BOOL = ["dual_income", "has_subscription_account"] as const;
 const MAX_MB = 20;   // 서버 한도(api/main.py MAX_UPLOAD)와 같다 — 넘으면 올리기 전에 알린다(피드백 A6)
 
 /** 기다린 시간(초) — 큰 공고문은 읽는 데 오래 걸려 멈춘 것처럼 보이지 않게. */
