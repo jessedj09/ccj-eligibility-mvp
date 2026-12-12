@@ -38,12 +38,12 @@ test("첫 화면: 제목과 문 두 개, 명장면, 판정 진행 순서와 세 
   await expect(page.getByRole("img", { name: "판결 완료 인장" })).toBeVisible();
   const meaning = page.getByTestId("landing-meaning");                                     // <dl> — 상태 이름(dt)과 뜻(dd)
   await expect(meaning.locator("dt")).toHaveText(["지원 가능", "확인 필요", "지원 어려움"]);
-  await expect(meaning.locator("dd")).toHaveText([                                         // ✓ 자리는 결과 카드 칩과 같은 초록 체크 그림(글자 ✓는 글꼴에 따라 √로 보임)
-    "공고문의 자격 기준을 모두 충족해요. 맞는 조건을 로 보여 줘요.",
-    "맞는 조건은 로, 더 알려 주거나 확인할 것은 따로 보여 줘요.",
+  await expect(meaning.locator("dd")).toHaveText([                                         // ✓ 자리는 결과 카드 칩과 같은 초록 체크 그림 + 숨은 글 '체크 표시'(글자 ✓는 글꼴에 따라 √로 보임)
+    "공고문의 자격 기준을 모두 충족해요. 맞는 조건을 체크 표시로 보여 줘요.",
+    "맞는 조건은 체크 표시로, 더 알려 주거나 확인할 것은 따로 보여 줘요.",
     "충족하지 못한 기준과 그 까닭을 보여 줘요.",
   ]);
-  for (const [i, n] of [[0, 1], [1, 1], [2, 0]]) await expect(meaning.locator("dd").nth(i).getByRole("img", { name: "체크 표시" })).toHaveCount(n);
+  for (const [i, n] of [[0, 1], [1, 1], [2, 0]]) await expect(meaning.locator("dd").nth(i).locator('svg[aria-hidden="true"]')).toHaveCount(n);
   await expect(meaning).not.toContainText("✓");
   await expect(page.getByRole("heading", { name: "이용 방법" })).toHaveCount(0);              // v5 구역은 바뀌었다(HANDOFF 6절)
   await expect(page.getByText("조건 4가지")).toHaveCount(0);

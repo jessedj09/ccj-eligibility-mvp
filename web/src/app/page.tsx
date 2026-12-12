@@ -43,13 +43,17 @@ const MEANING = [
   ["no", "충족하지 못한 기준과 그 까닭을 보여 줘요."],
 ] as const;
 
-// 결과 카드 칩의 충족 표시(FindList Icon 'eligible')와 같은 그림. 글자 ✓는 글꼴에 따라 √처럼 보여서(운영 지적) 그림으로 쓴다
+// 결과 카드 칩의 충족 표시(FindList Icon 'eligible')와 같은 그림. 글자 ✓는 글꼴에 따라 √처럼 보여서(운영 지적) 그림으로 쓴다.
+// 그림은 화면 읽기에서 빼고 숨은 글 '체크 표시'를 둔다 — 문장 한가운데 role="img"는 iOS VoiceOver가 읽기 단위를 끊어서(검토 권고)
 function Tick() {
   return (
-    <svg width="16" height="16" viewBox="0 0 16 16" role="img" aria-label="체크 표시" className="mx-0.5 inline-block align-[-2px]">
-      <circle cx="8" cy="8" r="8" fill="#1E7A46" />
-      <path d="M4.5 8.2l2.3 2.3 4.7-4.9" stroke="#fff" strokeWidth="1.8" fill="none" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
+    <>
+      <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" className="mx-0.5 inline-block align-[-2px]">
+        <circle cx="8" cy="8" r="8" fill="#1E7A46" />
+        <path d="M4.5 8.2l2.3 2.3 4.7-4.9" stroke="#fff" strokeWidth="1.8" fill="none" strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
+      <span className="sr-only">체크 표시</span>
+    </>
   );
 }
 
