@@ -2,7 +2,7 @@
 // 공고 불러오기·자격 확인 = /find), 꾸며 낸 진행 막대·숫자는 없다. 결과가 오면 세 칸 건수를 1초 안에 세어 올린 뒤 결과로.
 // 세어 올리기는 페이지 시계를 멈춰 두고 한 단계씩 넘겨 본다(page.clock).
 import { expect, test, type Page, type Request } from "@playwright/test";
-import { seedFind, walkSteps } from "./steps";
+import { openQuestions, seedFind, walkSteps } from "./steps";
 
 const API = "http://127.0.0.1:8765";
 const DAY = "2026-11-10";
@@ -106,8 +106,7 @@ test("추가 질문에 답해 '다시 판정'할 때는 기다림 화면 없이 
       has_subscription_account: false, children_birth_dates: [] },
   };
   await seedFind(page, `/find?at=${DAY}`, { profile, area: "all" });             // 되살려 다시 찾을 때도 기다림 화면을 지나 결과로
-  await page.getByTestId("tab-check").click();
-  const q = page.getByTestId("find-questions");
+  const q = (await openQuestions(page))!;
   await q.locator('[data-field="master.car_household"] input').fill("0");
   const find = await holdFind(page);
   await q.getByTestId("find-rejudge").click();

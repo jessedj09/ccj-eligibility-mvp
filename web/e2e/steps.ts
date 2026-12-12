@@ -41,6 +41,17 @@ export async function walkSteps(page: Page, w: Walk = {}) {
   if (w.kind) await page.getByTestId("step-kind").getByRole("radio", { name: w.kind, exact: true }).click();
 }
 
+/** 결과 아래 한 줄 안내의 '질문 답하기'로 추가 질문 칸을 연다(이미 열려 있으면 그대로, v5 F3-3b) — 물을 것이 없으면 null */
+export async function openQuestions(page: Page) {
+  const q = page.getByTestId("find-questions");
+  if (await q.count()) return q;
+  const open = page.getByTestId("find-ask-open");
+  if (!(await open.count())) return null;
+  await open.click();
+  await expect(q).toBeVisible();
+  return q;
+}
+
 /** 결과에서 '조건 수정'을 눌러 마지막 질문(사는 곳·어떤 공고)까지 간다 — 값은 그대로 */
 export async function editToLast(page: Page) {
   await page.getByTestId("find-edit").click();

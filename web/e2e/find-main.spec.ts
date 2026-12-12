@@ -23,7 +23,7 @@ async function openYouth(page: Page, profile: unknown = PROFILE) {
 }
 
 const S3 = ["eligible", "check", "unlikely"] as const;
-type Find = { status3_order: string[]; status3_counts: Record<string, number>; status3_keys: Record<string, string[]>; unjudged_count: number;
+type Find = { questions: { field: string; label: string; notices: number }[]; status3_order: string[]; status3_counts: Record<string, number>; status3_keys: Record<string, string[]>; unjudged_count: number;
   items: { key: string; status3: string | null; info?: { deposit?: number[] } | null; hint: string | null; next_action: { kind: string; text: string } | null }[] };
 
 // 3상태 칸 건수가 API와 같은지
@@ -165,16 +165,27 @@ test("결과 화면에는 거르기가 없고, 지역·임대/분양은 4번째 
   await expect(page.getByTestId("find-summary")).toContainText("수도권 분양");
 });
 
-test("추가 질문은 '확인 필요' 칸 카드 위에 있고, 값을 넣어도 사라지지 않다가 다시 판정하면 답한 항목만 빠진다", async ({ page, request }) => {
-  await openYouth(page, { ...PROFILE, master: { ...PROFILE.master, car_household: null } });   // 자동차 가액 모름 → 그 항목을 묻는다
-  await page.getByTestId("tab-check").click();
+// v5 F3-3b(12-12 사용자 결정): 추가 질문은 모든 탭 아래 한 줄 안내 — '질문 답하기'를 누르면 그 자리에 질문 칸이 열린다
+test("추가 질문은 모든 칸 아래 한 줄 안내의 '질문 답하기'로 열고, 값을 넣어도 사라지지 않다가 다시 판정하면 답한 항목만 빠진다", async ({ page, request }) => {
+  const noCar = { ...PROFILE, master: { ...PROFILE.master, car_household: null } };                  // 자동차 가액 모름 → 그 항목을 묻는다
+  await openYouth(page, noCar);
+  const before: Find = await (await request.post(`${API}/find`, { data: { profile: noCar, at: AT } })).json();
+  const ask = page.getByTestId("find-ask");
+  for (const s of S3) {
+    if (!before.status3_counts[s]) continue;
+    await page.getByTestId(`tab-${s}`).click();
+    await expect(ask).toContainText(`추가 질문 ${before.questions.length}개에 답하면 ‘확인 필요’ ${before.status3_counts.check}건을 다시 판정해요`);
+    expect(await page.evaluate((s) => {                                             // 카드 목록 아래
+      const panel = document.querySelector(`[data-testid="panel-${s}"]`)!, box = document.querySelector('[data-testid="find-ask"]')!;
+      return Boolean(panel.compareDocumentPosition(box) & Node.DOCUMENT_POSITION_FOLLOWING);
+    }, s)).toBe(true);
+  }
+  await expect(page.getByTestId("find-questions")).toHaveCount(0);                 // 누르기 전에는 닫혀 있다
+  await page.getByTestId("find-ask-open").click();
   const q = page.getByTestId("find-questions");
   await expect(q).toBeVisible();
+  await expect(ask).toHaveCount(0);                                                  // 안내 자리에 질문 칸
   await expect(q.getByRole("heading")).toContainText("더 알려 주시면");
-  expect(await page.evaluate(() => {                                             // 카드 목록보다 위
-    const box = document.querySelector('[data-testid="find-questions"]')!, panel = document.querySelector('[data-testid="panel-check"]')!;
-    return Boolean(box.compareDocumentPosition(panel) & Node.DOCUMENT_POSITION_FOLLOWING);
-  })).toBe(true);
   const car = q.locator('[data-field="master.car_household"] input');
   await car.fill("0");
   await expect(q.locator('[data-field="master.car_household"]')).toBeVisible();  // 넣는 순간 사라지지 않는다
@@ -183,12 +194,37 @@ test("추가 질문은 '확인 필요' 칸 카드 위에 있고, 값을 넣어�
   await expectCounts(page, want);
   await expect(page.locator('[data-testid="find-questions"] [data-field="master.car_household"]')).toHaveCount(0);  // 답한 항목만 빠진다
   await expect(page.getByTestId("find-steps")).toHaveCount(0);                   // 다시 판정해도 결과 화면 그대로
-  // 다른 칸에는 추가 질문이 없다
-  for (const s of ["eligible", "unlikely"]) {
-    if (!want.status3_counts[s]) continue;
-    await page.getByTestId(`tab-${s}`).click();
-    await expect(page.getByTestId("find-questions")).toHaveCount(0);
-  }
+});
+
+// '판결문 보기'는 재판소가 열 수 있는 공고에만(12-12 결정) — 등록 공고는 notice_id, 올려서 분석한 공고는 sha256(판정 세션 find-sha).
+// 충족한 조건 칩은 서버 met(find-met)이 있을 때만 — 비었거나 없으면 그리지 않는다
+test("'판결문 보기'는 재판소가 열 수 있는 공고에만 있고, 충족한 조건은 서버가 준 것만 칩으로 보인다", async ({ page }) => {
+  const SHA = "ab".repeat(32);
+  let tab = "", keys: string[] = [];
+  await page.route((u) => u.port === "8765" && u.pathname === "/find", async (route) => {
+    const res = await route.fetch();
+    const body = await res.json();
+    tab = body.status3_order.find((s: string) => body.status3_keys[s].length >= 3);
+    keys = body.status3_keys[tab].slice(0, 3);
+    const [a, b, c] = keys.map((k) => body.items.find((x: { key: string }) => x.key === k));
+    Object.assign(a, { registered_id: "N1", sha256: null, met: ["무주택", "소득"] });
+    Object.assign(b, { registered_id: null, sha256: SHA, met: [] });
+    Object.assign(c, { registered_id: null, sha256: null });
+    delete c.met;
+    await route.fulfill({ response: res, json: body });
+  });
+  await openYouth(page);
+  expect(tab).not.toBe("");
+  await page.getByTestId(`tab-${tab}`).click();
+  const card = (k: string) => page.locator(`[data-testid="find-card"][data-key="${k}"]`);
+  await expect(card(keys[0]).getByTestId("card-court")).toHaveAttribute("href", "/court?notice_id=N1");
+  await expect(card(keys[0]).getByTestId("card-met").getByRole("listitem")).toHaveText(["무주택", "소득"]);
+  await expect(card(keys[1]).getByTestId("card-court")).toHaveAttribute("href", `/court?sha256=${SHA}`);
+  await expect(card(keys[1]).getByTestId("card-met")).toHaveCount(0);
+  await expect(card(keys[2]).getByTestId("card-court")).toHaveCount(0);
+  await expect(card(keys[2]).getByTestId("card-met")).toHaveCount(0);
+  await card(keys[0]).getByTestId("card-court").click();
+  await expect(page).toHaveURL(/\/court\?notice_id=N1$/);
 });
 
 test("흥신소에는 '자세히' 링크가 없고(액션 최소화), /find/all은 주소로 그대로 열린다", async ({ page }) => {

@@ -2,7 +2,7 @@
 // 묻지 않은 가구원수·청약통장·자녀는 null로 보내고(키를 빼면 엔진 기본값으로 판정), 소득 '대략 고르기'는 범위 키(B2 계약)로 보낸다.
 // 화면 결과는 화면이 보낸 요청을 API에 그대로 보낸 결과와 같아야 한다.
 import { expect, test, type Page, type Request } from "@playwright/test";
-import { walkSteps } from "./steps";
+import { openQuestions, walkSteps } from "./steps";
 
 const API = "http://127.0.0.1:8765";
 const DAY = "2026-11-10";
@@ -193,10 +193,8 @@ test("묻지 않은 항목은 추가 질문으로 돌아오고, 답한 항목만
 
   const asked: string[] = [];
   for (let round = 0; round < 8; round++) {
-    if (!(await page.getByTestId("tab-check").isEnabled())) break;
-    await page.getByTestId("tab-check").click();
-    const q = page.getByTestId("find-questions");
-    if (!(await q.count())) break;
+    const q = await openQuestions(page);                                            // 결과 아래 '질문 답하기'(F3-3b)
+    if (!q) break;
     const names = await q.locator("[data-field]").evaluateAll((els) => els.map((e) => e.getAttribute("data-field")!));
     for (const n of names) {
       expect(asked).not.toContain(n);                                              // 답한 항목은 다시 묻지 않는다
@@ -210,8 +208,11 @@ test("묻지 않은 항목은 추가 질문으로 돌아오고, 답한 항목만
       // 청약통장(체크 상자)·자녀(없음)는 그대로 두면 '없음'으로 답한 것
     }
     const before = bodies.length;
+    const answered = page.waitForResponse((r) => isFind(r.request()));
     await q.getByTestId("find-rejudge").click();
-    await expect.poll(() => bodies.length).toBe(before + 1);
+    await answered;
+    expect(bodies.length).toBe(before + 1);
+    await expect(page.locator('[data-testid="find-rejudge"]:disabled')).toHaveCount(0);   // 응답을 그린 뒤(열린 질문 칸이 새 결과로 바뀜)
     const sent = bodies[bodies.length - 1].profile;
     for (const n of names.filter((x) => ["household_size", "has_subscription_account", "children_birth_dates"].includes(x)))
       expect(sent.common[n], n).not.toBeNull();
@@ -240,8 +241,7 @@ test("추가 질문에 가구원수가 나오면 그 칸이 열리고, 답한 �
   await page.getByTestId("step-next").click();
   await expect(page.getByTestId("find-list")).toBeVisible();
   expect(bodies[0].profile.common.household_size).toBeNull();
-  await page.getByTestId("tab-check").click();
-  const q = page.getByTestId("find-questions");
+  const q = (await openQuestions(page))!;
   await expect(q.locator("[data-field]")).toHaveCount(1);
   await q.locator('[data-field="household_size"] input').fill("2");
   await q.getByTestId("find-rejudge").click();

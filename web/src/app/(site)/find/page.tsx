@@ -219,14 +219,14 @@ export default function Find() {
   }
 
   const asking = ask && result && (
-    <div className="rounded-lg border border-amber-300 bg-white p-4 sm:p-5" data-testid="find-questions">
-      <h2 className="text-base font-bold sm:text-lg">{ask.fields.length > 1 ? "두 가지만" : "한 가지만"} 더 알려 주시면 더 판정합니다</h2>
-      <p className="mb-3 mt-0.5 text-sm text-slate-600">{result.questions.map((q) => `${q.label}(공고 ${q.notices}건)`).join(" · ")}</p>
+    <div className="ccj-in rounded-[4px_4px_14px_14px] border border-t-[5px] border-[#E6DCCD] border-t-jadan bg-white p-4 shadow-[0_8px_24px_rgba(74,26,16,0.10)] sm:p-5" data-testid="find-questions">
+      <h2 className="text-lg font-bold text-ink">{ask.fields.length > 1 ? "두 가지만" : "한 가지만"} 더 알려 주시면 더 판정합니다</h2>
+      <p className="mb-3 mt-0.5 text-sm text-ink-soft">{result.questions.map((q) => `${q.label}(공고 ${q.notices}건)`).join(" · ")}</p>
       <ProfileForm form={ask} values={values} onChange={setValues} asking />
       <div className="mt-4 flex justify-end">
         <button type="button" onClick={rejudge} disabled={busy} data-testid="find-rejudge"
-          className="min-h-[44px] w-full rounded-md bg-blue-700 px-6 text-sm font-semibold text-white hover:bg-blue-800 disabled:opacity-50 sm:w-auto">
-          다시 판정
+          className="ccj-press min-h-[48px] w-full rounded-[10px] bg-jadan px-6 text-[15px] font-bold text-white disabled:opacity-50 sm:w-auto">
+          {busy ? "판정하는 중…" : "다시 판정"}
         </button>
       </div>
     </div>
@@ -255,27 +255,24 @@ export default function Find() {
   }
 
   return (
-    <div className="mx-auto max-w-4xl space-y-5">
-      <div>
-        <h1 className="text-xl font-bold sm:text-2xl">흥신소 <span className="text-base font-medium text-slate-500">지금 지원 가능한 LH·SH 공고</span></h1>
+    <div className="mx-auto max-w-2xl space-y-3.5">
+      {/* v5 F3-3b(시안 v5-Result-mobile): 붓글씨 이름 + 제목, 조건 한 줄과 '수정' */}
+      <div className="flex flex-col gap-1">
+        <span className="font-brush text-2xl leading-none text-jadan" aria-hidden="true">흥신소</span>
+        <h1 className="text-[26px] font-black leading-snug tracking-tight text-ink">지금 지원할 수 있는 공고</h1>
       </div>
 
       {judged && (
-        <section aria-label="입력한 조건" data-testid="find-summary"
-          className="flex flex-wrap items-center gap-2 rounded-lg border border-slate-200 bg-white px-4 py-3 shadow-sm">
-          <span className="hidden text-sm text-slate-500 sm:inline">내 조건</span>
-          {/* 휴대폰은 한 줄 글, 넓은 화면은 칩(시안) */}
-          <span className="flex-1 text-sm leading-relaxed text-blue-900 sm:hidden">{chips.join(" · ")}</span>
-          {chips.map((t) => (
-            <span key={t} className="hidden rounded-full bg-blue-50 px-2.5 py-1 text-sm text-blue-900 sm:inline">{t}</span>
-          ))}
-          <button type="button" onClick={startEdit} data-testid="find-edit"
-            className="shrink-0 sm:ml-auto min-h-[44px] rounded-md border border-blue-200 bg-white px-4 text-sm font-medium text-blue-700 hover:bg-blue-50">
-            조건 수정
+        <section aria-label="내 조건" data-testid="find-summary"
+          className="flex items-center gap-2.5 rounded-xl border border-[#E6DCCD] bg-white py-2 pl-3.5 pr-2">
+          <span className="flex-1 text-sm leading-relaxed text-ink">{chips.join(" · ")}</span>
+          <button type="button" onClick={startEdit} data-testid="find-edit" aria-label="조건 수정"
+            className="ccj-press min-h-[44px] shrink-0 rounded-lg border border-[#D8C8B4] bg-white px-3 text-sm text-jadan">
+            수정
           </button>
         </section>
       )}
-      {loaded && <p className="text-sm text-green-800" data-testid="profile-loaded">{loaded}</p>}
+      {loaded && <p className="text-sm text-ok" data-testid="profile-loaded">{loaded}</p>}
 
       {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
 

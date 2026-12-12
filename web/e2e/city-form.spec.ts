@@ -6,7 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { openNotice } from "./notice";
-import { walkSteps } from "./steps";
+import { openQuestions, walkSteps } from "./steps";
 
 const DAY = "2026-11-10";
 const NEW = "전남광주통합특별시";
@@ -88,9 +88,8 @@ test("흥신소 추가 질문의 거주 시·군은 거주 시·도의 시·군�
   await walkSteps(page, { region: "경상북도" });
   await expect(page.locator("#f-residence_city")).toHaveCount(0);
   await page.getByTestId("step-next").click();
-  await page.getByTestId("tab-check").click();                                     // 추가 질문은 '확인 필요' 칸에(B단계)
-
-  const city = page.getByTestId("find-questions").locator('[data-field="residence_city"] select');
+  await expect(page.getByTestId("find-list")).toBeVisible();
+  const city = (await openQuestions(page))!.locator('[data-field="residence_city"] select');   // 추가 질문은 결과 아래 '질문 답하기'로(F3-3b)
   const [gb, jn] = [groups["경상북도"], groups[NEW]];
   await expect(city.locator("option")).toHaveText(["모름", ...short("경상북도", gb)]);
   await city.selectOption(gb[0]);
@@ -109,13 +108,13 @@ test("흥신소 추가 질문의 거주 시·군은 거주 시·도의 시·군�
   await moveTo(NEW);
   await expect.poll(() => sent.length).toBe(3);
   expect(sent[2]).toMatchObject({ residence_area: NEW, residence_city: null });
-  await page.getByTestId("tab-check").click();
+  await openQuestions(page);                                                       // 새로 찾으면 질문 칸은 다시 닫힌다
   await expect(city.locator("option")).toHaveText(["모름", ...short(NEW, jn)]);
   await expect(city).toHaveValue("__unknown__");
   await moveTo("경상북도");
   await expect.poll(() => sent.length).toBe(4);
   expect(sent[3]).toMatchObject({ residence_area: "경상북도", residence_city: null });   // 되돌려도 옛 값이 살아나지 않는다
-  await page.getByTestId("tab-check").click();
+  await openQuestions(page);
   await city.selectOption(gb[1]);
   await page.getByTestId("find-rejudge").click();
   await expect.poll(() => sent.length).toBe(5);
