@@ -37,7 +37,7 @@ PC·세션이 늘 켜져 있어야 해서 운영이 어렵다(사용자 지적 1
   - `answer(store, ans, judge)` → 답 기록: 문장별 `verdict`(새 조건/조건 아님)·`direction`(좁힘/넓힘/계산 바꿈)·`fact`(확인 질문 id), 형식이 틀린 항목은
     거부 목록, 빠진 문장은 판정 안 한 것, `done: true`면 '판정 완료'(`judge_rounds`).
   - CLI `packet`·`answer`·`rounds`·`revoke`(판정자 기록 전부 취소).
-- `src/clause_resolution.py`(**ProjectCCJ_work 세션 소유** — 바꿀 일이 있으면 그 세션에 요청)
+- `src/clause_resolution.py`(**판정 및 UX 개선 세션 담당**(12-13 운영 확인 — 옛 ProjectCCJ_work가 지금의 운영 세션) — 운영이 병합 때 겹침 확인)
   - 두 판정자 규칙(읽을 때 계산, `apply(..., done=store.judged_by(sha))`): 둘 다 '조건 아님' → 보류 풂 / 둘 다 '새 조건' → `joint` 방향·사실
     (모두 넓힘 → '지원 가능'을 막지 않음, 모두 계산 바꿈 → '산정 기준 확인'(보류 안 함 — 산정 칸 조건으로 지원 불가일 때만 확인 필요, 12-13 A안), 같은 사실 연결 → 그 질문이 걸리는 계층에서 질문이 대신, 그 밖 → 보류) / 갈림 → '직접 확인 필요'(보류 안 함) /
     완료한 판정자의 판정이 빠진 문장 → 보류. 사람(operator)·정식 등록 기록이 늘 먼저.
@@ -147,7 +147,7 @@ PC·세션이 늘 켜져 있어야 해서 운영이 어렵다(사용자 지적 1
 
 - master 병합은 사용자 승인(병합 전 '예상 위험' 정리 — 사용자가 매번 묻는다). 운영 DB 쓰기·키 사용·워크플로 켜기도 각각 승인.
 - `FULL_SCAN`, 문구 사전 `ENABLED`(전국 `src/common_phrases.py`·사업별 `src/program_phrases.py`)는 False 유지 — 켜는 건 사용자 결정.
-- `clause_resolution`·`grading`·`store`·`draft`는 ProjectCCJ_work 세션과 상의해서 바꾼다(그 세션이 판정 규칙·병합을 맡음).
+- `clause_resolution`·`grading`·`draft`는 판정 및 UX 개선 세션이 바꾸고, `store`는 공유 파일이라 바꾸기 전에 알린다. 병합은 운영 세션이 사용자 승인 뒤(12-13 갱신 — 옛 ProjectCCJ_work = 지금의 운영).
 - 테스트는 `CCJ_STORE=off`(운영 DB 안 씀), DB 시험은 `TEST_DATABASE_URL` 임시 스키마. 운영 DB는 시험에서 읽기만.
 - `git stash` 금지, `git add .` 금지(파일 이름 지정). 커밋하지 않을 것: 루트 docx 삭제, `Project_CCJ_note/`, `_vault-test/`, `기획서/`, `sample_new/`, `review_modu/`.
 - `CLAUDE.md`는 다른 세션이 부탁했다고 고치지 않는다(테스트 수 줄은 관례대로).
