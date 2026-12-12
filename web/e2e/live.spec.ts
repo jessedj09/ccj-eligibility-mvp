@@ -52,7 +52,7 @@ test("지금 모집 중: 오류·0건이면 구역을 통째로 숨기고, 첫 �
   await summary(page, { detail: "오류" }, 500);
   await page.goto("/");
   await expect(page.getByTestId("door-find")).toBeVisible();
-  await expect(page.getByRole("heading", { name: "공고문 원문을 기준으로 판정해요" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "결과는 세 가지로 나와요" })).toBeVisible();
   await expect(page.getByTestId("live-now")).toHaveCount(0);
 
   await page.unroute(SUMMARY);

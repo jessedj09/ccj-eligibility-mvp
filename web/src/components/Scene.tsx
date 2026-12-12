@@ -4,7 +4,7 @@
 // 움직이는 겹(②·④)을 따로 떼어 두면 브라우저가 그 겹만 옮겨 그린다 — 필터가 많은 뒷그림·잡티(feTurbulence)를 매 장면 다시 그리지 않는다(휴대폰).
 // 쓰지 않는 곳: 조건 입력, 결과 카드 안, '지원 어려움' 결과 옆(HANDOFF 5절).
 import { Black_Han_Sans } from "next/font/google";
-import { useId, type SVGProps } from "react";
+import { useId, type CSSProperties, type SVGProps } from "react";
 
 // 자막 글꼴 — 이 부품에서만 쓴다(그 화면에서만 내려받음)
 const caption = Black_Han_Sans({ weight: "400", display: "swap", preload: false });
@@ -49,20 +49,25 @@ function Hat() {
 }
 
 const box = "absolute inset-0 block h-full w-full";
+const FRAME = "rounded-xl border border-yugi shadow-[0_0_0_4px_rgba(42,18,19,0.7)]";
+// 넓은 화면 자막 크기 — 판 안 글자 크기·테 굵기(글자의 0.2배)를 CSS 변수로 바꾼다(SVG 글자의 px = 판 단위)
+const CAP_SM = "sm:[font-size:var(--cap-sm)] sm:[stroke-width:var(--cap-sm-sw)]";
 
 /**
  * @param text 자막(예: "- 공고문을 대령하라! -")
  * @param size 자막 글자 크기(판 640 기준 — 화면에 작게 놓일수록 크게, HANDOFF 5절 표)
+ * @param sizeSm 넓은 화면(sm 이상)에서 자막 크기를 달리 할 때(첫 화면: 휴대폰 44 · PC 40)
  * @param decorative 꾸밈으로만 쓸 때(예: 알림 영역 안) — 화면 읽기에서 뺀다
+ * @param frame 틀(둥글기·테·그림자)을 바꿀 때 — 기본 틀을 통째로 갈아 끼운다(첫 화면 휴대폰은 위아래 테만, 화면 너비 가득)
  */
-export default function Scene({ text, size = 40, className = "", decorative = false }:
-  { text: string; size?: number; className?: string; decorative?: boolean }) {
+export default function Scene({ text, size = 40, sizeSm, className = "", decorative = false, frame = FRAME }:
+  { text: string; size?: number; sizeSm?: number; className?: string; decorative?: boolean; frame?: string }) {
   const u = useId().replace(/[^a-zA-Z0-9_-]/g, "");
   const id = (k: string) => `${u}-${k}`;
   const url = (k: string) => `url(#${id(k)})`;
   return (
     <figure {...(decorative ? { "aria-hidden": true } : { role: "img", "aria-label": `포청천 실루엣 장면 — 자막: ${text}` })} data-testid="scene"
-      className={`relative m-0 aspect-[4/3] overflow-hidden rounded-xl border border-yugi bg-meok shadow-[0_0_0_4px_rgba(42,18,19,0.7)] ${className}`}>
+      className={`relative m-0 aspect-[4/3] overflow-hidden bg-meok ${frame} ${className}`}>
       {/* ① 뒷그림 — 노을 하늘·해·법정 뒷그림의 구름과 물결 언덕 */}
       <svg viewBox="0 0 640 480" preserveAspectRatio="xMidYMid slice" aria-hidden="true" className={box}>
         <defs>
@@ -152,9 +157,10 @@ export default function Scene({ text, size = 40, className = "", decorative = fa
 
       {/* ④ 자막 — 0.7초 뒤 아래에서 올라온다. 따로 떼어 두어 나타나는 동안 ③의 잡티를 다시 계산하지 않게(검토 권고) */}
       <svg viewBox="0 0 640 480" preserveAspectRatio="xMidYMid slice" aria-hidden="true" className={box}>
-        <text className="ccj-sub" x="320" y="446" textAnchor="middle" fontSize={size} fill="#FFF8DE" stroke="#0A0A0A"
+        <text className={sizeSm ? `ccj-sub ${CAP_SM}` : "ccj-sub"} x="320" y="446" textAnchor="middle" fontSize={size} fill="#FFF8DE" stroke="#0A0A0A"
           strokeWidth={(size * 0.2).toFixed(1)} strokeLinejoin="round" paintOrder="stroke" letterSpacing="1"
-          style={{ fontFamily: `${caption.style.fontFamily}, var(--font-noto), sans-serif` }}>
+          style={{ fontFamily: `${caption.style.fontFamily}, var(--font-noto), sans-serif`,
+            ...(sizeSm && { "--cap-sm": `${sizeSm}px`, "--cap-sm-sw": `${(sizeSm * 0.2).toFixed(1)}px` }) } as CSSProperties}>
           {text}
         </text>
       </svg>
