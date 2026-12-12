@@ -187,7 +187,8 @@ function money(s: string): string {
 const ASK_TEXT: Record<string, { q: string; help: string }> = {
   dual_income: { q: "맞벌이인가요?", help: "본인과 배우자 모두 근로·사업소득이 있으면 맞벌이예요." },
   has_subscription_account: { q: "지금 청약통장이 있나요?", help: "대부분 입주 전까지만 가입하면 돼요." },
-  housing_benefit_status: { q: "주거급여를 받고 있나요?", help: "「주거급여법」에 따른 주거급여 수급 여부예요." },
+  // 규칙은 수급자·수급권자 모두 받는다(「주거급여법」 제2조 제2·3호) — '받고 있나요?'만 물으면 자격만 있는 수급권자가 '해당없음'을 고른다(검토 12-13)
+  housing_benefit_status: { q: "주거급여를 받거나 받을 자격이 있나요?", help: "받는 사람은 '수급자', 받을 자격이 있는 사람은 '수급권자'예요(「주거급여법」)." },
 };
 const TRI: [string, boolean | null][] = [["예", true], ["아니오", false], ["잘 모르겠어요", null]];
 
