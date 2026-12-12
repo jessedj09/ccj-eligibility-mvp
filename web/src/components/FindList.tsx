@@ -75,10 +75,11 @@ function Ask() {
 }
 
 // 칩 줄(12-12 사용자 승인, 운영 전달): 이미 맞는 조건 ✓(서버 met) · 남은 조건 ?(확인 필요 카드의 next_action.kind 'info' fields) — 확인할 것이 무엇인지 한눈에.
-// 남은 조건을 칩으로 보이면 아래 문장은 이름을 되풀이하지 않고 짧게(추가 질문 칸이 있을 때 — 없으면 서버 문장 그대로).
+// 남은 조건이 모두 추가 질문 칸에 있으면 아래 문장은 이름을 되풀이하지 않고 짧게. 하나라도 없으면(질문 칸은 전체에서 최대 2개만 고름 —
+// 답해도 이 카드는 다시 판정되지 않음, 검토 실측 13%) 서버 문장 그대로.
 const ASK_SHORT = "추가 질문에 답하면 다시 판정해요";
 
-function Status({ c, ask }: { c: FindCard; ask: boolean }) {
+function Status({ c, asked }: { c: FindCard; asked: Set<string> | null }) {
   const s = c.status3!;
   const n = c.next_action;
   const met = c.met ?? [];
@@ -114,7 +115,7 @@ function Status({ c, ask }: { c: FindCard; ask: boolean }) {
         <Link href={`/court?from=${encodeURIComponent(c.title)}`} data-testid="card-upload" className="text-sm text-chk underline underline-offset-2 hover:text-ink">
           {n.text}
         </Link>
-      ) : <span className="text-sm text-ink" data-testid="card-next">{left.length > 0 && ask ? ASK_SHORT : n.text}</span>)}
+      ) : <span className="text-sm text-ink" data-testid="card-next">{left.length > 0 && asked && left.every((f) => asked.has(f.field)) ? ASK_SHORT : n.text}</span>)}
     </div>
   );
 }
@@ -126,7 +127,7 @@ function courtHref(c: FindCard): string | null {
   return null;
 }
 
-function Card({ c, i, ask }: { c: FindCard; i: number; ask: boolean }) {
+function Card({ c, i, asked }: { c: FindCard; i: number; asked: Set<string> | null }) {
   const court = courtHref(c);
   return (
     <li className="ccj-in flex flex-col gap-3 rounded-[4px_4px_14px_14px] border border-t-[5px] border-[#E6DCCD] border-t-jadan bg-gradient-to-b from-white to-[#FBF8F2] px-4 pb-4 pt-[18px] shadow-[0_8px_24px_rgba(74,26,16,0.10)]"
@@ -138,7 +139,7 @@ function Card({ c, i, ask }: { c: FindCard; i: number; ask: boolean }) {
       </div>
       <h3 className="text-lg font-bold leading-snug break-keep text-ink">{c.title}</h3>
       <Info c={c} />
-      <Status c={c} ask={ask} />
+      <Status c={c} asked={asked} />
       {(court || c.url) && (
         <div className="flex gap-2">
           {court && (
@@ -175,7 +176,8 @@ function Card({ c, i, ask }: { c: FindCard; i: number; ask: boolean }) {
 }
 
 // questions(추가 질문 칸)는 모든 탭 아래 한 줄 안내의 '질문 답하기'로 연다(12-12 결정) — 보류된 공고에 대해서만, 최대 2개(서버 MAX_QUESTIONS)
-export default function FindList({ result, questions }: { result: FindResult; questions?: React.ReactNode }) {
+// asked: 질문 칸이 실제로 묻는 항목(서버 이름) — 카드 아래 짧은 문장을 고르는 데만 쓴다
+export default function FindList({ result, questions, asked = null }: { result: FindResult; questions?: React.ReactNode; asked?: Set<string> | null }) {
   const order = result.status3_order;
   const counts = result.status3_counts;
   const [picked, setPicked] = useState<Status3 | null>(null);
@@ -216,7 +218,7 @@ export default function FindList({ result, questions }: { result: FindResult; qu
 
       {tab && (
         <section role="tabpanel" aria-label={result.status3_labels[tab]} data-testid={`panel-${tab}`}>
-          <ul key={tab} className="space-y-3.5">{shown.map((c, i) => <Card key={c.key} c={c} i={i} ask={Boolean(questions)} />)}</ul>
+          <ul key={tab} className="space-y-3.5">{shown.map((c, i) => <Card key={c.key} c={c} i={i} asked={asked} />)}</ul>
           {cards.length > shown.length && (
             <button type="button" onClick={() => setMore(true)} data-testid="find-more"
               className="ccj-press mt-3.5 min-h-[44px] w-full rounded-[10px] border border-[#D8C8B4] bg-white text-sm text-jadan">

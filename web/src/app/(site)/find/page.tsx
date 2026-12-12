@@ -185,6 +185,12 @@ export default function Find() {
     const fields = full.fields.filter((f) => names.has(f.name) && (judged[f.name] === null || judged[f.name] === undefined));
     return fields.length ? { ...full, fields, notes: [], collapsed: [], sections: [...new Set(fields.map((f) => f.section))] } : null;
   }, [full, result, judged]);
+  // 질문 칸이 실제로 묻는 항목(서버 이름) — 카드의 남은 조건이 모두 여기 있을 때만 카드 아래 문장을 '추가 질문에 답하면…'으로 줄인다
+  const asked = useMemo(() => {
+    if (!ask || !result) return null;
+    const names = new Set(ask.fields.map((f) => f.name));
+    return new Set(result.questions.filter((q) => (ASK[q.field] ?? [q.field]).some((n) => names.has(n))).map((q) => q.field));
+  }, [ask, result]);
 
   if (!basic || !full) {
     return error ? <p role="alert" className="text-sm text-red-700">{error}</p> : <p className="text-sm text-slate-500">양식을 불러오는 중…</p>;
@@ -278,7 +284,7 @@ export default function Find() {
 
       {result && (
         <div ref={listRef} className="scroll-mt-4">
-          <FindList key={runId} result={result} questions={asking} />
+          <FindList key={runId} result={result} questions={asking} asked={asked} />
         </div>
       )}
     </div>
