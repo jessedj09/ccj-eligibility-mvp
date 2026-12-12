@@ -5,6 +5,7 @@
 @theme {
   --font-sans: var(--font-noto), "Apple SD Gothic Neo", "Malgun Gothic", "맑은 고딕", system-ui, sans-serif;
   --font-brush: var(--font-dokdo), cursive;
+  --font-plaque: var(--font-songmyung), serif;
   --color-meok: #0F0C0B;        /* 먹 — 머리띠·첫 화면·바닥글 */
   --color-meok-2: #17110F;      /* 검은 옻칠 — 재판소 문 */
   --color-jadan: #6E2A1A;       /* 자단 — 흥신소 문·주 버튼 */
@@ -54,6 +55,8 @@ body {
 .ccj-brush { animation: ccj-brush 1s cubic-bezier(.6,0,.2,1) var(--d, .1s) backwards; }
 .ccj-stamp { transform: rotate(-8deg); animation: ccj-stamp .5s var(--ease-stamp) var(--d, 0s) backwards; }
 .ccj-thud { animation: ccj-thud .2s ease-out var(--d, 0s); }
+/* 도장이 찍힐 때 퍼지는 테두리(SVG rect) — 끝나면 보이지 않는다 */
+.ccj-ring { transform-box: fill-box; transform-origin: center; opacity: 0; animation: ccj-ring .6s ease-out var(--d, 0s); }
 .ccj-draw { stroke-dasharray: 12; animation: ccj-draw .35s var(--ease-out) var(--d, 0s) backwards; }
 .ccj-glow { animation: ccj-glow 2.4s ease-in-out infinite; }
 .ccj-grind { animation: ccj-grind 1.6s linear infinite; }
@@ -67,7 +70,7 @@ body {
 .ccj-door:hover .ccj-arrow, .ccj-press:hover .ccj-arrow { transform: translateX(4px); }
 /* 기기에서 '동작 줄이기'를 켜면 모두 멈추고 결과만 보인다 */
 @media (prefers-reduced-motion: reduce) {
-  .ccj-in, .ccj-brush, .ccj-stamp, .ccj-thud, .ccj-draw, .ccj-glow, .ccj-grind { animation: none !important; }
+  .ccj-in, .ccj-brush, .ccj-stamp, .ccj-thud, .ccj-ring, .ccj-draw, .ccj-glow, .ccj-grind { animation: none !important; }
   .ccj-press, .ccj-door, .ccj-arrow { transition: none !important; }
   .ccj-door:hover, .ccj-door:active, .ccj-press:active { transform: none; }
 }

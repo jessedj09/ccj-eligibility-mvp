@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { East_Sea_Dokdo, Noto_Sans_KR } from "next/font/google";
+import { East_Sea_Dokdo, Noto_Sans_KR, Song_Myung } from "next/font/google";
 import Link from "next/link";
 import AccountNav from "@/components/AccountNav";
 import BrandMark from "@/components/BrandMark";
@@ -15,6 +15,8 @@ const TAGLINE = "청약 지원자격 판정 AI";
 // 붓글씨는 block — 첫 방문 때 cursive 대체 글꼴로 잠깐 보였다 바뀌는 것보다 짧게 비어 있는 편이 덜 어색하다(검토 제안, 12-12).
 const noto = Noto_Sans_KR({ weight: ["400", "500", "700", "900"], display: "swap", preload: false, variable: "--font-noto" });
 const dokdo = East_Sea_Dokdo({ weight: "400", display: "block", preload: false, variable: "--font-dokdo" });
+// 편액 글씨(첫 화면 '공명정대' 한 곳) — 그 화면에서만 내려받는다
+const songMyung = Song_Myung({ weight: "400", display: "swap", variable: "--font-songmyung" });
 
 export const metadata: Metadata = {
   title: `${SERVICE} — ${TAGLINE}`,
@@ -33,7 +35,7 @@ const OFFICIAL = [
 // 바닥글 '판정 오류 알리기'는 받을 창구가 생길 때까지 두지 않는다(12-12 사용자 결정).
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="ko" className={`${noto.variable} ${dokdo.variable}`}>
+    <html lang="ko" className={`${noto.variable} ${dokdo.variable} ${songMyung.variable}`}>
       <body className="flex min-h-screen flex-col bg-hwaseonji text-ink antialiased">
         <header className="bg-meok text-white">
           <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-4 px-4 sm:gap-x-9 sm:min-h-[76px] sm:flex-nowrap sm:px-8">
