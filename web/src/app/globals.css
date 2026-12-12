@@ -64,6 +64,11 @@ body {
 @keyframes ccj-fill { from { transform: scaleX(0); } to { transform: scaleX(1); } }
 @keyframes ccj-pop { 0% { opacity: 0; transform: scale(.4); } 70% { transform: scale(1.12); } 100% { opacity: 1; transform: scale(1); } }
 .ccj-fill { transform-origin: left; animation: ccj-fill .5s var(--ease-out) backwards; }
+/* 흥신소 기다림(F3-2) — 벼루 먹물이 번지는 물결, 지금 단계 표시의 먹이 도는 것 */
+@keyframes ccj-ripple { 0% { transform: scale(.3); opacity: .9; } 100% { transform: scale(1.25); opacity: 0; } }
+@keyframes ccj-orbit { to { transform: rotate(360deg); } }
+.ccj-ripple { transform-box: fill-box; transform-origin: center; animation: ccj-ripple 1.8s ease-out var(--d, 0s) infinite; }
+.ccj-orbit { transform-origin: 15px 15px; animation: ccj-orbit 1.4s linear infinite; }
 .ccj-pop { animation: ccj-pop .35s var(--ease-out) backwards; }
 /* 반응 — 누르면 눌림(모든 버튼·문), 문은 살짝 떠오름 */
 .ccj-press { transition: transform .12s ease-out, filter .12s ease-out; }
@@ -75,7 +80,8 @@ body {
 .ccj-door:hover .ccj-arrow, .ccj-press:hover .ccj-arrow { transform: translateX(4px); }
 /* 기기에서 '동작 줄이기'를 켜면 모두 멈추고 결과만 보인다 */
 @media (prefers-reduced-motion: reduce) {
-  .ccj-in, .ccj-brush, .ccj-stamp, .ccj-thud, .ccj-ring, .ccj-draw, .ccj-glow, .ccj-grind, .ccj-fill, .ccj-pop { animation: none !important; }
+  .ccj-in, .ccj-brush, .ccj-stamp, .ccj-thud, .ccj-ring, .ccj-draw, .ccj-glow, .ccj-grind, .ccj-fill, .ccj-pop,
+  .ccj-ripple, .ccj-orbit { animation: none !important; }
   .ccj-press, .ccj-door, .ccj-arrow { transition: none !important; }
   .ccj-door:hover, .ccj-door:active, .ccj-press:active { transform: none; }
 }
