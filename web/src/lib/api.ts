@@ -29,6 +29,19 @@ export type Judge =
 
 export type UploadResult = { sha256: string; identification: Identification; judge: Judge };
 
+/** 재판소를 주소로 바로 열 때(GET /target, 첫 화면 '지금 모집 중' 카드) — /upload의 judge와 같은 모양(분석 공고는 sha256을 더함).
+ *  없거나·사업 멈춤·자동 판정 공개 전이면 404("이 공고는 지금 바로 판정할 수 없습니다. 공고문 PDF를 올려 주세요."). */
+export type TargetInfo =
+  | ({ by: "registered" } & RegisteredJudge)
+  | { by: "analysis"; sha256: string; program: string; announcement_date: string; layers: string[]; grades: Record<string, string> };
+
+/** 첫 화면 '지금 모집 중'(GET /live/summary, v5 B3) — 조건을 받지 않는다. 카드는 최대 4장. */
+export type LiveCard = {
+  org: string | null; region: string | null; type: string | null; title: string;
+  badge: string; urgent: boolean; deadline: string | null; url: string | null; sha: string | null; notice_id: string | null;
+};
+export type LiveSummary = { at: string; count: number; live_ok: boolean; cards: LiveCard[] };
+
 export type FieldType = "age" | "select" | "tri" | "bool" | "int" | "amount" | "car" | "date" | "children" | "region";
 
 export type Field = {
@@ -257,6 +270,15 @@ export function upload(file: File): Promise<UploadResult> {
   const fd = new FormData();
   fd.append("file", file);
   return call("/upload", { method: "POST", body: fd }, UPLOAD_TIMEOUT_MS);
+}
+
+export function getTarget(target: Target): Promise<TargetInfo> {
+  const q = "notice_id" in target ? `notice_id=${encodeURIComponent(target.notice_id)}` : `sha256=${encodeURIComponent(target.sha256)}`;
+  return call(`/target?${q}`);
+}
+
+export function liveSummary(): Promise<LiveSummary> {
+  return call("/live/summary");
 }
 
 export function getForm(target: Target, layer: string): Promise<Form> {
