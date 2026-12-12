@@ -100,10 +100,6 @@ body {
   .hourglass { animation: none; }
 }
 
-/* 공고문 분석 중 표시(components/UploadProgress.tsx) — 움직임 줄이기 설정이면 멈춘다 */
-@keyframes spin { to { transform: rotate(360deg); } }
-.spinner { animation: spin 0.9s linear infinite; }
-@media (prefers-reduced-motion: reduce) { .spinner { animation: none; } }
 
 /* 휴대폰 아래 메뉴(.ccj-tabbar, v5 F3-3c)와 그 위에 붙는 버튼 줄(bottom: var(--ccj-tabbar)).
    글자를 넣는 동안(키보드가 올라온 동안)은 메뉴를 숨기고 버튼 줄을 맨 아래로 — 키보드가 화면 높이를 줄이는 브라우저에서
