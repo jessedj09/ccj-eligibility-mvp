@@ -11,9 +11,10 @@ const SERVICE = "청약 포청천";
 const TAGLINE = "청약 지원자격 판정 AI";
 
 // 글꼴(v5, 12-12 사용자 결정): 본문 Noto Sans KR, 붓글씨 East Sea Dokdo는 로고·첫 화면 제목 한 줄·흥신소/재판소 이름·도장에만.
-// 한글 글꼴은 글자 묶음별로 나뉘어 필요한 묶음만 내려받는다(preload 없음).
+// 한글 글꼴은 글자 묶음별로 나뉘어 필요한 묶음만 내려받는다(preload 없음). 굵기는 시안이 쓰는 400·500·700·900만(semibold는 700으로 보임).
+// 붓글씨는 block — 첫 방문 때 cursive 대체 글꼴로 잠깐 보였다 바뀌는 것보다 짧게 비어 있는 편이 덜 어색하다(검토 제안, 12-12).
 const noto = Noto_Sans_KR({ weight: ["400", "500", "700", "900"], display: "swap", preload: false, variable: "--font-noto" });
-const dokdo = East_Sea_Dokdo({ weight: "400", display: "swap", preload: false, variable: "--font-dokdo" });
+const dokdo = East_Sea_Dokdo({ weight: "400", display: "block", preload: false, variable: "--font-dokdo" });
 
 export const metadata: Metadata = {
   title: `${SERVICE} — ${TAGLINE}`,
@@ -35,7 +36,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
     <html lang="ko" className={`${noto.variable} ${dokdo.variable}`}>
       <body className="flex min-h-screen flex-col bg-hwaseonji text-ink antialiased">
         <header className="bg-meok text-white">
-          <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-9 px-4 sm:min-h-[76px] sm:flex-nowrap sm:px-8">
+          <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-4 px-4 sm:gap-x-9 sm:min-h-[76px] sm:flex-nowrap sm:px-8">
             <Link href="/" className="flex min-h-[60px] items-center" aria-label={`${SERVICE} — ${TAGLINE}`}>
               <BrandMark />
             </Link>
