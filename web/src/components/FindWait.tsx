@@ -3,8 +3,10 @@
 // 단계는 실제 응답으로만 넘어간다: 서버 연결 = /health(또는 /find) 응답, 모집 공고 불러오기·자격 확인 = /find 응답 하나.
 // 응답을 기다리는 동안 꾸며 낸 진행 막대·숫자는 보이지 않는다. 결과가 오면 세 칸 건수를 1초 안에 세어 올린 뒤 결과로 넘긴다
 // (기기에서 '동작 줄이기'를 켜면 세지 않고 바로 넘긴다).
+// 단계 목록 위에는 명장면(v8 HANDOFF 5절 — 자막 '- 모집 공고를 전부 살피거라! -', 40)을 둔다. 예전 벼루 그림 자리.
 import { useEffect, useRef, useState } from "react";
 import type { FindResult, Status3 } from "@/lib/api";
+import Scene from "./Scene";
 
 const COUNT_MS = 900;    // 건수를 세어 올리는 시간
 const SETTLE_MS = 350;   // 다 센 뒤 '결과 정리'를 보이는 시간
@@ -63,7 +65,7 @@ export default function FindWait({ connected, result, onDone }: { connected: boo
     <section data-testid="find-wait" aria-labelledby="wait-title"
       className="-mx-4 -my-5 flex min-h-[78svh] flex-col gap-6 px-5 pb-6 pt-12 text-white sm:mx-auto sm:my-0 sm:min-h-[600px] sm:max-w-md sm:rounded-2xl sm:px-7"
       style={{ background: "radial-gradient(ellipse 90% 45% at 85% 30%, rgba(150,30,24,0.5) 0%, rgba(23,12,13,0) 70%), #170C0D" }}>
-      <Inkstone />
+      <Scene text="- 모집 공고를 전부 살피거라! -" size={40} />
       <h1 id="wait-title" className="text-center text-2xl font-black leading-snug tracking-tight" data-testid="wait-title">
         {total !== null ? `모집 중인 공고 ${total}건 확인 중` : "모집 중인 공고 확인 중"}
       </h1>
@@ -139,25 +141,4 @@ function Mark({ state }: { state: State }) {
     );
   }
   return <span role="img" aria-label="대기" className="h-[22px] w-[22px] shrink-0 rounded-full border-[1.5px] border-dashed border-[#6B5A4A]" />;
-}
-
-/** 먹을 가는 벼루(시안) — 움직임 줄이기면 멈춘 그림 */
-function Inkstone() {
-  return (
-    <svg width="220" height="132" viewBox="0 0 220 132" role="img" aria-label="먹을 가는 중" className="self-center">
-      <ellipse cx="110" cy="121" rx="96" ry="7" fill="#000000" opacity="0.55" />
-      <path d="M14 66 Q14 56 26 56 H194 Q206 56 206 66 V100 Q206 112 194 112 H26 Q14 112 14 100 Z" fill="#1B1A1E" />
-      <rect x="14" y="44" width="192" height="44" rx="16" fill="#3A3940" stroke="#55545C" strokeWidth="1.2" />
-      <ellipse cx="88" cy="66" rx="58" ry="14" fill="#2A292F" />
-      <ellipse cx="88" cy="66" rx="40" ry="9" fill="#151418" opacity="0.85" />
-      <ellipse cx="170" cy="66" rx="22" ry="11" fill="#070708" />
-      <ellipse cx="170" cy="66" rx="20" ry="9.5" fill="none" stroke="#6A6A74" strokeWidth="1.2" className="ccj-ripple" />
-      <ellipse cx="170" cy="66" rx="20" ry="9.5" fill="none" stroke="#6A6A74" strokeWidth="1.2" className="ccj-ripple" style={{ ["--d" as string]: ".9s" }} />
-      <g className="ccj-grind">
-        <rect x="78" y="4" width="20" height="62" rx="2" fill="#141414" stroke="#3A3A3A" strokeWidth="1" />
-        <rect x="78" y="12" width="20" height="6" fill="#C99A45" />
-        <rect x="82" y="24" width="12" height="26" rx="1" fill="none" stroke="#C99A45" strokeWidth="0.8" opacity="0.7" />
-      </g>
-    </svg>
-  );
 }

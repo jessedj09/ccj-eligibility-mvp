@@ -42,6 +42,9 @@ test("새로 찾으면 기다림 화면 — 단계는 실제 응답으로 넘어
   await expect(page.getByTestId("wait-counts")).toHaveCount(0);                    // 결과 전에는 건수·진행 막대가 없다
   await expect(wait.getByRole("progressbar")).toHaveCount(0);
   await expect(wait).toContainText("처음 접속하면 1분 정도 걸릴 수 있어요");
+  const scene = wait.getByTestId("scene");                                          // v8 명장면 — 제목·단계 목록 위
+  await expect(scene).toHaveAttribute("aria-label", "포청천 실루엣 장면 — 자막: - 모집 공고를 전부 살피거라! -");
+  expect((await scene.boundingBox())!.y).toBeLessThan((await page.getByTestId("wait-title").boundingBox())!.y);
   const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(over).toBeLessThanOrEqual(1);
 
@@ -78,6 +81,8 @@ test("기기에서 '동작 줄이기'를 켜면 세어 올리지 않고 결과�
   await walkSteps(page);
   await page.getByTestId("step-next").click();
   await expect(page.getByTestId("find-wait")).toBeVisible();
+  for (const c of [".ccj-push", ".ccj-sub"])                                         // 명장면도 멈춘다
+    expect(await page.getByTestId("scene").locator(c).evaluate((el) => getComputedStyle(el).animationName)).toBe("none");
   await expect.poll(() => find.sent.length).toBe(1);
   await page.clock.pauseAt(Date.now() + 2_000);                                     // 시계를 멈춰 둬도
   find.release();
