@@ -17,6 +17,7 @@ test("첫 화면: 제목과 문 두 개, 결과 예시, 이용 방법·판정 �
   await expect(page.getByTestId("door-court")).toContainText("공고문 PDF 올리기");
   await expect(page.getByRole("searchbox")).toHaveCount(0);                                  // 검색 칸은 두지 않는다(12-12 사용자 결정)
   await expect(page.getByTestId("landing-sample")).toContainText("결과 예시");
+  await expect(page.getByTestId("landing-sample")).toContainText("가상 공고");                 // 실제 공고 이름에 지어낸 판정을 붙이지 않는다(12-12)
   await expect(page.getByRole("img", { name: "판결 완료 인장" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "이용 방법" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "공고문 원문을 기준으로 판정해요" })).toBeVisible();
