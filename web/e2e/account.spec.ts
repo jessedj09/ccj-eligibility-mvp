@@ -61,7 +61,10 @@ test("회원가입부터 탈퇴까지 — 내 조건 저장·대표·흥신소�
   await expect(page.getByTestId("find-list")).toBeVisible();            // 저장한 조건이면 바로 목록(2026-11-11 흥신소 주 흐름)
 
   // 로그아웃 → '내 조건' 링크가 사라지고, /me로 바로 오면 로그인 화면으로 → 다시 로그인하면 돌아온다
-  await page.getByTestId("account-nav").getByRole("button", { name: "로그아웃" }).click();
+  if (info.project.name === "mobile-chromium") {                                   // 휴대폰 아래 메뉴에는 로그아웃이 없다 — 내 조건 화면에서(v5 F3-3c)
+    await page.getByTestId("nav-profile").click();
+    await page.getByTestId("me-logout").click();
+  } else await page.getByTestId("account-nav").getByRole("button", { name: "로그아웃" }).click();
   await expect(page.getByTestId("account-nav")).toContainText("로그인");
   await expect(page.getByTestId("nav-profile")).toHaveCount(0);
   await page.goto("/me");

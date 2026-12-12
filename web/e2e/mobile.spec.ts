@@ -91,3 +91,32 @@ test("상단: 로고와 대표 메뉴(흥신소·재판소 — 텍스트만, v5)
   await expect(page.getByRole("heading", { name: "로그인" })).toBeVisible();
   await noSideScroll(page);
 });
+
+// v5 F3-3c(12-12 사용자 결정): 휴대폰은 앱처럼 아래 메뉴(흥신소·재판소·로그인) — 머리띠에는 로고만, 넓은 화면은 그대로 머리띠 메뉴
+test("휴대폰: 메뉴는 화면 아래 3칸(흥신소·재판소·로그인)에 붙어 있고, 머리띠에는 로고만 — 바닥글과 입력 단계 버튼을 가리지 않는다", async ({ page, isMobile }) => {
+  await page.goto("/court");
+  const nav = page.getByTestId("site-nav");
+  const vh = page.viewportSize()!.height;
+  const box = (await nav.boundingBox())!;
+  if (!isMobile) {                                                                   // 넓은 화면: 머리띠 안
+    const head = (await page.locator("header").boundingBox())!;
+    expect(box.y + box.height).toBeLessThanOrEqual(head.y + head.height);
+    return;
+  }
+  expect(Math.round(box.y + box.height)).toBe(vh);                                  // 화면 맨 아래
+  await expect(nav.getByRole("link")).toHaveText(["흥신소", "재판소", "로그인"]);
+  await expect(nav.getByRole("link", { name: "재판소" })).toHaveAttribute("aria-current", "page");
+  expect((await page.locator("header").boundingBox())!.height).toBeLessThanOrEqual(60);   // 머리띠는 로고 한 줄
+  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));          // 바닥글 마지막 줄이 메뉴 위에 보인다
+  await page.waitForTimeout(200);
+  const last = (await page.getByRole("link", { name: "개인정보처리방침" }).boundingBox())!;
+  expect(last.y + last.height).toBeLessThanOrEqual((await nav.boundingBox())!.y);
+
+  await nav.getByRole("link", { name: "흥신소" }).click();                           // 입력 단계의 '다음'은 메뉴 바로 위
+  await expect(nav.getByRole("link", { name: "흥신소" })).toHaveAttribute("aria-current", "page");
+  const next = (await page.getByTestId("step-next").boundingBox())!;
+  expect(next.y + next.height).toBeLessThanOrEqual((await nav.boundingBox())!.y);
+  await nav.getByRole("link", { name: "로그인" }).click();
+  await expect(page).toHaveURL(/\/login\?next=%2Ffind/);
+  await expect(nav.getByRole("link", { name: "로그인" })).toHaveAttribute("aria-current", "page");
+});

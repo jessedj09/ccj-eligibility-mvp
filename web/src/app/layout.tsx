@@ -36,16 +36,20 @@ const OFFICIAL = [
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
     <html lang="ko" className={`${noto.variable} ${dokdo.variable} ${songMyung.variable}`}>
-      <body className="flex min-h-screen flex-col bg-hwaseonji text-ink antialiased">
+      {/* 휴대폰은 아래 메뉴 높이(70px + 기기 아래 여백)만큼 비워 둔다 — 바닥글·마지막 내용이 가려지지 않게 */}
+      <body className="flex min-h-screen flex-col bg-hwaseonji pb-[calc(70px+env(safe-area-inset-bottom))] text-ink antialiased sm:pb-0">
         <header className="bg-meok text-white">
-          <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-4 px-4 sm:gap-x-9 sm:min-h-[76px] sm:flex-nowrap sm:px-8">
-            <Link href="/" className="flex min-h-[60px] items-center" aria-label={`${SERVICE} — ${TAGLINE}`}>
+          <div className="mx-auto flex max-w-7xl items-center gap-x-9 px-4 sm:min-h-[76px] sm:px-8">
+            <Link href="/" className="flex min-h-[56px] items-center sm:min-h-[60px]" aria-label={`${SERVICE} — ${TAGLINE}`}>
               <BrandMark />
             </Link>
-            <div className="order-3 w-full border-t border-white/10 sm:order-none sm:flex sm:w-auto sm:flex-1 sm:justify-end sm:border-0">
-              <MainNav />
+            {/* 메뉴 — 넓은 화면은 머리띠 오른쪽, 휴대폰은 화면 아래 고정 3칸(흥신소·재판소·로그인/내 조건, v5 F3-3c 12-12 사용자 결정) */}
+            <div data-testid="site-nav"
+              className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-3 border-t border-[#3A2A20] bg-meok px-2 pb-[calc(10px+env(safe-area-inset-bottom))] pt-1
+                sm:static sm:z-auto sm:flex sm:flex-1 sm:items-center sm:gap-x-9 sm:border-0 sm:bg-transparent sm:p-0">
+              <div className="col-span-2 sm:flex sm:flex-1 sm:justify-end"><MainNav /></div>
+              <AccountNav />
             </div>
-            <div className="ml-auto sm:ml-0"><AccountNav /></div>
           </div>
         </header>
         <ServerWaking />
