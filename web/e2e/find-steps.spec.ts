@@ -346,7 +346,7 @@ test("추가 질문에 맞벌이 여부가 나오면 '예 / 아니오 / 잘 모�
   expect(bodies[2].profile.common.has_subscription_account).toBeNull();               // 묻지 않은 청약통장은 계속 모름
   const sub = q3.getByRole("radiogroup", { name: "지금 청약통장이 있나요?" });
   await expect(sub.getByRole("radio", { name: "잘 모르겠어요" })).toHaveAttribute("aria-checked", "true");
-  await expect(sub).toHaveAccessibleDescription("임대는 보통 입주 전까지 가입하면 돼요. 분양은 공고일 기준으로 봐요.");   // 분양은 입주 전 가입으로 안 됨(사용자 결정 12-13)
+  await expect(sub).toHaveAccessibleDescription("행복주택은 보통 입주 전까지 가입하면 돼요. 분양·공공임대는 공고일 기준으로 봐요.");   // 분양·공공임대는 입주 전 가입으로 안 됨(사용자 결정 (B) 12-13)
 });
 
 // 실제 서버 그대로(응답을 바꾸지 않음): 2인 부부·월 650만에 자산·차까지 넣고 맞벌이만 모르면 서버가 '맞벌이 여부'를 묻는다(갈리는 공고가 있을 때만).
