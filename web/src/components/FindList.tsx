@@ -76,7 +76,7 @@ function Status({ c, labels }: { c: FindCard; labels: Record<Status3, string> })
         </span>
       )}
       {n && (upload ? (
-        <Link href={`/?from=${encodeURIComponent(c.title)}`} data-testid="card-upload" className="text-sm text-amber-900 underline underline-offset-2 hover:text-amber-950">
+        <Link href={`/court?from=${encodeURIComponent(c.title)}`} data-testid="card-upload" className="text-sm text-amber-900 underline underline-offset-2 hover:text-amber-950">
           {n.text}
         </Link>
       ) : <span className="text-sm text-amber-900" data-testid="card-next">{n.text}</span>)}

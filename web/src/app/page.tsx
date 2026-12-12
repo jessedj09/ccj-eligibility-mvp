@@ -1,341 +1,168 @@
-"use client";
-// 공고 판정(메인) — 공고문 PDF를 올려 계층을 정하고, 필요한 정보만 넣어 판정한다. PC는 2단, 휴대폰은 1단.
-// '목록에서 고르기'(등록 공고 고르기)는 베타 A단계(12-08 사용자 지시)에서 뺐다 — 등록 공고가 모두 마감이라 쓸 일이 없었다.
+// 첫 화면(v5 F2 — 12-12 사용자 승인 시안 v5-Landing·v5-Landing-mobile).
+// 문 두 개: 흥신소(/find)와 재판소(/court). 재판소 문에는 검색 칸 없이 PDF 올리기만 둔다(12-12 사용자 결정).
+// '지금 모집 중' 구역은 뒷단 B3(GET /live/summary)이 병합되면 붙인다.
+// 움직임(2초 안): 제목 붓질 → 문 → 결과 예시 → 도장. 기기에서 '동작 줄이기'를 켜면 globals.css가 모두 멈춘다.
 import Link from "next/link";
-import { useEffect, useMemo, useRef, useState } from "react";
-import ProfileForm, { initialValues, toProfile, type Values } from "@/components/ProfileForm";
-import UploadProgress from "@/components/UploadProgress";
-import ResultView from "@/components/ResultView";
-import {
-  evaluate, getForm, upload,
-  type Form, type Result, type Target, type UnsupportedLayer, type UploadResult,
-} from "@/lib/api";
-import { loadKept } from "@/lib/findKeep";
-import { reveal, revealOnNarrow } from "@/lib/reveal";
+import type { CSSProperties } from "react";
 
-type Picked = { target: Target; title: string; layers: string[]; unsupported: UnsupportedLayer[] };
+const d = (s: number) => ({ "--d": `${s}s` }) as CSSProperties;
 
-const READING = "공고문을 읽고 분석하는 중입니다…";
-const MAX_MB = 20;   // 서버 한도(api/main.py MAX_UPLOAD)와 같다 — 넘으면 올리기 전에 알린다(피드백 A6)
+const TONE = {
+  ok: { label: "지원 가능", text: "text-ok", bg: "bg-ok-bg" },
+  chk: { label: "확인 필요", text: "text-chk", bg: "bg-chk-bg" },
+  no: { label: "지원 어려움", text: "text-no", bg: "bg-no-bg" },
+} as const;
 
-/** 기다린 시간(초) — 큰 공고문은 읽는 데 오래 걸려 멈춘 것처럼 보이지 않게. */
-const card = "rounded-lg border border-slate-200 bg-white p-4 shadow-sm";
+// 결과 예시(시안 그대로) — 실제 판정이 아니라 화면 모양을 보여 주는 예시다
+const SAMPLE_COUNTS = [["ok", 1], ["chk", 22], ["no", 9]] as const;
+const SAMPLE_ROWS = [
+  ["동해천곡5단지 50년 공공임대", "ok"],
+  ["서울가좌·휘경 행복주택", "chk"],
+  ["의왕월암 신혼희망타운 행복주택", "no"],
+] as const;
 
-function Identified({ up, confirmed, onConfirm }: { up: UploadResult; confirmed: boolean; onConfirm: (v: boolean) => void }) {
-  const j = up.judge;
-  const id = up.identification;
-  const windows = id.windows.length > 0 && (
-    <p className="mt-2 text-xs text-slate-600">
-      청약 접수기간: {id.windows.map((w) => `${w.start.replace("T", " ")} ~ ${w.end.replace("T", " ")} (p.${w.page})`).join(" / ")}
-    </p>
-  );
-  if (j.by === "registered")
-    return (
-      <div className="text-sm" data-testid="ident">
-        <p>📄 올린 공고문 = 등록 공고 <b>{j.notice_id} {j.title}</b></p>
-        <p className="mt-1 text-xs text-slate-600">원문 파일 일치 — 검증된 규칙으로 판정합니다.</p>
-      </div>
-    );
-  if (j.by === "confirm")
-    return (
-      <div className="space-y-2 text-sm" data-testid="ident">
-        <p>📄 {id.reason}</p>
-        <label className="flex items-center gap-2 font-medium">
-          <input type="checkbox" checked={confirmed} onChange={(e) => onConfirm(e.target.checked)} />
-          등록 공고 {j.notice_id} 원문 기준으로 판정하기
-        </label>
-        <p className="text-xs text-slate-600">같은 공고를 다시 내려받은 파일이면 결과가 같습니다. 정정 공고면 다를 수 있습니다.</p>
-      </div>
-    );
-  const correction = id.corrects && (
-    <p className="text-xs text-amber-800" data-testid="correction">
-      등록 공고 {id.corrects}의 정정 공고로 보입니다(파일 이름). 조건이 바뀌었을 수 있어 등록된 규칙이 아니라 이 파일로 판단합니다.
-    </p>
-  );
-  if (j.by === "analysis")
-    return (
-      <div className="text-sm" data-testid="ident">
-        <p>📄 올린 공고문: <b>{j.program}</b> · 공고일 {j.announcement_date}</p>
-        <p className="mt-1 text-xs text-slate-600">공고문 원문에서 조건을 읽어 판정합니다.</p>
-        {correction}
-        {windows}
-      </div>
-    );
-  // '판정하지 않음'은 '지원 불가'와 다르다 — 빨강 대신 회색 ➖(피드백 A2)
+const HOW = ["조건 입력", "추가 질문 답하기", "결과 확인"];
+const ENGINE = ["공고문 받기", "글자·표 읽기", "자격 조건 찾기", "원문과 대조", "기타 조항 확인"];
+const PROMISES = ["정보가 부족하면 '확인 필요'로 표시", "판정 근거에 공고문 쪽수 표시"];
+
+function Stamp({ className, style }: { className: string; style: CSSProperties }) {
   return (
-    <div className="space-y-1 rounded-md border-l-4 border-slate-400 bg-slate-50 p-3 text-sm" data-testid="ident">
-      <p className="font-semibold text-slate-800" data-testid="none-title">➖ 판정하지 않음 <span className="font-normal text-slate-500">(지원 불가라는 뜻이 아닙니다)</span></p>
-      <p className="text-slate-700" data-testid="none-reason">{j.reason}</p>
-      {correction}
-      {j.supported_programs && j.supported_programs.length > 0 && (
-        <p className="text-xs text-slate-600">
-          새 공고 자동 판정 지원 사업: {j.supported_programs.join(", ")}. 다른 사업은 판정 틀을 만드는 대로 차례로 추가합니다(사업별 검증 상태는 이용 안내에서 볼 수 있습니다).
-        </p>
-      )}
-      {(id.program || id.announcement) && (
-        <p className="text-xs text-slate-600">
-          {[id.issuer, id.program].filter(Boolean).join(" ")} {id.announcement && `· 공고일 ${id.announcement}`}
-        </p>
-      )}
-      {windows}
-    </div>
+    <svg viewBox="0 0 74 74" role="img" aria-label="판결 완료 인장" className={`ccj-stamp overflow-visible font-brush ${className}`} style={style}>
+      <rect x="3" y="3" width="68" height="68" rx="5" fill="none" stroke="#C0281E" strokeWidth="2" className="ccj-ring" style={d(1.78)} />
+      <rect x="3" y="3" width="68" height="68" rx="5" fill="none" stroke="#C0281E" strokeWidth="3.4" />
+      <rect x="8.5" y="8.5" width="57" height="57" rx="2" fill="none" stroke="#C0281E" strokeWidth="1.1" />
+      <text x="37" y="34" textAnchor="middle" fontSize="27" fill="#C0281E">판결</text>
+      <text x="37" y="59" textAnchor="middle" fontSize="27" fill="#C0281E">완료</text>
+    </svg>
   );
 }
 
-export default function Home() {
-  const [up, setUp] = useState<UploadResult | null>(null);
-  const [busy, setBusy] = useState("");
-  const [uploadBytes, setUploadBytes] = useState(0);
-  const [error, setError] = useState("");
-  const [confirmed, setConfirmed] = useState(false);
-  const [picked, setPicked] = useState<Picked | null>(null);
-  const [layer, setLayer] = useState("");
-  const [form, setForm] = useState<Form | null>(null);
-  const [values, setValues] = useState<Values>({});
-  const [result, setResult] = useState<Result | null>(null);
-  const [judgedProfile, setJudgedProfile] = useState<Record<string, unknown> | null>(null);
-  const formRef = useRef<HTMLDivElement>(null);
-  const resultRef = useRef<HTMLDivElement>(null);
-  const errorRef = useRef<HTMLParagraphElement>(null);
-
-  const [fromNotice, setFromNotice] = useState("");     // 흥신소 예비 판정 카드에서 '공고문 올리면 바로 확정'으로 왔을 때
-  const [canBack, setCanBack] = useState(false);       // 이 탭에 흥신소 조회가 남아 있을 때만 '결과로 돌아가기' — 새 탭·받은 주소면 돌아갈 결과가 없다
-  useEffect(() => {
-    setFromNotice(new URLSearchParams(window.location.search).get("from") ?? "");
-    setCanBack(loadKept()?.ran === true);
-  }, []);
-  useEffect(() => revealOnNarrow(formRef.current), [form]);
-  useEffect(() => reveal(resultRef.current), [result]);
-  useEffect(() => reveal(errorRef.current), [error]);
-
-  function reset() {
-    setPicked(null);
-    setLayer("");
-    setForm(null);
-    setResult(null);
-    setError("");
-  }
-
-  async function onFile(file: File | undefined) {
-    if (!file) return;
-    reset();
-    setUp(null);
-    setConfirmed(false);
-    if (file.size > MAX_MB * 1024 * 1024) {
-      setError(`파일이 너무 큽니다(${(Math.ceil(file.size / 1024 / 1024 * 10) / 10).toFixed(1)}MB). 공고문 PDF는 ${MAX_MB}MB까지 올릴 수 있습니다.`);
-      return;
-    }
-    setUploadBytes(file.size);
-    setBusy(READING);
-    try {
-      const r = await upload(file);
-      setUp(r);
-      const j = r.judge;
-      if (j.by === "registered")
-        setPicked({ target: { notice_id: j.notice_id }, title: j.title, layers: j.layers, unsupported: j.unsupported_layers });
-      else if (j.by === "analysis")
-        setPicked({ target: { sha256: r.sha256 }, title: j.program, layers: j.layers, unsupported: [] });
-    } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      setBusy("");
-    }
-  }
-
-  function onConfirm(v: boolean) {
-    setConfirmed(v);
-    reset();
-    if (v && up && up.judge.by === "confirm") {
-      const j = up.judge;
-      setPicked({ target: { notice_id: j.notice_id }, title: j.title, layers: j.layers, unsupported: j.unsupported_layers });
-    }
-  }
-
-  async function onLayer(l: string) {
-    if (!picked) return;
-    setLayer(l);
-    setForm(null);
-    setResult(null);
-    setError("");
-    if (picked.unsupported.some((u) => u.name === l)) return;   // 아직 지원하지 않는 계층 — 안내만
-    try {
-      const f = await getForm(picked.target, l);
-      setForm(f);
-      setValues(initialValues(f));
-    } catch (e) {
-      setError((e as Error).message);
-    }
-  }
-
-  async function onJudge() {
-    if (!picked || !form) return;
-    const { profile, facts, errors } = toProfile(form, values);
-    if (errors.length) {
-      setError(errors.join(" "));
-      return;
-    }
-    setError("");
-    setBusy("판정하는 중입니다…");
-    try {
-      setResult(await evaluate(picked.target, layer, profile, facts));
-      setJudgedProfile(profile);
-    } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      setBusy("");
-    }
-  }
-
-  const unsupported = picked?.unsupported.find((u) => u.name === layer);
-
-  // 피드백 B1: '보류 — 추가 정보 필요'를 질문으로 — 정보 부족 조건이 읽는 항목 중 이번에 '모름'으로 보낸 것만 다시 묻는다
-  const ask = useMemo(() => {
-    if (!result || !form || result.verdict !== "NEEDS_INFO" || !result.questions?.length || !judgedProfile) return null;
-    const names = new Set(result.questions.flatMap((q) => q.fields));
-    const fields = form.fields.filter((f) => names.has(f.name) && f.type !== "age" &&
-      (judgedProfile[f.name] === null || judgedProfile[f.name] === undefined));
-    if (!fields.length) return null;
-    const asked = new Set(fields.map((f) => f.name));
-    // 순위·유형마다 같은 조건(소득·자산 등)이 되풀이되므로 설명이 같은 것은 한 번만
-    const seen = new Set<string>();
-    const items = result.questions.filter((q) => q.fields.some((x) => asked.has(x)) && !seen.has(q.description) &&
-      Boolean(seen.add(q.description)));
-    return { form: { ...form, fields, notes: [] }, items };
-  }, [result, form, judgedProfile]);
-
-  /** 판정 결과 보관(피드백 B2) — 입력·결과·판정 근거의 판을 이 기기에 파일로. 서버에는 남지 않는다. */
-  function saveResult() {
-    if (!result) return;
-    const file = { format: "ccj-result/1", basis: result.basis, notice: picked?.title, input: judgedProfile, result };
-    const blob = new Blob([JSON.stringify(file, null, 2)], { type: "application/json" });
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
-    a.download = `판정결과_${result.basis?.notice_id ?? "올린공고"}_${layer}_${(result.basis?.judged_at ?? "").slice(0, 10)}.json`;
-    a.click();
-    URL.revokeObjectURL(a.href);
-  }
-
+export default function Landing() {
   return (
-    <div className="space-y-5">
-    <h1 className="text-xl font-bold sm:text-2xl">재판소 <span className="text-base font-medium text-slate-500">공고문 올리고 지원 자격 판정</span></h1>
-    {fromNotice && (
-      <p className="rounded-md border border-blue-200 bg-blue-50 p-3 text-sm text-blue-900" data-testid="from-notice">
-        &lsquo;{fromNotice}&rsquo; 공고문 PDF를 공식 공고 페이지에서 내려받아 올리면 바로 확정 판정합니다. 한 번 올라온 공고는 분석이 저장돼
-        흥신소 목록에서도 모두 &lsquo;이 공고문 기준&rsquo;으로 바뀝니다.
-        {canBack && <>{" "}<Link href="/find" className="font-medium underline hover:text-blue-700" data-testid="back-to-find">← 흥신소 결과로 돌아가기</Link></>}
-      </p>
-    )}
-    <div className="grid grid-cols-1 gap-6 lg:grid-cols-[22rem_1fr] lg:gap-8">
-      <aside className="space-y-4">
-        <div className={card}>
-          <h2 className="mb-3 text-base font-semibold">1. 공고문 올리기</h2>
-          <div className="space-y-3">
-            <label className="flex cursor-pointer flex-col items-center justify-center rounded-md border-2 border-dashed border-slate-300 px-4 py-6 text-center text-sm text-slate-600 hover:border-blue-500 hover:bg-blue-50"
-              onDragOver={(e) => e.preventDefault()}
-              onDrop={(e) => { e.preventDefault(); onFile(e.dataTransfer.files[0]); }}>
-              <span className="font-medium text-slate-800">공고문 PDF를 끌어 놓거나 눌러서 고르세요</span>
-              <span className="mt-1 text-xs">LH 청약플러스·SH 인터넷청약의 입주자모집공고문 PDF({MAX_MB}MB까지)</span>
-              <input type="file" accept="application/pdf,.pdf" className="hidden" data-testid="pdf-input"
-                onChange={(e) => onFile(e.target.files?.[0])} />
-            </label>
-            {up && <Identified up={up} confirmed={confirmed} onConfirm={onConfirm} />}
+    <>
+      <section aria-label="첫 화면" className="relative overflow-hidden text-white"
+        style={{ background: "linear-gradient(180deg,#0F0C0B 0%,#0F0C0B 55%,#2A160E 82%,#5A2E16 100%)" }}>
+        <div className="relative mx-auto flex max-w-7xl flex-wrap items-center gap-x-16 gap-y-6 px-4 pt-5 sm:gap-y-12 sm:px-8 sm:pb-28 sm:pt-11">
+          <div className="flex min-w-0 flex-[1_1_640px] flex-col gap-4 sm:gap-[30px]">
+            <h1 className="flex flex-col gap-1 px-1 sm:gap-1.5 sm:px-0">
+              <span className="text-[22px] font-black leading-tight tracking-[-0.03em] text-[#EDE6DA] sm:text-[40px]">지원 가능한 공고,</span>
+              <span className="ccj-brush font-brush text-[58px] font-normal leading-none text-white sm:text-[88px]">
+                포청천이 <br className="sm:hidden" />가려 드립니다
+              </span>
+            </h1>
+
+            <div className="grid gap-3.5 sm:gap-4" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(min(300px, 100%), 1fr))" }}>
+              <Link href="/find" data-testid="door-find"
+                className="ccj-door ccj-in flex flex-col gap-1.5 rounded-[14px] border border-[#A8823A] p-4 text-white shadow-[0_18px_44px_rgba(0,0,0,0.45)] sm:min-h-[220px] sm:gap-2.5 sm:rounded-2xl sm:p-[22px]"
+                style={{ ...d(0.5), background: "linear-gradient(160deg,#8E3B24 0%,#6E2A1A 55%,#4A1A10 100%)" }}>
+                <span className="flex flex-wrap items-baseline gap-x-2.5 gap-y-2 sm:flex-col sm:items-start">
+                  <span className="font-brush text-[27px] leading-none text-geum-ink sm:text-[32px]">흥신소</span>
+                  <span className="text-lg font-black leading-snug tracking-[-0.02em] sm:text-[23px]">어떤 공고에 <br className="hidden sm:inline" />지원할 수 있을까?</span>
+                </span>
+                <span className="mt-1.5 flex min-h-12 items-center justify-center gap-1.5 rounded-[10px] bg-geum-btn text-base font-black text-[#2A140C] sm:mt-auto sm:min-h-[50px]">
+                  내 조건으로 찾기 <span className="ccj-arrow" aria-hidden="true">→</span>
+                </span>
+              </Link>
+
+              <Link href="/court" data-testid="door-court"
+                className="ccj-door ccj-in flex flex-col gap-1.5 rounded-[14px] border border-[#5A4630] bg-meok-2 p-4 text-white sm:min-h-[220px] sm:gap-2.5 sm:rounded-2xl sm:p-[22px]"
+                style={d(0.6)}>
+                <span className="flex flex-wrap items-baseline gap-x-2.5 gap-y-2 sm:flex-col sm:items-start">
+                  <span className="font-brush text-[27px] leading-none text-geum-ink sm:text-[32px]">재판소</span>
+                  <span className="text-lg font-black leading-snug tracking-[-0.02em] sm:text-[23px]">이 공고, <br className="hidden sm:inline" />나도 될까?</span>
+                </span>
+                <span className="mt-1.5 flex min-h-12 items-center justify-center gap-1.5 rounded-[10px] border border-geum-ink/70 text-base font-bold text-geum-ink sm:mt-auto sm:min-h-[50px]">
+                  공고문 PDF 올리기 <span className="ccj-arrow" aria-hidden="true">→</span>
+                </span>
+              </Link>
+            </div>
+          </div>
+
+          {/* 결과 예시 — PC는 오른쪽 종이, 휴대폰은 화면 아래로 붙는 판(목록 줄은 PC만) */}
+          <div className="-mx-4 min-w-0 flex-[1_1_100%] sm:mx-0 sm:flex-[0_1_380px]">
+            <div className="ccj-in" style={d(0.7)}>
+              <div className="ccj-thud relative flex flex-col gap-2.5 border-t-[5px] border-jadan px-4 pb-[18px] pt-3.5 text-ink shadow-[0_-10px_40px_rgba(0,0,0,0.4)] sm:gap-3.5 sm:rounded sm:border-t-[6px] sm:px-6 sm:pb-[22px] sm:pt-[26px] sm:shadow-[0_30px_70px_rgba(0,0,0,0.55)]"
+                style={{ ...d(1.78), background: "linear-gradient(180deg,#FBF8F2 0%,#F1EBDF 100%)" }}
+                data-testid="landing-sample">
+                <Stamp className="absolute right-4 top-2.5 h-12 w-12 sm:right-3.5 sm:top-4 sm:h-[76px] sm:w-[76px]" style={d(1.5)} />
+                <p className="flex flex-col gap-0.5 pr-16 sm:gap-1 sm:pr-[84px]">
+                  <span className="text-sm font-bold sm:text-[15px]">결과 예시</span>
+                  <span className="text-xs text-ink-soft sm:text-[13px]">33세 · 신혼 · 서울 · 월 520만</span>
+                </p>
+                <div className="ccj-in grid grid-cols-3 gap-1.5 sm:gap-2" style={d(0.95)}>
+                  {SAMPLE_COUNTS.map(([k, n]) => (
+                    <div key={k} className={`flex flex-col rounded-lg px-2.5 py-2 sm:gap-0.5 sm:p-2.5 ${TONE[k].bg}`}>
+                      <span className={`text-xs font-bold ${TONE[k].text}`}>{TONE[k].label}</span>
+                      <span className={`text-[22px] font-black sm:text-[26px] ${TONE[k].text}`}>{n}</span>
+                    </div>
+                  ))}
+                </div>
+                <ul className="hidden flex-col border-t border-[#DCD2C4] sm:flex">
+                  {SAMPLE_ROWS.map(([title, k], i) => (
+                    <li key={title} className="ccj-in flex items-center justify-between gap-2.5 border-b border-[#E6DDD0] px-0.5 py-3 last:border-b-0" style={d(1.05 + i * 0.1)}>
+                      <span className="text-sm">{title}</span>
+                      <span className={`flex-none rounded-full px-2.5 py-0.5 text-xs font-bold ${TONE[k].text} ${TONE[k].bg}`}>{TONE[k].label}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            </div>
           </div>
         </div>
 
-        {picked && (
-          <div className={card}>
-            <h2 className="mb-3 text-base font-semibold">2. 공급 계층</h2>
-            <div className="flex flex-wrap gap-2">
-              {[...picked.layers, ...picked.unsupported.map((u) => u.name)].map((l) => {
-                const off = picked.unsupported.some((u) => u.name === l);
-                return (
-                  <button key={l} type="button" onClick={() => onLayer(l)}
-                    className={`rounded-full border px-3 py-1 text-sm ${layer === l ? "border-blue-700 bg-blue-700 text-white" : "border-slate-300 bg-white hover:border-blue-500"} ${off ? "text-slate-400" : ""}`}>
-                    {l}{off && " (아직 지원 안 함)"}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        )}
-      </aside>
+        {/* 첫 화면 아래 금빛 물결·세로줄 무늬(PC) */}
+        <div aria-hidden="true" className="absolute inset-x-0 bottom-0 hidden h-[46px] sm:block">
+          <svg width="100%" height="22" className="block">
+            <defs>
+              <pattern id="ccj-wave" width="64" height="22" patternUnits="userSpaceOnUse">
+                <path d="M0 14 Q16 2 32 14 T64 14" fill="none" stroke="#C9A24A" strokeWidth="1.4" opacity="0.7" />
+                <path d="M0 20 Q16 8 32 20 T64 20" fill="none" stroke="#C9A24A" strokeWidth="1" opacity="0.45" />
+              </pattern>
+            </defs>
+            <rect width="100%" height="22" fill="url(#ccj-wave)" />
+          </svg>
+          <div className="h-6" style={{ background: "repeating-linear-gradient(90deg, rgba(201,162,74,0.55) 0 2px, transparent 2px 11px)" }} />
+        </div>
+      </section>
 
-      <div className="space-y-6">
-        {busy === READING && <UploadProgress bytes={uploadBytes} />}
-        {busy && busy !== READING && (
-          <p className="rounded-md bg-blue-50 px-4 py-3 text-sm text-blue-900" role="status" data-testid="busy">{busy}</p>
-        )}
-        {error && <p ref={errorRef} className="scroll-mt-4 rounded-md bg-red-50 px-4 py-3 text-sm text-red-800" role="alert">{error}</p>}
-        {!picked && !busy && (
-          <div className={`${card} text-sm text-slate-600`}>
-            <span className="hidden lg:inline">왼쪽</span><span className="lg:hidden">위</span>에서 공고문 PDF를 올리면, 그 공고의 공급 계층과 필요한 입력 항목이
-            나옵니다.
-          </div>
-        )}
-        {picked && !layer && (
-          <div className={`${card} text-sm text-slate-600`}>
-            <span className="hidden lg:inline">왼쪽</span><span className="lg:hidden">위</span>에서 공급 계층을 고르세요.
-          </div>
-        )}
-        {unsupported && (
-          <div className={`${card} text-sm`}>
-            <b>{unsupported.name}</b> 계층은 이 공고에 있지만{unsupported.page ? ` (공고문 p.${unsupported.page})` : ""} 아직 판정을
-            지원하지 않습니다. {unsupported.note}
-          </div>
-        )}
-        {form && (
-          <div ref={formRef} className={`${card} scroll-mt-4`}>
-            <div className="mb-4 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-              <h2 className="text-base font-semibold">3. 내 정보 — {picked?.title} · {layer}</h2>
-              <span className="text-xs text-slate-500">공고일 {form.announcement_date} 기준으로 계산합니다</span>
-            </div>
-            <ProfileForm form={form} values={values} onChange={setValues} />
-            <div className="mt-6 flex justify-end">
-              <button type="button" onClick={onJudge} disabled={Boolean(busy)}
-                className="w-full rounded-md bg-blue-700 px-6 py-2.5 text-sm font-semibold text-white hover:bg-blue-800 disabled:opacity-50 sm:w-auto">
-                판정하기
-              </button>
-            </div>
-          </div>
-        )}
-        {result && (
-          <div ref={resultRef} className={`${card} scroll-mt-4`}>
-            <div className="mb-4 flex flex-wrap items-baseline justify-between gap-2">
-              <h2 className="text-base font-semibold">4. 판정 결과</h2>
-              <button type="button" onClick={saveResult} data-testid="save-result"
-                className="rounded-md border border-slate-300 px-3 py-1 text-xs text-slate-700 hover:border-blue-500">
-                결과 파일로 저장
-              </button>
-            </div>
-            <ResultView result={result} source={picked && "notice_id" in picked.target ? "registered" : "analysis"} />
-          </div>
-        )}
-        {ask && (
-          <div className={`${card} border-amber-300`} data-testid="questions">
-            <h2 className="mb-1 text-base font-semibold">이것만 알려 주시면 바로 판정합니다</h2>
-            <p className="mb-3 text-xs text-slate-600">
-              아래 항목을 &lsquo;모름&rsquo;으로 두어 판정을 미뤘습니다. 아는 대로 답하고 다시 판정하세요. 해석이 필요한 조건(수동 확인)은
-              공고 기관에 문의해야 합니다.
-            </p>
-            <details className="mb-4 text-sm text-slate-700" open={ask.items.length <= 4}>
-              <summary className="cursor-pointer text-xs font-medium text-slate-600">판정을 미룬 조건 {ask.items.length}개 보기</summary>
-              <ul className="mt-2 space-y-1">
-                {ask.items.map((q) => (
-                  <li key={q.rule_id}>· {q.description} <span className="text-xs text-slate-500">(근거: {q.source_ref})</span></li>
-                ))}
-              </ul>
-            </details>
-            <ProfileForm form={ask.form} values={values} onChange={setValues} asking />
-            <div className="mt-4 flex justify-end">
-              <button type="button" onClick={onJudge} disabled={Boolean(busy)} data-testid="rejudge"
-                className="w-full rounded-md bg-amber-600 px-6 py-2.5 text-sm font-semibold text-white hover:bg-amber-700 disabled:opacity-50 sm:w-auto">
-                다시 판정하기
-              </button>
-            </div>
-          </div>
-        )}
-      </div>
-    </div>
-    </div>
+      <section aria-labelledby="how-title" className="mx-auto w-full max-w-7xl px-4 pt-10 sm:px-8">
+        <div className="flex flex-wrap items-center gap-x-10 gap-y-4 border-b border-[#E3DAD0] pb-9">
+          <h2 id="how-title" className="flex-none text-[22px] font-black tracking-[-0.02em]">이용 방법</h2>
+          <ol className="grid flex-[1_1_640px] gap-3" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(min(200px, 100%), 1fr))" }}>
+            {HOW.map((s, i) => (
+              <li key={s} className="flex items-center gap-3 py-1.5">
+                <span className="flex h-[34px] w-[34px] flex-none items-center justify-center rounded-full bg-ink text-[15px] font-black text-geum-ink">{i + 1}</span>
+                <span className="text-[17px] font-bold">{s}</span>
+              </li>
+            ))}
+          </ol>
+        </div>
+      </section>
+
+      <section aria-labelledby="method-title" className="mx-auto flex w-full max-w-7xl flex-col items-center gap-6 px-4 pb-[72px] pt-14 sm:gap-[26px] sm:px-8 sm:pt-16">
+        <div aria-hidden="true" className="rounded-sm border-2 border-geumsa bg-pyeonaek px-8 py-3 shadow-[0_0_0_6px_#3A2416,0_0_0_8px_#A8823A,0_16px_30px_rgba(30,14,15,0.2)] sm:px-12 sm:py-3.5">
+          <span className="font-plaque pl-[0.4em] text-[32px] tracking-[0.4em] text-[#E6C66A] sm:text-[40px]">공명정대</span>
+        </div>
+        <h2 id="method-title" className="mt-2 text-center text-[22px] font-black tracking-[-0.02em] sm:text-[26px]">공고문 원문을 기준으로 판정해요</h2>
+        <ol aria-label="판정 순서" className="flex flex-wrap items-center justify-center gap-2.5">
+          {ENGINE.map((s, i) => (
+            <li key={s} className="flex items-center gap-2.5">
+              <span className="flex items-center gap-2.5 rounded-full border border-[#E3DAD0] bg-white py-2 pl-2 pr-4 sm:py-[9px] sm:pl-[9px] sm:pr-[18px]">
+                <span className="flex h-[26px] w-[26px] items-center justify-center rounded-full bg-ink text-[13px] font-black text-geum-ink">{i + 1}</span>
+                <span className="text-[15px] font-bold sm:text-base">{s}</span>
+              </span>
+              {i < ENGINE.length - 1 && <span aria-hidden="true" className="hidden text-lg text-[#A8823A] sm:inline">→</span>}
+            </li>
+          ))}
+        </ol>
+        <ul className="flex flex-wrap justify-center gap-x-7 gap-y-2.5 text-[15px] font-bold text-[#4A4240]">
+          {PROMISES.map((p) => (
+            <li key={p} className="flex items-center gap-2">
+              <span aria-hidden="true" className="h-2 w-2 rotate-45 bg-inju" />{p}
+            </li>
+          ))}
+        </ul>
+      </section>
+    </>
   );
 }
