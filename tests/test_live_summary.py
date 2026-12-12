@@ -181,8 +181,13 @@ def test_api_sha_only_when_analysis_is_judgeable(monkeypatch):
     monkeypatch.setattr(find, "region_clash", lambda d, row: None)
     monkeypatch.setattr(M, "_draft_for", lambda sha: D())
     monkeypatch.setattr(M, "_paused", lambda d, store: None)
+    monkeypatch.setenv(M.PUBLIC_ENV, "1")
     shas = {c["sha"] for c in _client().get("/live/summary", params={"at": AT.isoformat()}).json()["cards"]}
     assert "a" * 64 in shas
+    monkeypatch.delenv(M.PUBLIC_ENV)               # 자동 판정 공개 전 — /target이 열지 못하므로 카드도 sha 없이(공식 공고로)
+    shas = {c["sha"] for c in _client().get("/live/summary", params={"at": AT.isoformat()}).json()["cards"]}
+    assert shas == {None}
+    monkeypatch.setenv(M.PUBLIC_ENV, "1")
     monkeypatch.setattr(M, "_paused", lambda d, store: "멈춤")
     shas = {c["sha"] for c in _client().get("/live/summary", params={"at": AT.isoformat()}).json()["cards"]}
     assert shas == {None}
@@ -190,3 +195,11 @@ def test_api_sha_only_when_analysis_is_judgeable(monkeypatch):
     monkeypatch.setattr(M, "_draft_for", lambda sha: None)
     shas = {c["sha"] for c in _client().get("/live/summary", params={"at": AT.isoformat()}).json()["cards"]}
     assert shas == {None}
+
+
+def test_api_cache_control(monkeypatch):
+    """첫 화면을 열 때마다 불린다 — 1분 다시 쓰기(검토 권고 12-12)."""
+    import api.main as M
+    monkeypatch.setattr(M, "_live", dict(M._live, t=0.0))
+    r = _client().get("/live/summary", params={"at": AT.isoformat()})
+    assert r.status_code == 200 and r.headers["cache-control"] == "public, max-age=60"

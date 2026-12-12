@@ -11,13 +11,21 @@
   current(지금 대조 중인 곳)는 실제 값을 뽑지 않으므로 늘 None.
 - 작업 기록은 이 프로세스 메모리에만(Render 단일 인스턴스) TTL 동안. 올린 파일은 분석이 끝나면 버린다(작업에 남기지 않음).
 """
+import logging
 import secrets
 import threading
 import time
 from typing import Any, Callable, Dict, List, Optional
 
+log = logging.getLogger("ccj.api")
 TTL = 600                       # 끝난 작업을 남겨 두는 시간(초) — 화면이 결과를 가져갈 여유
-MAX_JOBS = 200                  # 메모리 상한(오래된 것부터 버림)
+MAX_JOBS = 200                  # 메모리 상한(끝난 작업만 오래된 것부터 버림 — 진행 중인 작업은 지우지 않는다)
+MAX_RUNNING = 2                 # 동시에 도는 분석 상한(무료 Render 메모리 — 큰 공고 2건이 한계, 검토 권고 12-12). 넘으면 429
+BUSY = "지금 분석 중인 공고가 많습니다. 잠시 뒤 다시 올려 주세요."
+
+
+class Busy(Exception):
+    """동시 분석 상한에 걸림."""
 
 STAGES = (("receive", "공고문 받기"), ("read", "글자·표 읽기"), ("find", "자격 조건 찾기"),
           ("verify", "원문과 대조"), ("other", "기타 조항 확인"))
@@ -89,8 +97,19 @@ def current() -> Optional[Job]:
 def _sweep(now: float) -> None:
     for k in [k for k, j in _jobs.items() if j.ended is not None and now - j.ended > TTL]:
         del _jobs[k]
-    while len(_jobs) > MAX_JOBS:
-        del _jobs[next(iter(_jobs))]
+    ended = [k for k, j in _jobs.items() if j.ended is not None]     # 넣은 차례 = 오래된 차례
+    while len(_jobs) > MAX_JOBS and ended:
+        del _jobs[ended.pop(0)]
+
+
+def _running() -> int:
+    return sum(1 for j in _jobs.values() if j.ended is None)
+
+
+def busy() -> bool:
+    """동시 분석 상한에 이미 찼나(시작 전 확인 — 실제 자리 잡기는 start_job이 잠금 안에서)."""
+    with _jobs_lock:
+        return _running() >= MAX_RUNNING
 
 
 def start_job(run: Callable[[Job], Any], on_error: Callable[[Exception], Dict]) -> Job:
@@ -99,6 +118,8 @@ def start_job(run: Callable[[Job], Any], on_error: Callable[[Exception], Dict]) 
     job = Job()
     with _jobs_lock:
         _sweep(time.monotonic())
+        if _running() >= MAX_RUNNING:
+            raise Busy(BUSY)
         _jobs[job.id] = job
 
     def work():
@@ -181,6 +202,14 @@ def _found_from_doc(doc: Dict) -> List[Dict[str, Any]]:
     return out
 
 
+def _note(cb, *args) -> None:
+    """단계 기록 — 기록 쪽 오류가 사용자의 분석을 깨지 않게(그 단계 표시만 덜 채워진다, 검토 권고 12-12)."""
+    try:
+        cb(*args)
+    except Exception:                    # noqa: BLE001
+        log.warning("분석 단계 기록 실패(%s) — 분석은 계속", getattr(cb, "__name__", cb), exc_info=True)
+
+
 def _wrap(mod, name: str, before=None, after=None) -> None:
     f = getattr(mod, name)                       # 이름이 바뀌었으면 여기서 AttributeError — 시험이 잡는다
     if getattr(f, "_progress_wrapped", False):
@@ -192,10 +221,10 @@ def _wrap(mod, name: str, before=None, after=None) -> None:
             return f(*a, **k)
         job.touched = True
         if before:
-            before(job, a, k)
+            _note(before, job, a, k)
         r = f(*a, **k)
         if after:
-            after(job, a, k, r)
+            _note(after, job, a, k, r)
         return r
     w._progress_wrapped = True
     w.__wrapped__ = f

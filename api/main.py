@@ -39,7 +39,7 @@ from typing import Any, Dict, List, Optional
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
-from fastapi import FastAPI, File, HTTPException, Request, UploadFile  # noqa: E402
+from fastapi import FastAPI, File, HTTPException, Request, Response, UploadFile  # noqa: E402
 from fastapi.middleware.cors import CORSMiddleware  # noqa: E402
 from pydantic import BaseModel  # noqa: E402
 
@@ -528,9 +528,14 @@ def upload_start(request: Request, file: UploadFile = File(...)):
     """/upload와 같은 일을 백그라운드로 — 바로 {job_id}. 진행은 GET /upload/progress/{job_id}(베타 UX v5 B1, 2026-12-12).
     파일 크기·형식·횟수 제한은 여기서 바로 HTTP 오류로(/upload와 같다)."""
     import upload_progress as UP
+    if UP.busy():                        # 읽기 전에 — 거절한 업로드는 횟수 제한에 세지 않는다
+        raise HTTPException(429, UP.BUSY)
     data = _read_upload(request, file)
     name = file.filename
-    job = UP.start_job(lambda j: _upload_body(data, name, j), _job_error)
+    try:
+        job = UP.start_job(lambda j: _upload_body(data, name, j), _job_error)
+    except UP.Busy:                      # 확인과 시작 사이에 다른 요청이 자리를 차지함
+        raise HTTPException(429, UP.BUSY)
     return {"job_id": job.id}
 
 
@@ -943,8 +948,11 @@ def find_open_notices(req: FindRequest):
         raise HTTPException(422, f"프로필 값 오류: {e}")
 
 
+LIVE_SUMMARY_CACHE = "public, max-age=60"
+
+
 @app.get("/live/summary")
-def live_summary(at: Optional[datetime] = None):
+def live_summary(response: Response, at: Optional[datetime] = None):
     """첫 화면 '지금 모집 중' 요약(src/live_summary.py) — 공고 수(흥신소 /find와 같은 목록)와 마감이 가까운 카드 4장. 받는 조건 없음.
     sha: 분석된 공고로 이어지고 지금 판정할 수 있으면(흥신소가 '이 공고문 기준'으로 판정하는 것과 같은 조건) 그 지문."""
     import find
@@ -954,11 +962,14 @@ def live_summary(at: Optional[datetime] = None):
     peers = _live["peers"]
 
     def sha_of(row):
+        if not auto_public():                     # 공개 전이면 /target·/evaluate도 열지 못한다 — 카드도 공식 공고로(검토 권고 12-12)
+            return None
         sha = find.match_analyzed(row, analyzed, peers)
         d = _draft_for(sha) if sha else None
         if d is None or d.notice is None or _paused(d, store) or find.region_clash(d, row):
             return None
         return sha
+    response.headers["Cache-Control"] = LIVE_SUMMARY_CACHE     # 첫 화면을 열 때마다 불린다 — 1분은 브라우저·중계가 다시 씀
     return LS.summarize(rows, _at(at), ok, sha_of)
 
 
