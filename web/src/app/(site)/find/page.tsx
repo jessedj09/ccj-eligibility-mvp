@@ -50,6 +50,7 @@ export default function Find() {
   const at = useRef<string | null>(null);
   const kept = useRef<"pending" | "restored" | "fresh">("pending");   // 이 탭에서 쓰던 조회를 되살렸는가(과제 ②-B)
   const searched = useRef(false);                                      // 이 탭에서 찾기를 했는가(돌아오면 다시 찾을지)
+  const editFrom = useRef<{ values: Values; income: Income; later: Set<string> } | null>(null);   // '조건 수정'을 시작할 때 값 — 취소하면 되돌린다
   const seq = useRef(0);                                               // 마지막으로 보낸 찾기 — 거르기를 잇달아 바꿀 때 늦게 온 앞 응답은 버린다
 
   useEffect(() => {
@@ -190,6 +191,22 @@ export default function Find() {
     setLater(next);
     run(false, false, { later: next });
   }
+  // '조건 수정' — 시작할 때 값을 잡아 두고, '결과로 돌아가기'로 그만두면 되돌린다(고치다 만 값으로 거르기·새로고침이 다시 찾지 않게)
+  function startEdit() {
+    editFrom.current = { values, income, later };
+    setStep(0);
+    setEditing(true);
+  }
+  function cancelEdit() {
+    const was = editFrom.current;
+    if (was) {
+      setValues(was.values);
+      setIncome(was.income);
+      setLater(was.later);
+    }
+    editFrom.current = null;
+    setEditing(false);
+  }
   // 4단계를 마치면 찾는다 — 처음 찾을 때 지역은 사는 곳으로(수도권이 아니면 내 시·도)
   function done() {
     const a: Area = result ? area : sido && !CAPITAL.includes(sido) ? "mine" : "capital";
@@ -216,7 +233,7 @@ export default function Find() {
       <div className="space-y-4 pt-1">
         {loaded && <p className="mx-auto max-w-md text-sm text-green-800" data-testid="profile-loaded">{loaded}</p>}
         <FindSteps form={full} values={values} onChange={setValues} income={income} onIncome={setIncome}
-          step={step} onStep={setStep} onDone={done} onCancel={result ? () => setEditing(false) : undefined}
+          step={step} onStep={setStep} onDone={done} onCancel={result ? cancelEdit : undefined}
           busy={busy} error={error}
           note={step === 0 && (me ? <>저장한 조건은 <Link href="/me" className="underline">내 조건</Link>에서 고칠 수 있어요.</>
             : <>입력한 조건은 서버에 저장하지 않아요.</>)} />
@@ -239,7 +256,7 @@ export default function Find() {
           {chips.map((t) => (
             <span key={t} className="hidden rounded-full bg-blue-50 px-2.5 py-1 text-sm text-blue-900 sm:inline">{t}</span>
           ))}
-          <button type="button" onClick={() => { setStep(0); setEditing(true); }} data-testid="find-edit"
+          <button type="button" onClick={startEdit} data-testid="find-edit"
             className="shrink-0 sm:ml-auto min-h-[44px] rounded-md border border-blue-200 bg-white px-4 text-sm font-medium text-blue-700 hover:bg-blue-50">
             조건 수정
           </button>
