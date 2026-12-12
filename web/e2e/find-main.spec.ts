@@ -2,7 +2,7 @@
 // 수집 공고는 표본(tests/fixtures/live/find_rows.json — playwright.config의 CCJ_LIVE_FIXTURE)으로, 기준일은 ?at=2026-11-10.
 // v5 F3-1: 첫 입력은 4단계(e2e/find-steps.spec.ts)라, 자세한 조건으로 보는 시험은 같은 탭에서 쓰던 조회를 넣어 두고 연다(seedFind).
 import { expect, test, type Page } from "@playwright/test";
-import { seedFind, walkSteps } from "./steps";
+import { editToLast, seedFind, walkSteps } from "./steps";
 
 const API = "http://127.0.0.1:8765";
 const DAY = "2026-11-10";
@@ -144,46 +144,25 @@ test("서버가 끝내 답하지 않으면 90초 뒤 안내하고 끝없이 기�
   await page.unrouteAll({ behavior: "ignoreErrors" });
 });
 
-test("임대/분양·지역 거르기는 결과 위에 있고, 바꾸면 바로 다시 찾는다(v5 F3-1)", async ({ page, request }) => {
+test("결과 화면에는 거르기가 없고, 지역·임대/분양은 4번째 질문 아래에서 골라 '공고 찾기'로 반영한다(v5 F3-3a B안)", async ({ page, request }) => {
   await openYouth(page);
-  await expect(page.getByTestId("find-filters")).toBeVisible();
-  await page.getByRole("radio", { name: "분양", exact: true }).check();
-  const want: Find = await (await request.post(`${API}/find`, { data: { profile: PROFILE, at: AT, kind: "분양" } })).json();
-  await expectCounts(page, want);
-  await expect(page.getByTestId("find-steps")).toHaveCount(0);                     // 거르기를 바꿔도 결과 화면 그대로
-  await page.getByRole("radio", { name: "수도권(서울·경기·인천)" }).check();
+  await expect(page.getByTestId("find-filters")).toHaveCount(0);
+  await expect(page.getByRole("radio", { name: "분양", exact: true })).toHaveCount(0);  // 결과 화면에 고르는 칸이 없다
+  await expect(page.getByTestId("find-summary")).toContainText("전국 임대·분양");      // 조건 한 줄에 찾은 범위
+  let calls = 0;
+  page.on("request", (r) => { if (r.url().endsWith("/find") && r.method() === "POST") calls++; });
+  await editToLast(page);
+  await expect(page.getByTestId("step-area").getByRole("radio", { name: "전국" })).toHaveAttribute("aria-checked", "true");
+  await page.getByTestId("step-kind").getByRole("radio", { name: "분양", exact: true }).click();
+  await page.getByTestId("step-area").getByRole("radio", { name: "수도권" }).click();
+  expect(calls).toBe(0);                                                            // 고르기만 해서는 찾지 않는다
+  const sent = page.waitForRequest((r) => r.url().endsWith("/find") && r.method() === "POST");
+  await page.getByTestId("step-next").click();
+  const body = (await sent).postDataJSON();
+  expect(body).toMatchObject({ kind: "분양", regions: ["서울특별시", "경기도", "인천광역시"] });
   const cap: Find = await (await request.post(`${API}/find`, { data: { profile: PROFILE, at: AT, kind: "분양", regions: ["서울특별시", "경기도", "인천광역시"] } })).json();
   await expectCounts(page, cap);
-});
-
-// '분양' 요청을 붙잡아 두었다가 '임대' 결과가 나온 뒤 놓는다 — 늦은 응답(모두 판정 대상 아님으로 바꿔 둠)이 섞이면 3칸이 막힌다
-test("거르기를 잇달아 바꾸면, 늦게 온 앞 요청의 응답은 버리고 마지막 거르기의 결과를 보인다", async ({ page, request }) => {
-  await openYouth(page);
-  let release!: () => void;
-  const gate = new Promise<void>((r) => { release = r; });
-  await page.route((u) => u.port === "8765" && u.pathname === "/find", async (route) => {
-    if (route.request().postDataJSON().kind !== "분양") return route.continue();
-    const res = await route.fetch();
-    const body = await res.json();
-    for (const c of body.items) c.status3 = null;
-    body.status3_counts = { eligible: 0, check: 0, unlikely: 0 };
-    body.status3_keys = { eligible: [], check: [], unlikely: [] };
-    body.unjudged_count = body.items.length;
-    await gate;
-    await route.fulfill({ response: res, json: body });
-  });
-  await page.getByRole("radio", { name: "분양", exact: true }).check();
-  await page.getByRole("radio", { name: "임대", exact: true }).check();
-  const want: Find = await (await request.post(`${API}/find`, { data: { profile: PROFILE, at: AT, kind: "임대" } })).json();
-  await expectCounts(page, want);
-
-  const late = page.waitForResponse((r) => r.url().endsWith("/find") && r.request().postDataJSON().kind === "분양");
-  release();
-  await late;
-  await page.waitForTimeout(300);                                                     // 늦은 응답이 화면에 닿을 틈
-  await expect(page.getByTestId("find-all-unjudged")).toHaveCount(0);
-  await expectCounts(page, want);
-  await expect(page.getByRole("radio", { name: "임대", exact: true })).toBeChecked();
+  await expect(page.getByTestId("find-summary")).toContainText("수도권 분양");
 });
 
 test("추가 질문은 '확인 필요' 칸 카드 위에 있고, 값을 넣어도 사라지지 않다가 다시 판정하면 답한 항목만 빠진다", async ({ page, request }) => {

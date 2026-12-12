@@ -11,6 +11,8 @@ export type Walk = {
   income?: number | string;            // 숫자 = 정확히 입력(원), 글자 = 대략 고르기 칸 이름 또는 '잘 모르겠어요'
   region?: string | null;              // null = 고르지 않음(모름)
   home?: "무주택" | "주택보유" | "모름" | null;
+  area?: string;                       // 4번째 질문 아래 지역 칸 이름(수도권·전국·'부산만' 등) — 없으면 기본값(사는 곳을 따름)
+  kind?: string;                       // 임대·분양 칸 이름(둘 다·임대·분양)
 };
 
 /** 4단계를 지나 마지막 단계(사는 곳·집)까지 채운다 — '공고 찾기'는 누르지 않는다 */
@@ -35,6 +37,15 @@ export async function walkSteps(page: Page, w: Walk = {}) {
     const label = HOME_LABEL[w.home ?? "무주택"];
     await page.getByRole("radiogroup", { name: "집 소유" }).getByRole("radio", { name: label === "잘 모르겠어요" ? /잘 모르겠어요/ : label }).click();
   }
+  if (w.area) await page.getByTestId("step-area").getByRole("radio", { name: w.area, exact: true }).click();
+  if (w.kind) await page.getByTestId("step-kind").getByRole("radio", { name: w.kind, exact: true }).click();
+}
+
+/** 결과에서 '조건 수정'을 눌러 마지막 질문(사는 곳·어떤 공고)까지 간다 — 값은 그대로 */
+export async function editToLast(page: Page) {
+  await page.getByTestId("find-edit").click();
+  for (let i = 0; i < 3; i++) await page.getByTestId("step-next").click();
+  await expect(page.getByTestId("step-scope")).toBeVisible();
 }
 
 /** 자세한 조건으로 바로 결과를 연다 — 같은 탭에서 쓰던 조회(sessionStorage 'ccj.find/1')를 넣어 두고 연다(찾았던 조회면 바로 다시 찾는다).

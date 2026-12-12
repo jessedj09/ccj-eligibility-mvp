@@ -65,3 +65,37 @@ export function incomeText(profile: Record<string, unknown>): string | null {
   if (typeof min === "number") return `세대 월소득 ${man(min)}만 원 이상`;
   return null;
 }
+
+// ---- 찾을 공고(4번째 질문 아래 '어떤 공고를 볼까요?', 12-12 사용자 결정 B안 — 결과 화면에는 거르기를 두지 않는다)
+export type Area = "capital" | "mine" | "all";
+/** auto = 사는 곳을 따른다(직접 고르기 전까지) */
+export type AreaPick = Area | "auto";
+export const CAPITAL = ["서울특별시", "경기도", "인천광역시"];
+
+/** 직접 고르지 않았을 때 지역 — 사는 곳이 수도권이면 수도권, 그 밖이면 그 시·도, 모르면 전국 */
+export function defaultArea(sido: string | null): Area {
+  if (!sido) return "all";
+  return CAPITAL.includes(sido) ? "capital" : "mine";
+}
+/** 지금 쓰는 지역 — 사는 곳을 모르면 '내 시·도'는 고를 수 없어 기본값으로 */
+export function areaOf(pick: AreaPick, sido: string | null): Area {
+  return pick === "auto" || (pick === "mine" && !sido) ? defaultArea(sido) : pick;
+}
+
+const SIDO_SHORT: Record<string, string> = {
+  서울특별시: "서울", 부산광역시: "부산", 대구광역시: "대구", 인천광역시: "인천", 광주광역시: "광주", 대전광역시: "대전",
+  울산광역시: "울산", 세종특별자치시: "세종", 경기도: "경기", 강원특별자치도: "강원", 강원도: "강원", 충청북도: "충북",
+  충청남도: "충남", 전북특별자치도: "전북", 전라북도: "전북", 전라남도: "전남", 경상북도: "경북", 경상남도: "경남", 제주특별자치도: "제주",
+};
+export const sidoShort = (sido: string) => SIDO_SHORT[sido] ?? sido;
+
+/** 지역 이름 — 고르는 칸('서울만')과 조건 한 줄('서울') */
+export function areaText(a: Area, sido: string | null, inLine = false): string {
+  if (a === "capital") return "수도권";
+  if (a === "all") return "전국";
+  return sido ? `${sidoShort(sido)}${inLine ? "" : "만"}` : "내 시·도";
+}
+/** 조건 한 줄의 찾을 공고 — '수도권 임대·분양', '부산 임대' */
+export function scopeText(a: Area, sido: string | null, kind: string): string {
+  return `${areaText(a, sido, true)} ${kind === "둘 다" ? "임대·분양" : kind}`;
+}

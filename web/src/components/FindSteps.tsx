@@ -1,12 +1,12 @@
 "use client";
 // 흥신소 첫 입력 4단계(v5 F3-1, 시안 v5-Input-mobile, 2026-12-12 사용자 결정) — 한 화면 한 질문.
-// ① 생년월일 ② 혼인 상태 ③ 한 달 소득(대략 고르기 / 정확히 입력 / 잘 모르겠어요) ④ 사는 곳·집 소유.
+// ① 생년월일 ② 혼인 상태 ③ 한 달 소득(대략 고르기 / 정확히 입력 / 잘 모르겠어요) ④ 사는 곳·집 소유 — 그 아래 '어떤 공고를 볼까요?'(지역·임대/분양, 12-12 B안).
 // 값은 흥신소 화면이 들고 있는 전체 양식 값(Values) 그대로 고친다 — 추가 질문·보관·저장 조건과 같은 이름.
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import DateText from "@/components/DateText";
 import { UNKNOWN, type Values } from "@/components/ProfileForm";
 import type { Form } from "@/lib/api";
-import { INCOME_EXACT, INCOME_RANGES, type Income } from "@/lib/findSteps";
+import { areaText, INCOME_EXACT, INCOME_RANGES, type Area, type Income } from "@/lib/findSteps";
 
 export const STEPS = 4;
 
@@ -51,12 +51,32 @@ function Unknown({ on, onPick }: { on: boolean; onPick: () => void }) {
   );
 }
 
-export default function FindSteps({ form, values, onChange, income, onIncome, step, onStep, onDone, onCancel, busy, error, note }: {
+/** 가로로 나란한 고르기(시안 B안 — 지역·임대/분양) */
+function Seg<T extends string>({ label, testid, options, value, onPick }: {
+  label: string; testid: string; options: { v: T; text: string }[]; value: T; onPick: (v: T) => void;
+}) {
+  return (
+    <div role="radiogroup" aria-label={label} data-testid={testid}
+      className="grid gap-1 rounded-[10px] bg-[#ECE4D8] p-1" style={{ gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))` }}>
+      {options.map((o) => (
+        <button key={o.v} type="button" role="radio" aria-checked={value === o.v} onClick={() => onPick(o.v)}
+          className={`ccj-press min-h-[44px] rounded-lg px-1 text-sm ${value === o.v ? "bg-white font-bold text-ink shadow-[0_1px_3px_rgba(42,18,19,0.14)]" : "font-medium text-ink-soft"}`}>
+          {o.text}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export type Scope = { area: Area; onArea: (a: Area) => void; kind: string; kinds: string[]; onKind: (k: string) => void; sido: string | null };
+
+export default function FindSteps({ form, values, onChange, income, onIncome, scope, step, onStep, onDone, onCancel, busy, error, note }: {
   form: Form;
   values: Values;
   onChange: (v: Values) => void;
   income: Income;
   onIncome: (i: Income) => void;
+  scope: Scope;                     // 4번째 질문 아래 '어떤 공고를 볼까요?'(지역·임대/분양)
   step: number;
   onStep: (n: number) => void;
   onDone: () => void;
@@ -200,6 +220,15 @@ export default function FindSteps({ form, values, onChange, income, onIncome, st
             <Unknown on={h === UNKNOWN && homeUnknown} onPick={() => { setHomeUnknown(true); set("master.home_household", UNKNOWN); }} />
           </div>
         </div>
+        <div className="mt-3 space-y-2.5 border-t border-[#E0D6C8] pt-4" data-testid="step-scope">
+          <h2 className="text-base font-bold text-ink">어떤 공고를 볼까요?</h2>
+          <p className="text-sm text-ink-soft">지역</p>
+          <Seg label="지역" testid="step-area" value={scope.area} onPick={scope.onArea}
+            options={(["capital", "mine", "all"] as Area[]).filter((a) => a !== "mine" || scope.sido).map((a) => ({ v: a, text: areaText(a, scope.sido) }))} />
+          <p className="text-sm text-ink-soft">임대·분양</p>
+          <Seg label="임대·분양" testid="step-kind" value={scope.kind} onPick={scope.onKind}
+            options={scope.kinds.map((k) => ({ v: k, text: k }))} />
+        </div>
       </>
     );
   }
@@ -223,11 +252,14 @@ export default function FindSteps({ form, values, onChange, income, onIncome, st
       <div key={step} className="ccj-in mt-6 flex flex-col gap-3">{body}</div>
 
       {(miss || error) && <p role="alert" className="mt-4 text-sm text-red-700">{miss || error}</p>}
-      <button type="button" onClick={next} disabled={busy} data-testid="step-next"
-        className="ccj-press mt-6 flex min-h-[56px] w-full items-center justify-center rounded-[10px] text-[17px] font-black text-white shadow-[0_8px_20px_rgba(74,26,16,0.25)] disabled:opacity-60"
-        style={{ background: "linear-gradient(160deg, #8E3B24 0%, #6E2A1A 60%, #4A1A10 100%)" }}>
-        {step < STEPS - 1 ? "다음" : busy ? "찾는 중…" : "공고 찾기"}
-      </button>
+      {/* 휴대폰은 화면 아래에 붙여 둔다 — 마지막 질문('어떤 공고를 볼까요?'까지)이 길어도 누를 곳이 보이게 */}
+      <div className="sticky bottom-0 z-10 -mx-4 mt-3 bg-gradient-to-t from-hwaseonji from-70% to-transparent px-4 pb-4 pt-3 sm:static sm:mx-0 sm:mt-6 sm:bg-none sm:p-0">
+        <button type="button" onClick={next} disabled={busy} data-testid="step-next"
+          className="ccj-press flex min-h-[56px] w-full items-center justify-center rounded-[10px] text-[17px] font-black text-white shadow-[0_8px_20px_rgba(74,26,16,0.25)] disabled:opacity-60"
+          style={{ background: "linear-gradient(160deg, #8E3B24 0%, #6E2A1A 60%, #4A1A10 100%)" }}>
+          {step < STEPS - 1 ? "다음" : busy ? "찾는 중…" : "공고 찾기"}
+        </button>
+      </div>
       {note && <div className="mt-3 text-center text-xs text-ink-soft">{note}</div>}
     </div>
   );
