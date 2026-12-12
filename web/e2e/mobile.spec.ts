@@ -11,7 +11,7 @@ async function noSideScroll(page: Page) {
 
 test("휴대폰: 공고 판정 — 가로 넘침 없이 1단으로 쌓이고, 판정하면 결과로 스크롤한다", async ({ page, isMobile }) => {
   test.skip(!isMobile, "휴대폰 화면 전용");
-  await page.goto("/");
+  await page.goto("/court");
   await noSideScroll(page);
   await openNotice(page, "N12");
   await page.getByRole("button", { name: "청년", exact: true }).click();
@@ -49,7 +49,7 @@ test("서버가 늦게 깨어나면 '서버 시동 중' 안내(돌아가는 모�
     await new Promise((r) => setTimeout(r, 4000));
     await route.continue();
   });
-  await page.goto("/");
+  await page.goto("/court");
   await expect(page.getByTestId("server-waking")).toContainText("서버 시동 중입니다. 잠시만 기다려주세요.");
   // 로딩 중임을 알리는 모래시계 — 돌아가는 애니메이션이 걸려 있다
   const anim = await page.getByTestId("hourglass").evaluate((el) => getComputedStyle(el).animationName);
@@ -71,14 +71,14 @@ test("이용 안내: 판정 범위·한계·개인정보 처리를 보이고, �
 
 
 test("상단: 로고와 대표 메뉴(흥신소·재판소 — 텍스트만, v5), 로그인 전에는 로그인만 있고 '내 조건'이 없으며 /me는 로그인 화면으로", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/court");
   await expect(page).toHaveTitle("청약 포청천 — 청약 지원자격 판정 AI");
   await expect(page.getByRole("heading", { level: 1 })).toContainText("재판소");
   await expect(page.getByRole("navigation", { name: "대표 메뉴" })).not.toContainText("⚖️");
   const menu = page.getByRole("navigation", { name: "대표 메뉴" }).getByRole("link");     // 순서: 흥신소 → 재판소(v5, 12-12)
   await expect(menu).toHaveCount(2);                                                         // 내 조건은 로그인 뒤 계정 영역에만(베타 A단계)
   await expect(menu.nth(0)).toHaveAttribute("href", "/find");
-  await expect(menu.nth(1)).toHaveAttribute("href", "/");
+  await expect(menu.nth(1)).toHaveAttribute("href", "/court");
   await expect(menu.nth(1)).toHaveAttribute("aria-current", "page");                        // 지금 보는 메뉴
   await expect(page.getByTestId("account-nav")).toBeVisible();
   await expect(page.getByTestId("account-nav").getByRole("link")).toHaveText(["로그인"]);   // 회원가입은 로그인 화면에서(12-12)

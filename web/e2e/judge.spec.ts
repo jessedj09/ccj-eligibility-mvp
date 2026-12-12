@@ -14,7 +14,7 @@ async function fillAmount(page: Page, name: string, value: string) {
 }
 
 test("등록 공고 PDF를 올리면 검증된 규칙으로 판정하고, 결과가 API 판정과 같다", async ({ page, request }) => {
-  await page.goto("/");
+  await page.goto("/court");
   await page.getByTestId("pdf-input").setInputFiles(sourcePdf("N12"));
   await expect(page.getByTestId("ident")).toContainText("등록 공고 N12");
   await page.getByRole("button", { name: "청년", exact: true }).click();
@@ -69,7 +69,7 @@ test("추가 확인 사실은 그 공고에서만 묻고, '모두 해당 없음'
   const n12 = await (await request.get(`${API}/form?notice_id=N12&layer=${encodeURIComponent("청년")}`)).json();
   expect(n12.fields.filter((f: { section: string }) => f.section === "추가 확인")).toHaveLength(0);
 
-  await page.goto("/");
+  await page.goto("/court");
   await openNotice(page, "N3");
   await page.getByRole("button", { name: "청년", exact: true }).click();
   const facts = page.locator('[data-section="추가 확인"]');
@@ -95,7 +95,7 @@ test("추가 확인 사실은 그 공고에서만 묻고, '모두 해당 없음'
 });
 
 test("보류(정보 부족)면 모르는 항목만 다시 묻고, 답하면 바로 다시 판정한다(피드백 B1)", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/court");
   await openNotice(page, "N38");     // 공공임대 예비입주자 — 거주지·재당첨 제한을 묻는다
   await page.getByRole("button", { name: "일반", exact: true }).click();
   await page.getByRole("textbox", { name: "생년월일" }).fill("1990-01-01");
@@ -112,7 +112,7 @@ test("보류(정보 부족)면 모르는 항목만 다시 묻고, 답하면 바�
 });
 
 test("20MB를 넘는 파일은 올리기 전에 알린다", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/court");
   let uploaded = false;
   page.on("request", (r) => { if (r.url().endsWith("/upload")) uploaded = true; });
   const big = Buffer.alloc(20 * 1024 * 1024 + 1, 0x20);
@@ -132,7 +132,7 @@ test("이용 안내에 지원 범위 표가 있다", async ({ page }) => {
 });
 
 test("등록 공고를 올리고, 나이 기준을 넘기면 지원 불가와 근거 쪽이 보인다", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/court");
   await openNotice(page, "N12");
   await page.getByRole("button", { name: "청년", exact: true }).click();
   await page.getByRole("radio", { name: "만 나이" }).check();
@@ -158,7 +158,7 @@ test("혼인 상태를 '혼인중'으로 바꾸면 혼인신고일을 묻는다(
     if (target) break;
   }
   expect(target).not.toBeNull();
-  await page.goto("/");
+  await page.goto("/court");
   await openNotice(page, target!.nid);
   await page.getByRole("button", { name: target!.layer, exact: true }).click();
   await expect(page.locator('[data-field="marriage_date"]')).toHaveCount(0);
@@ -167,14 +167,14 @@ test("혼인 상태를 '혼인중'으로 바꾸면 혼인신고일을 묻는다(
 });
 
 test("PDF가 아니면 오류를 보이고, 판정할 수 없는 상태로 남는다", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/court");
   await page.getByTestId("pdf-input").setInputFiles({ name: "memo.pdf", mimeType: "application/pdf", buffer: Buffer.from("hello") });
   await expect(page.getByRole("alert").filter({ hasText: "PDF" })).toContainText("PDF 파일이 아닙니다");
   await expect(page.getByRole("button", { name: "판정하기" })).toHaveCount(0);
 });
 
 test("공고문을 분석하는 동안 진행 막대·단계·경과 시간을 보이고, 끝나면 사라진다", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/court");
   // 처음 올리는 큰 공고처럼 응답을 늦춘다(실제 판정 API 응답을 그대로 돌려준다)
   await page.route("**/upload", async (route) => {
     await new Promise((r) => setTimeout(r, 3500));
@@ -203,7 +203,7 @@ test("두 판정자의 판단이 갈린 문장은 결론을 바꾸지 않고 '�
     ];
     await route.fulfill({ response: res, json });
   });
-  await page.goto("/");
+  await page.goto("/court");
   await page.getByTestId("pdf-input").setInputFiles(sourcePdf("N12"));
   await page.getByRole("button", { name: "청년", exact: true }).click();
   await page.getByRole("textbox", { name: "생년월일" }).fill("1999-05-01");
