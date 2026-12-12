@@ -156,12 +156,40 @@ test("묻지 않은 항목은 추가 질문으로 돌아오고, 답한 항목만
     for (const n of names.filter((x) => ["household_size", "has_subscription_account", "children_birth_dates"].includes(x)))
       expect(sent.common[n], n).not.toBeNull();
   }
+  // 같은 건수인 항목끼리의 차례는 서버 프로세스마다 달라질 수 있어(matcher.missing_fields), 가구원수가 몇 번째에 오는지는 보지 않는다 — 아래 시험이 따로 본다
   test.info().annotations.push({ type: "추가 질문 차례", description: asked.join(" → ") });
-  expect(asked).toContain("household_size");                                       // 첫 입력에서 뺀 가구원수가 돌아온다
-  expect(asked.some((n) => n.startsWith("master.income"))).toBe(true);             // '잘 모르겠어요'로 둔 소득도
+  expect(asked.some((n) => n.startsWith("master.income"))).toBe(true);             // '잘 모르겠어요'로 둔 소득은 돌아온다
   const last = bodies[bodies.length - 1].profile.common;
   for (const k of ["household_size", "has_subscription_account", "children_birth_dates"])
     if (!asked.includes(k)) expect(last[k], `${k}는 묻지 않았으면 끝까지 모름`).toBeNull();
+});
+
+// 첫 응답의 추가 질문을 가구원수로 정해 둔다(서버 차례와 무관하게) — 칸이 열리고, 답한 가구원수만 값으로 가며 청약통장·자녀는 계속 null
+test("추가 질문에 가구원수가 나오면 그 칸이 열리고, 답한 가구원수만 보내며 묻지 않은 항목은 계속 null", async ({ page }) => {
+  const bodies: Body[] = [];
+  let n = 0;
+  await page.route((u) => u.port === "8765" && u.pathname === "/find", async (route) => {
+    const res = await route.fetch();
+    const body = await res.json();
+    if (n++ === 0) body.questions = [{ field: "household_size", label: "가구원수", notices: body.status3_counts.check }];
+    bodies.push(route.request().postDataJSON());
+    await route.fulfill({ response: res, json: body });
+  });
+  await page.goto(`/find?at=${DAY}`);
+  await walkSteps(page, { income: "잘 모르겠어요" });
+  await page.getByTestId("step-next").click();
+  await expect(page.getByTestId("find-list")).toBeVisible();
+  expect(bodies[0].profile.common.household_size).toBeNull();
+  await page.getByTestId("tab-check").click();
+  const q = page.getByTestId("find-questions");
+  await expect(q.locator("[data-field]")).toHaveCount(1);
+  await q.locator('[data-field="household_size"] input').fill("2");
+  await q.getByTestId("find-rejudge").click();
+  await expect.poll(() => bodies.length).toBe(2);
+  const sent = bodies[1].profile.common;
+  expect(sent.household_size).toBe(2);
+  expect(sent.has_subscription_account).toBeNull();
+  expect(sent.children_birth_dates).toBeNull();
 });
 
 test("휴대폰: 4단계가 가로로 넘치지 않고 '다음'이 화면 안에 있다", async ({ page, isMobile }) => {

@@ -49,6 +49,7 @@ export default function Find() {
   const at = useRef<string | null>(null);
   const kept = useRef<"pending" | "restored" | "fresh">("pending");   // 이 탭에서 쓰던 조회를 되살렸는가(과제 ②-B)
   const searched = useRef(false);                                      // 이 탭에서 찾기를 했는가(돌아오면 다시 찾을지)
+  const seq = useRef(0);                                               // 마지막으로 보낸 찾기 — 거르기를 잇달아 바꿀 때 늦게 온 앞 응답은 버린다
 
   useEffect(() => {
     const q = new URLSearchParams(window.location.search).get("at");      // 기준일(점검·지난 날 보기) — 없으면 지금
@@ -132,10 +133,12 @@ export default function Find() {
     const profile = withSteps(raw, income, opts.later ?? later);
     if (raw[INCOME_EXACT] !== null && raw[INCOME_EXACT] !== undefined && income?.mode !== "exact") setIncome({ mode: "exact" });   // 추가 질문에서 정확한 금액을 받았다
     searched.current = true;
+    const my = ++seq.current;
     setBusy(true);
     setError("");
     try {
       const r = await findOpen(toFile(profile), { at: at.current, regions: regionsOf(opts.area ?? area), kind: kind === "둘 다" ? null : kind });
+      if (my !== seq.current) return;
       setResult(r);
       setJudged(profile);
       if (fresh) {
@@ -144,9 +147,9 @@ export default function Find() {
       }
       if (scroll) setTimeout(() => revealOnNarrow(listRef.current), 0);
     } catch (e) {
-      setError((e as ApiError).message);
+      if (my === seq.current) setError((e as ApiError).message);
     } finally {
-      setBusy(false);
+      if (my === seq.current) setBusy(false);
     }
   }
 
