@@ -26,7 +26,7 @@ export default function AccountNav() {
     );
   }
   return (
-    <span className="flex items-center gap-4 text-sm text-[#EDE6DA]" data-testid="account-nav">
+    <span className="flex items-center gap-3 text-sm text-[#EDE6DA] sm:gap-4" data-testid="account-nav">
       <Link href="/me" className="py-2.5 font-bold hover:text-geum-ink" data-testid="nav-profile">내 조건</Link>
       <span className="hidden text-[#B9A9A2] lg:inline" title="로그인한 계정">{email}</span>
       <button type="button" className="py-2.5 hover:text-geum-ink"
