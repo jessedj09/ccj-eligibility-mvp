@@ -154,6 +154,36 @@ test("임대/분양·지역 거르기는 결과 위에 있고, 바꾸면 바로 
   await expectCounts(page, cap);
 });
 
+// '분양' 요청을 붙잡아 두었다가 '임대' 결과가 나온 뒤 놓는다 — 늦은 응답(모두 판정 대상 아님으로 바꿔 둠)이 섞이면 3칸이 막힌다
+test("거르기를 잇달아 바꾸면, 늦게 온 앞 요청의 응답은 버리고 마지막 거르기의 결과를 보인다", async ({ page, request }) => {
+  await openYouth(page);
+  let release!: () => void;
+  const gate = new Promise<void>((r) => { release = r; });
+  await page.route((u) => u.port === "8765" && u.pathname === "/find", async (route) => {
+    if (route.request().postDataJSON().kind !== "분양") return route.continue();
+    const res = await route.fetch();
+    const body = await res.json();
+    for (const c of body.items) c.status3 = null;
+    body.status3_counts = { eligible: 0, check: 0, unlikely: 0 };
+    body.status3_keys = { eligible: [], check: [], unlikely: [] };
+    body.unjudged_count = body.items.length;
+    await gate;
+    await route.fulfill({ response: res, json: body });
+  });
+  await page.getByRole("radio", { name: "분양", exact: true }).check();
+  await page.getByRole("radio", { name: "임대", exact: true }).check();
+  const want: Find = await (await request.post(`${API}/find`, { data: { profile: PROFILE, at: AT, kind: "임대" } })).json();
+  await expectCounts(page, want);
+
+  const late = page.waitForResponse((r) => r.url().endsWith("/find") && r.request().postDataJSON().kind === "분양");
+  release();
+  await late;
+  await page.waitForTimeout(300);                                                     // 늦은 응답이 화면에 닿을 틈
+  await expect(page.getByTestId("find-all-unjudged")).toHaveCount(0);
+  await expectCounts(page, want);
+  await expect(page.getByRole("radio", { name: "임대", exact: true })).toBeChecked();
+});
+
 test("추가 질문은 '확인 필요' 칸 카드 위에 있고, 값을 넣어도 사라지지 않다가 다시 판정하면 답한 항목만 빠진다", async ({ page, request }) => {
   await openYouth(page, { ...PROFILE, master: { ...PROFILE.master, car_household: null } });   // 자동차 가액 모름 → 그 항목을 묻는다
   await page.getByTestId("tab-check").click();
