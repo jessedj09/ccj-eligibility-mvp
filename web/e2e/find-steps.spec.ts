@@ -1,8 +1,9 @@
 // 흥신소 첫 입력 4단계(v5 F3-1, 2026-12-12 사용자 결정) — 생년월일 → 혼인 → 한 달 소득 → 사는 곳·집.
-// 묻지 않은 가구원수·청약통장·자녀는 null로 보내고(키를 빼면 엔진 기본값으로 판정), 소득 '대략 고르기'는 범위 키(B2 계약)로 보낸다.
+// 묻지 않은 가구원수·청약통장·맞벌이·자녀는 null로 보내고(키를 빼면 엔진 기본값으로 판정), 소득 '대략 고르기'는 범위 키(B2 계약)로 보낸다.
+// 추가 질문의 예·아니오(맞벌이·청약통장)는 '예 / 아니오 / 잘 모르겠어요' — 모르겠어요는 계속 null(12-13).
 // 화면 결과는 화면이 보낸 요청을 API에 그대로 보낸 결과와 같아야 한다.
 import { expect, test, type Page, type Request } from "@playwright/test";
-import { openQuestions, walkSteps } from "./steps";
+import { openQuestions, seedFind, walkSteps } from "./steps";
 
 const API = "http://127.0.0.1:8765";
 const DAY = "2026-11-10";
@@ -63,7 +64,7 @@ test("4단계: 진행 칸·안내·뒤로 가기, 마치면 찾고 — 뺀 항�
     home_household: "무주택", home_self: "무주택" });
   expect(body.profile.master).not.toHaveProperty("income_household");
   expect(body.profile.common).toMatchObject({ marital_status: "미혼", residence_area: "서울특별시",
-    household_size: null, has_subscription_account: null, children_birth_dates: null });
+    household_size: null, has_subscription_account: null, dual_income: null, children_birth_dates: null });
   expect(body.regions).toEqual(["서울특별시", "경기도", "인천광역시"]);             // 서울에 살면 처음 지역은 수도권
 
   await expect(page.getByTestId("find-list")).toBeVisible();
@@ -238,8 +239,9 @@ test("묻지 않은 항목은 추가 질문으로 돌아오고, 답한 항목만
       const amount = n.includes("income") ? "3000000" : n.includes("assets") ? "50000000" : n.includes("car") ? "0" : null;
       if (n === "household_size") await box.locator("input").fill("2");
       else if (amount !== null && await box.locator('input[inputmode="numeric"]').count()) await box.locator('input[inputmode="numeric"]').first().fill(amount);
+      else if (await box.getByRole("radio", { name: "아니오", exact: true }).count()) await box.getByRole("radio", { name: "아니오", exact: true }).click();
       else if (await box.locator("select").count()) await box.locator("select").selectOption({ index: 1 });
-      // 청약통장(체크 상자)·자녀(없음)는 그대로 두면 '없음'으로 답한 것
+      // 예·아니오(청약통장·맞벌이)는 '아니오'를 고른다(그대로 두면 '잘 모르겠어요' = 계속 모름). 자녀(없음)는 그대로 두면 '없음'으로 답한 것
     }
     const before = bodies.length;
     const answered = page.waitForResponse((r) => isFind(r.request()));
@@ -248,14 +250,14 @@ test("묻지 않은 항목은 추가 질문으로 돌아오고, 답한 항목만
     expect(bodies.length).toBe(before + 1);
     await expect(page.locator('[data-testid="find-rejudge"]:disabled')).toHaveCount(0);   // 응답을 그린 뒤(열린 질문 칸이 새 결과로 바뀜)
     const sent = bodies[bodies.length - 1].profile;
-    for (const n of names.filter((x) => ["household_size", "has_subscription_account", "children_birth_dates"].includes(x)))
+    for (const n of names.filter((x) => ["household_size", "has_subscription_account", "dual_income", "children_birth_dates"].includes(x)))
       expect(sent.common[n], n).not.toBeNull();
   }
   // 같은 건수인 항목끼리의 차례는 서버 프로세스마다 달라질 수 있어(matcher.missing_fields), 가구원수가 몇 번째에 오는지는 보지 않는다 — 아래 시험이 따로 본다
   test.info().annotations.push({ type: "추가 질문 차례", description: asked.join(" → ") });
   expect(asked.some((n) => n.startsWith("master.income"))).toBe(true);             // '잘 모르겠어요'로 둔 소득은 돌아온다
   const last = bodies[bodies.length - 1].profile.common;
-  for (const k of ["household_size", "has_subscription_account", "children_birth_dates"])
+  for (const k of ["household_size", "has_subscription_account", "dual_income", "children_birth_dates"])
     if (!asked.includes(k)) expect(last[k], `${k}는 묻지 않았으면 끝까지 모름`).toBeNull();
 });
 
@@ -284,6 +286,79 @@ test("추가 질문에 가구원수가 나오면 그 칸이 열리고, 답한 �
   expect(sent.household_size).toBe(2);
   expect(sent.has_subscription_account).toBeNull();
   expect(sent.children_birth_dates).toBeNull();
+});
+
+// 맞벌이(12-13, 서버 master 0ea25dc): 첫 입력에서 묻지 않아 null로 보내면 서버가 외벌이·맞벌이 두 경우로 판정하고, 갈리는 공고가 있을 때만
+// '맞벌이 여부'를 묻는다. 여기서는 그 질문을 응답에 정해 넣는다(서버 질문 차례와 무관하게) — 판정 결과는 실제 응답 그대로.
+test("추가 질문에 맞벌이 여부가 나오면 '예 / 아니오 / 잘 모르겠어요'로 묻고, 모르겠어요는 계속 null, 예면 true를 보낸다", async ({ page }) => {
+  const bodies: Body[] = [];
+  await page.route((u) => u.port === "8765" && u.pathname === "/find", async (route) => {
+    const sent = route.request().postDataJSON() as Body;
+    const res = await route.fetch();
+    const body = await res.json();
+    if (sent.profile.common.dual_income === null || sent.profile.common.dual_income === undefined)
+      body.questions = [{ field: "dual_income", label: "맞벌이 여부", notices: 3 }];
+    bodies.push(sent);
+    await route.fulfill({ response: res, json: body });
+  });
+  await page.goto(`/find?at=${DAY}`);
+  await walkSteps(page, { marital: "혼인중", income: 6500000 });
+  await page.getByTestId("step-next").click();
+  await expect(page.getByTestId("find-list")).toBeVisible();
+  expect(bodies[0].profile.common.dual_income).toBeNull();                          // 첫 입력에서 묻지 않으니 모름(예전엔 양식 기본값 false를 늘 보냈다)
+
+  const q = (await openQuestions(page))!;
+  await expect(q.locator("[data-field]")).toHaveCount(1);
+  const pick = q.getByRole("radiogroup", { name: "맞벌이인가요?" });
+  await expect(pick.getByRole("radio")).toHaveText(["예", "아니오", "잘 모르겠어요"]);
+  await expect(pick.getByRole("radio", { name: "잘 모르겠어요" })).toHaveAttribute("aria-checked", "true");   // 아직 답하지 않음 = 모름
+  await expect(q).toContainText("본인과 배우자 모두 근로·사업소득이 있으면 맞벌이예요.");
+  await expect(q.locator('input[type="checkbox"]')).toHaveCount(0);                    // 체크 상자 하나로는 '모름'을 고를 수 없었다
+  // 화살표로 옮겨 고른다(묶음 안 키보드 관례)
+  await pick.getByRole("radio", { name: "잘 모르겠어요" }).focus();
+  await page.keyboard.press("ArrowLeft");
+  await expect(pick.getByRole("radio", { name: "아니오" })).toHaveAttribute("aria-checked", "true");
+  await pick.getByRole("radio", { name: "잘 모르겠어요" }).click();
+  await q.getByTestId("find-rejudge").click();                                        // 모르겠어요로 다시 판정 → 계속 null, 다시 묻는다
+  await expect.poll(() => bodies.length).toBe(2);
+  expect(bodies[1].profile.common.dual_income).toBeNull();
+
+  const q2 = (await openQuestions(page))!;
+  const pick2 = q2.getByRole("radiogroup", { name: "맞벌이인가요?" });
+  await pick2.getByRole("radio", { name: "예" }).click();
+  await expect(pick2.getByRole("radio", { name: "예" })).toHaveAttribute("aria-checked", "true");
+  await q2.getByTestId("find-rejudge").click();
+  await expect.poll(() => bodies.length).toBe(3);
+  expect(bodies[2].profile.common.dual_income).toBe(true);
+  const q3 = await openQuestions(page);                                                // 답했으니 맞벌이는 더 묻지 않는다(다른 질문은 남을 수 있음)
+  if (q3) await expect(q3.locator('[data-field="dual_income"]')).toHaveCount(0);
+  expect(bodies[2].profile.common.has_subscription_account).toBeNull();               // 묻지 않은 청약통장은 계속 모름
+});
+
+// 실제 서버 그대로(응답을 바꾸지 않음): 2인 부부·월 650만에 자산·차까지 넣고 맞벌이만 모르면 서버가 '맞벌이 여부'를 묻는다(갈리는 공고가 있을 때만).
+// '아니오'로 답하면 그 값으로 다시 판정하고, 화면 결과는 같은 요청을 API에 보낸 결과와 같다.
+test("실제 서버: 맞벌이만 모르면 '맞벌이 여부'를 묻고, 답하면 그 값으로 다시 판정한다", async ({ page, request }) => {
+  const profile = { schema: "ccj-profile/1",
+    master: { birth_date: "1993-03-01", income_household: 6500000, home_household: "무주택", home_self: "무주택", assets_household: 50000000, car_household: 0 },
+    common: { marital_status: "혼인중", marriage_date: "2024-05-01", residence_area: "서울특별시", household_size: 2, has_subscription_account: true,
+      dual_income: null, children_birth_dates: [] } };
+  const bodies: Body[] = [];
+  page.on("request", (r) => { if (isFind(r)) bodies.push(r.postDataJSON() as Body); });
+  await seedFind(page, `/find?at=${DAY}`, { profile, area: "all" });
+  await expect(page.getByTestId("find-list")).toBeVisible();
+  expect(bodies[0].profile.common.dual_income).toBeNull();                           // 되살린 '모름'을 체크 상자 값 false로 바꾸지 않는다
+  await expectSameAsApi(page, request, bodies[0]);
+  const q = (await openQuestions(page))!;
+  await expect(q).toContainText("맞벌이 여부(공고");
+  const pick = q.getByRole("radiogroup", { name: "맞벌이인가요?" });
+  await expect(pick.getByRole("radio", { name: "잘 모르겠어요" })).toHaveAttribute("aria-checked", "true");
+  await pick.getByRole("radio", { name: "아니오" }).click();
+  await q.getByTestId("find-rejudge").click();
+  await expect.poll(() => bodies.length).toBe(2);
+  expect(bodies[1].profile.common.dual_income).toBe(false);
+  await expectSameAsApi(page, request, bodies[1]);
+  const again = await openQuestions(page);
+  if (again) await expect(again.locator('[data-field="dual_income"]')).toHaveCount(0);
 });
 
 test("휴대폰: 4단계가 가로로 넘치지 않고 '다음'이 화면 안에 있다", async ({ page, isMobile }) => {

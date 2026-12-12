@@ -4,7 +4,7 @@
 // 입력한 조건은 서버에 저장하지 않는다(로그인해 '내 조건'에 저장한 경우만 — 민감 항목 제외).
 // 2026-12-06 사용자 결정(액션 최소화): '자세히'(/find/all — 전체 조건·지난 공고·What-if) 링크를 뺐다. 그 화면은 주소로만 남는다.
 // v5 F3-1(2026-12-12 사용자 결정): 첫 입력은 4단계(생년월일·혼인·소득·사는 곳과 집, components/FindSteps) — 나머지는 추가 질문으로만.
-// 묻지 않은 가구원수·청약통장·자녀는 답하기 전까지 null로 보낸다(lib/findSteps LATER).
+// 묻지 않은 가구원수·청약통장·맞벌이·자녀는 답하기 전까지 null로 보낸다(lib/findSteps LATER). 추가 질문의 예·아니오는 '예 / 아니오 / 잘 모르겠어요'.
 // v5 F3-3a(12-12 B안): 거르기(지역·임대/분양)는 결과 화면에서 빼고 4번째 질문 아래 '어떤 공고를 볼까요?'로 — '공고 찾기'를 눌러야 반영된다.
 // 지역은 직접 고르기 전까지 사는 곳을 따른다(수도권이면 수도권, 그 밖이면 그 시·도, 모르면 전국).
 import Link from "next/link";
@@ -16,7 +16,7 @@ import ProfileForm, { initialValues, toProfile, valuesFrom, type Values } from "
 import { AccountError, getMe, getProfile, type Me } from "@/lib/account";
 import { ApiError, findOpen, getFindForm, getMatchForm, health, type FindForm, type FindResult, type Form } from "@/lib/api";
 import { loadKept, saveKept } from "@/lib/findKeep";
-import { areaOf, CAPITAL, INCOME_EXACT, incomeFrom, incomeText, laterFrom, LATER, scopeText, withSteps, type Area, type AreaPick, type Income } from "@/lib/findSteps";
+import { areaOf, CAPITAL, INCOME_EXACT, incomeFrom, incomeText, laterFrom, LATER, LATER_BOOL, scopeText, withSteps, type Area, type AreaPick, type Income } from "@/lib/findSteps";
 import { fromFile, toFile } from "@/lib/profileFile";
 import { revealOnNarrow } from "@/lib/reveal";
 
@@ -123,6 +123,7 @@ export default function Find() {
   function restore(form: Form, prof: Record<string, unknown>) {
     const v = valuesFrom(form, prof);
     if (prof["household_size"] === null || prof["household_size"] === undefined) v["household_size"] = "";
+    for (const k of LATER_BOOL) if (prof[k] === null || prof[k] === undefined) v[k] = null;     // 모름 그대로(체크 상자 값 false로 바꾸지 않게)
     setValues(v);
     setIncome(incomeFrom(prof));
     setLater(laterFrom(prof));
@@ -198,7 +199,7 @@ export default function Find() {
   const stepping = !result || editing;
   const chips = judged ? summaryOf(judged, at.current).concat(judgedScope ? [judgedScope] : []) : [];
 
-  // 추가 질문에 '다시 판정' — 보인 항목은 답한 것으로 본다(청약통장 칸을 비워 두면 '없음'). 가구원수처럼 비워 둔 칸은 값이 없어 다시 묻는다.
+  // 추가 질문에 '다시 판정' — 보인 항목은 답한 것으로 본다. 가구원수처럼 비워 둔 칸이나 '잘 모르겠어요'로 둔 예·아니오는 값이 없어(null) 다시 묻는다.
   function rejudge() {
     const shown = new Set(ask?.fields.map((f) => f.name) ?? []);
     const next = new Set([...later].filter((k) => !shown.has(k)));
@@ -293,7 +294,7 @@ export default function Find() {
 
 // 처음 값 — 가구원수는 비워 둔다(서버 기본값 1을 미리 채우지 않는다: 묻기 전까지 모름)
 function blank(f: Form): Values {
-  return { ...initialValues(f), household_size: "" };
+  return { ...initialValues(f), household_size: "", ...Object.fromEntries(LATER_BOOL.map((k) => [k, null])) };
 }
 
 // 접힌 입력칸 한 줄 — 이번 결과를 낸 입력(judged)에서 넣은 값만(모름은 뺀다)
