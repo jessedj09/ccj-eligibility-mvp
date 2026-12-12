@@ -132,10 +132,11 @@ test("맞벌이는 '잘 모르겠어요'로 시작해 모름으로 보내고, �
   await fillAmount(page, "monthly_income", "6500000");
   await fillAmount(page, "total_assets", "50000000");
   await page.locator('[data-field="car_value"] input').first().fill("0");
-  await page.locator('[data-field="has_subscription_account"] input[type="checkbox"]').check();
+  await page.getByRole("radiogroup", { name: "청약통장 가입 여부(현재)" }).getByRole("radio", { name: "예" }).click();
   await page.getByRole("button", { name: "판정하기" }).click();
   await expect(page.getByTestId("result-title")).toContainText("보류");
   expect(bodies[0].profile.dual_income).toBeNull();
+  expect(bodies[0].profile.has_subscription_account).toBe(true);
   const first = await (await request.post(`${API}/evaluate`, { data: bodies[0] })).json();
   expect(first.verdict).toBe("NEEDS_INFO");
   expect(first.questions.map((x: { fields: string[] }) => x.fields)).toEqual([["dual_income"]]);   // 갈린 조건은 맞벌이만 묻는다(소득 등은 이미 넣음)
@@ -156,6 +157,42 @@ test("맞벌이는 '잘 모르겠어요'로 시작해 모름으로 보내고, �
   expect(want.verdict).toBe("INELIGIBLE");
   await expect(page.getByTestId("result-title")).toContainText(GROUP[want.verdict]);
   await expect(page.getByTestId("questions")).toHaveCount(0);
+});
+
+// 청약통장(12-13): 공공임대·분양 일반공급은 통장이 없으면 지원 불가라, 비워 둔 체크 상자(false)가 곧바로 틀린 '지원 불가'였다.
+// 이제 '잘 모르겠어요'(null)로 시작해 보류하고 묻는다 — N44(50년 공공임대) 일반, 미혼 1인 월 300만: 모름 → 보류·청약통장 질문, 예 → 지원 가능.
+test("청약통장은 '잘 모르겠어요'로 시작해, 통장이 자격인 공고는 지원 불가 대신 보류하고 묻는다", async ({ page, request }) => {
+  const bodies: { profile: Record<string, unknown> }[] = [];
+  page.on("request", (r) => { if (r.method() === "POST" && new URL(r.url()).pathname === "/evaluate") bodies.push(r.postDataJSON()); });
+  await page.goto("/court");
+  await openNotice(page, "N44");
+  await page.getByRole("button", { name: "일반", exact: true }).click();
+  const mainPick = page.getByRole("radiogroup", { name: "청약통장 가입 여부(현재)" });
+  await expect(mainPick.getByRole("radio", { name: "잘 모르겠어요" })).toHaveAttribute("aria-checked", "true");
+  await expect(mainPick).toHaveAccessibleDescription("행복주택은 보통 입주 전까지 가입하면 돼요. 분양·공공임대는 공고일 기준으로 봐요.");
+  await expect(page.locator("main")).not.toContainText("입주 전까지만");                // 서버 양식의 옛 안내(분양·공공임대와 반대)는 보이지 않는다
+  await page.getByRole("textbox", { name: "생년월일" }).fill("1990-01-01");
+  await fillAmount(page, "monthly_income", "3000000");
+  await fillAmount(page, "total_assets", "50000000");
+  await page.locator('[data-field="car_value"] input').first().fill("0");
+  await page.getByRole("button", { name: "판정하기" }).click();
+  await expect(page.getByTestId("result-title")).toContainText("보류");
+  expect(bodies[0].profile.has_subscription_account).toBeNull();
+  const unknown = await (await request.post(`${API}/evaluate`, { data: bodies[0] })).json();
+  expect(unknown.verdict).toBe("NEEDS_INFO");
+  const no = await (await request.post(`${API}/evaluate`, { data: { ...bodies[0], profile: { ...bodies[0].profile, has_subscription_account: false } } })).json();
+  expect(no.verdict).toBe("INELIGIBLE");                                              // 예전 체크 상자(비워 두면 false)는 이 결과였다
+
+  const q = page.getByTestId("questions");
+  await expect(q.locator("[data-field]")).toHaveCount(1);
+  const pick = q.getByRole("radiogroup", { name: "지금 청약통장이 있나요?" });
+  await pick.getByRole("radio", { name: "예" }).click();
+  await q.getByTestId("rejudge").click();
+  await expect.poll(() => bodies.length).toBe(2);
+  expect(bodies[1].profile.has_subscription_account).toBe(true);
+  const want = await (await request.post(`${API}/evaluate`, { data: bodies[1] })).json();
+  expect(want.verdict).toBe("ELIGIBLE");
+  await expect(page.getByTestId("result-title")).toContainText(GROUP[want.verdict]);
 });
 
 test("20MB를 넘는 파일은 올리기 전에 알린다", async ({ page }) => {
