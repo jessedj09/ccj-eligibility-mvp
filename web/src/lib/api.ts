@@ -345,6 +345,10 @@ export type FindCard = {
    * upload=false(blocked·unused)면 올려도 같은 결과 — '공고문 올리면 바로 확정'을 보이지 않는다(막힌 이유는 basis_note에 있음). */
   analysis?: { state: "no_pdf" | "queued" | "failed" | "blocked" | "unused"; upload: boolean; reason: string | null } | null;
   status3: Status3 | null; hint: "recent_ok" | null; hint_text: string | null; next_action: NextAction | null; check_rank: number | null;
+  /** 충족한 조건(판정 세션 find-met — 최대 3개, 무주택→소득→자산→나이→거주지→자동차 순). 확정·지원 가능/확인 필요 카드만, 그 밖은 [] */
+  met?: string[];
+  /** 올려서 분석한 공고로 확정한 카드의 sha256(재판소 /court?sha256=로 열기) — 서버가 싣기 전에는 없음 */
+  sha256?: string | null;
 };
 export type FindResult = {
   at: string; collected_at: string | null; stale: boolean; notice: string | null;
