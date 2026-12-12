@@ -65,7 +65,7 @@ test("브라우저 '뒤로 가기'·메뉴로 돌아와도 남는다", async ({ 
   await page.goBack();
   await expectRestored(page, request);
   await page.getByRole("navigation", { name: "대표 메뉴" }).getByRole("link", { name: /재판소/ }).click();
-  await page.getByRole("navigation", { name: "대표 메뉴" }).getByRole("link", { name: /청약 흥신소/ }).click();
+  await page.getByRole("navigation", { name: "대표 메뉴" }).getByRole("link", { name: "흥신소", exact: true }).click();
   await expectRestored(page, request);
 });
 
@@ -73,7 +73,7 @@ test("찾기 전에 다녀오면 입력만 남고(목록은 찾지 않음), 새 
   await page.goto(`/find?at=${DAY}`);
   await field(page, "master.birth_date").locator("input").fill("1990-07-07");
   await page.getByRole("navigation", { name: "대표 메뉴" }).getByRole("link", { name: /재판소/ }).click();
-  await page.getByRole("navigation", { name: "대표 메뉴" }).getByRole("link", { name: /청약 흥신소/ }).click();
+  await page.getByRole("navigation", { name: "대표 메뉴" }).getByRole("link", { name: "흥신소", exact: true }).click();
   await expect(field(page, "master.birth_date").locator("input")).toHaveValue("19900707");
   await expect(page.getByTestId("find-list")).toHaveCount(0);
 

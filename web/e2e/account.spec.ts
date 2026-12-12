@@ -52,7 +52,7 @@ test("회원가입부터 탈퇴까지 — 내 조건 저장·대표·흥신소�
   await expect(list).toContainText("완성도");
 
   // 청약 흥신소에서 불러와 판정
-  await page.getByRole("navigation", { name: "대표 메뉴" }).getByRole("link", { name: /청약 흥신소/ }).click();
+  await page.getByRole("navigation", { name: "대표 메뉴" }).getByRole("link", { name: "흥신소", exact: true }).click();
   await page.getByTestId("nav-profile").click();                                   // 다른 화면에서도 계정 영역의 '내 조건'으로 돌아온다
   await expect(page).toHaveURL(/\/me$/);
   await list.getByRole("link", { name: "이 조건으로 공고 찾기" }).click();
