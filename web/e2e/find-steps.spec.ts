@@ -279,6 +279,7 @@ test("추가 질문에 가구원수가 나오면 그 칸이 열리고, 답한 �
   expect(bodies[0].profile.common.household_size).toBeNull();
   const q = (await openQuestions(page))!;
   await expect(q.locator("[data-field]")).toHaveCount(1);
+  await expect(q.getByRole("heading", { level: 2 })).toHaveText("한 가지를 더 알려 주시면 다시 판정해요");
   await q.locator('[data-field="household_size"] input').fill("2");
   await q.getByTestId("find-rejudge").click();
   await expect.poll(() => bodies.length).toBe(2);
@@ -290,6 +291,7 @@ test("추가 질문에 가구원수가 나오면 그 칸이 열리고, 답한 �
 
 // 맞벌이(12-13, 서버 master 0ea25dc): 첫 입력에서 묻지 않아 null로 보내면 서버가 외벌이·맞벌이 두 경우로 판정하고, 갈리는 공고가 있을 때만
 // '맞벌이 여부'를 묻는다. 여기서는 그 질문을 응답에 정해 넣는다(서버 질문 차례와 무관하게) — 판정 결과는 실제 응답 그대로.
+// 주거급여(수급자·수급권자·해당없음)는 값이 더 있어 고르기 상자 그대로, 제목만 같은 질문 말투(운영 12-13).
 test("추가 질문에 맞벌이 여부가 나오면 '예 / 아니오 / 잘 모르겠어요'로 묻고, 모르겠어요는 계속 null, 예면 true를 보낸다", async ({ page }) => {
   const bodies: Body[] = [];
   await page.route((u) => u.port === "8765" && u.pathname === "/find", async (route) => {
@@ -297,7 +299,7 @@ test("추가 질문에 맞벌이 여부가 나오면 '예 / 아니오 / 잘 모�
     const res = await route.fetch();
     const body = await res.json();
     if (sent.profile.common.dual_income === null || sent.profile.common.dual_income === undefined)
-      body.questions = [{ field: "dual_income", label: "맞벌이 여부", notices: 3 }];
+      body.questions = [{ field: "dual_income", label: "맞벌이 여부", notices: 3 }, { field: "housing_benefit_status", label: "주거급여 수급", notices: 1 }];
     bodies.push(sent);
     await route.fulfill({ response: res, json: body });
   });
@@ -308,8 +310,14 @@ test("추가 질문에 맞벌이 여부가 나오면 '예 / 아니오 / 잘 모�
   expect(bodies[0].profile.common.dual_income).toBeNull();                          // 첫 입력에서 묻지 않으니 모름(예전엔 양식 기본값 false를 늘 보냈다)
 
   const q = (await openQuestions(page))!;
-  await expect(q.locator("[data-field]")).toHaveCount(1);
+  await expect(q.locator("[data-field]")).toHaveCount(2);
+  await expect(q.getByRole("heading", { level: 2 })).toHaveText("두 가지를 더 알려 주시면 다시 판정해요");
+  const benefit = q.getByRole("combobox", { name: "주거급여를 받고 있나요?" });              // 입력 화면용 긴 이름 대신 질문 말투, 법 이름은 아래 작은 글씨
+  await expect(benefit.locator("option")).toHaveText(["모름", "수급자", "수급권자", "해당없음"]);
+  await expect(q.locator('[data-field="housing_benefit_status"]')).toContainText("「주거급여법」에 따른 주거급여 수급 여부예요.");
+  await expect(q).not.toContainText("주거급여(「주거급여법」) 수급 여부");
   const pick = q.getByRole("radiogroup", { name: "맞벌이인가요?" });
+  await expect(pick).toHaveAccessibleDescription("본인과 배우자 모두 근로·사업소득이 있으면 맞벌이예요.");   // 짧은 안내가 질문과 함께 읽힌다
   await expect(pick.getByRole("radio")).toHaveText(["예", "아니오", "잘 모르겠어요"]);
   await expect(pick.getByRole("radio", { name: "잘 모르겠어요" })).toHaveAttribute("aria-checked", "true");   // 아직 답하지 않음 = 모름
   await expect(q).toContainText("본인과 배우자 모두 근로·사업소득이 있으면 맞벌이예요.");
@@ -322,6 +330,7 @@ test("추가 질문에 맞벌이 여부가 나오면 '예 / 아니오 / 잘 모�
   await q.getByTestId("find-rejudge").click();                                        // 모르겠어요로 다시 판정 → 계속 null, 다시 묻는다
   await expect.poll(() => bodies.length).toBe(2);
   expect(bodies[1].profile.common.dual_income).toBeNull();
+  expect(bodies[1].profile.common.housing_benefit_status).toBeNull();                 // 고르지 않은 주거급여도 모름
 
   const q2 = (await openQuestions(page))!;
   const pick2 = q2.getByRole("radiogroup", { name: "맞벌이인가요?" });

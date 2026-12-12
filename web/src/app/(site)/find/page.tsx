@@ -227,7 +227,7 @@ export default function Find() {
 
   const asking = ask && result && (
     <div className="ccj-in rounded-[4px_4px_14px_14px] border border-t-[5px] border-[#E6DCCD] border-t-jadan bg-white p-4 shadow-[0_8px_24px_rgba(74,26,16,0.10)] sm:p-5" data-testid="find-questions">
-      <h2 className="text-lg font-bold text-ink">{ask.fields.length > 1 ? "두 가지만" : "한 가지만"} 더 알려 주시면 더 판정합니다</h2>
+      <h2 className="text-lg font-bold text-ink">{ask.fields.length > 1 ? "두 가지를" : "한 가지를"} 더 알려 주시면 다시 판정해요</h2>
       <p className="mb-3 mt-0.5 text-sm text-ink-soft">{result.questions.map((q) => `${q.label}(공고 ${q.notices}건)`).join(" · ")}</p>
       <ProfileForm form={ask} values={values} onChange={setValues} asking />
       <div className="mt-4 flex justify-end">
