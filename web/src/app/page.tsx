@@ -13,12 +13,12 @@ const TONE = {
   no: { label: "지원 어려움", text: "text-no", bg: "bg-no-bg" },
 } as const;
 
-// 결과 예시(시안 그대로) — 실제 판정이 아니라 화면 모양을 보여 주는 예시다
+// 결과 예시 — 화면 모양만 보여 주는 가상 공고다. 실제 공고 이름에 엔진이 내지 않은 판정을 붙이지 않는다(12-12 사용자 결정 '가상 예시만').
 const SAMPLE_COUNTS = [["ok", 1], ["chk", 22], ["no", 9]] as const;
 const SAMPLE_ROWS = [
-  ["동해천곡5단지 50년 공공임대", "ok"],
-  ["서울가좌·휘경 행복주택", "chk"],
-  ["의왕월암 신혼희망타운 행복주택", "no"],
+  ["○○지구 50년 공공임대", "ok"],
+  ["△△ 행복주택", "chk"],
+  ["□□ 신혼희망타운", "no"],
 ] as const;
 
 const HOW = ["조건 입력", "추가 질문 답하기", "결과 확인"];
@@ -87,7 +87,7 @@ export default function Landing() {
                 <Stamp className="absolute right-4 top-2.5 h-12 w-12 sm:right-3.5 sm:top-4 sm:h-[76px] sm:w-[76px]" style={d(1.5)} />
                 <p className="flex flex-col gap-0.5 pr-16 sm:gap-1 sm:pr-[84px]">
                   <span className="text-sm font-bold sm:text-[15px]">결과 예시</span>
-                  <span className="text-xs text-ink-soft sm:text-[13px]">33세 · 신혼 · 서울 · 월 520만</span>
+                  <span className="text-xs text-ink-soft sm:text-[13px]">33세 · 신혼 · 서울 · 월 520만 · 가상 공고</span>
                 </p>
                 <div className="ccj-in grid grid-cols-3 gap-1.5 sm:gap-2" style={d(0.95)}>
                   {SAMPLE_COUNTS.map(([k, n]) => (
