@@ -252,8 +252,8 @@ export default function FindSteps({ form, values, onChange, income, onIncome, sc
       <div key={step} className="ccj-in mt-6 flex flex-col gap-3">{body}</div>
 
       {(miss || error) && <p role="alert" className="mt-4 text-sm text-red-700">{miss || error}</p>}
-      {/* 휴대폰은 화면 아래에 붙여 둔다 — 마지막 질문('어떤 공고를 볼까요?'까지)이 길어도 누를 곳이 보이게 */}
-      <div className="sticky bottom-0 z-10 -mx-4 mt-3 bg-gradient-to-t from-hwaseonji from-70% to-transparent px-4 pb-4 pt-3 sm:static sm:mx-0 sm:mt-6 sm:bg-none sm:p-0">
+      {/* 휴대폰은 화면 아래(아래 메뉴 바로 위)에 붙여 둔다 — 마지막 질문('어떤 공고를 볼까요?'까지)이 길어도 누를 곳이 보이게 */}
+      <div className="sticky bottom-[calc(70px+env(safe-area-inset-bottom))] z-10 -mx-4 mt-3 bg-gradient-to-t from-hwaseonji from-70% to-transparent px-4 pb-4 pt-3 sm:static sm:mx-0 sm:mt-6 sm:bg-none sm:p-0">
         <button type="button" onClick={next} disabled={busy} data-testid="step-next"
           className="ccj-press flex min-h-[56px] w-full items-center justify-center rounded-[10px] text-[17px] font-black text-white shadow-[0_8px_20px_rgba(74,26,16,0.25)] disabled:opacity-60"
           style={{ background: "linear-gradient(160deg, #8E3B24 0%, #6E2A1A 60%, #4A1A10 100%)" }}>

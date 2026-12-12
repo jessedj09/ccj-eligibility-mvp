@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import ProfileForm, { initialValues, toProfile, valuesFrom, type Values } from "@/components/ProfileForm";
-import { AccountError, deleteProfile, getMe, getProfile, saveProfile, withdraw, type Me, type ProfileSummary } from "@/lib/account";
+import { AccountError, deleteProfile, getMe, getProfile, logout, saveProfile, withdraw, type Me, type ProfileSummary } from "@/lib/account";
 import { getMatchForm, type Form } from "@/lib/api";
 import { fromFile, toFile } from "@/lib/profileFile";
 
@@ -165,6 +165,10 @@ export default function MyProfiles() {
         <p>{me.email} · 가입 {me.created_at.slice(0, 10)}</p>
         <p className="mt-1">1년 동안 로그인하지 않으면 계정과 저장한 조건을 지웁니다. 자세한 내용은{" "}
           <Link href="/privacy" className="underline">개인정보 처리방침</Link>을 보세요.</p>
+        {/* 휴대폰은 머리띠에 로그아웃이 없어(아래 메뉴는 로그인/내 조건만, v5 F3-3c) 여기서 */}
+        <button type="button" data-testid="me-logout"
+          onClick={async () => { await logout().catch(() => null); router.push("/"); router.refresh(); }}
+          className="mt-3 mr-4 min-h-[44px] rounded-md border border-slate-300 px-4 text-sm text-slate-800 sm:hidden">로그아웃</button>
         <button type="button" onClick={leave} className="mt-3 text-sm text-red-700 underline" data-testid="withdraw">회원 탈퇴</button>
       </div>
     </div>
