@@ -7,7 +7,7 @@ import ProfileForm, { initialValues, toProfile, type Values } from "@/components
 import UploadProgress from "@/components/UploadProgress";
 import ResultView from "@/components/ResultView";
 import {
-  evaluate, getForm, upload,
+  ApiError, evaluate, getForm, getTarget, upload,
   type Form, type Result, type Target, type UnsupportedLayer, type UploadResult,
 } from "@/lib/api";
 import { loadKept } from "@/lib/findKeep";
@@ -16,6 +16,7 @@ import { reveal, revealOnNarrow } from "@/lib/reveal";
 type Picked = { target: Target; title: string; layers: string[]; unsupported: UnsupportedLayer[] };
 
 const READING = "공고문을 읽고 분석하는 중입니다…";
+const OPENING = "공고를 여는 중입니다…";
 const MAX_MB = 20;   // 서버 한도(api/main.py MAX_UPLOAD)와 같다 — 넘으면 올리기 전에 알린다(피드백 A6)
 
 /** 기다린 시간(초) — 큰 공고문은 읽는 데 오래 걸려 멈춘 것처럼 보이지 않게. */
@@ -100,9 +101,14 @@ export default function Home() {
 
   const [fromNotice, setFromNotice] = useState("");     // 흥신소 예비 판정 카드에서 '공고문 올리면 바로 확정'으로 왔을 때
   const [canBack, setCanBack] = useState(false);       // 이 탭에 흥신소 조회가 남아 있을 때만 '결과로 돌아가기' — 새 탭·받은 주소면 돌아갈 결과가 없다
+  const [opened, setOpened] = useState(false);         // 첫 화면 '지금 모집 중' 카드에서 주소(?notice_id·?sha256)로 연 공고
+  const [openMiss, setOpenMiss] = useState("");        // 주소로 열 수 없는 공고(404) — 공고문을 올리라고 안내
   useEffect(() => {
-    setFromNotice(new URLSearchParams(window.location.search).get("from") ?? "");
+    const q = new URLSearchParams(window.location.search);
+    setFromNotice(q.get("from") ?? "");
     setCanBack(loadKept()?.ran === true);
+    const nid = q.get("notice_id"), sha = q.get("sha256");
+    if (nid || sha) openTarget(nid ? { notice_id: nid } : { sha256: sha! });
   }, []);
   useEffect(() => revealOnNarrow(formRef.current), [form]);
   useEffect(() => reveal(resultRef.current), [result]);
@@ -126,6 +132,8 @@ export default function Home() {
       return;
     }
     setUploadBytes(file.size);
+    setOpened(false);
+    setOpenMiss("");
     setBusy(READING);
     try {
       const r = await upload(file);
@@ -137,6 +145,24 @@ export default function Home() {
         setPicked({ target: { sha256: r.sha256 }, title: j.program, layers: j.layers, unsupported: [] });
     } catch (e) {
       setError((e as Error).message);
+    } finally {
+      setBusy("");
+    }
+  }
+
+  // 주소로 공고 열기(GET /target) — 응답은 /upload의 judge와 같은 모양이라 올렸을 때와 같이 계층 고르기로 이어진다
+  async function openTarget(t: Target) {
+    setBusy(OPENING);
+    try {
+      const j = await getTarget(t);
+      if (j.by === "registered")
+        setPicked({ target: { notice_id: j.notice_id }, title: j.title, layers: j.layers, unsupported: j.unsupported_layers });
+      else
+        setPicked({ target: { sha256: j.sha256 }, title: j.program, layers: j.layers, unsupported: [] });
+      setOpened(true);
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 404) setOpenMiss(e.message);
+      else setError((e as Error).message);
     } finally {
       setBusy("");
     }
@@ -239,6 +265,9 @@ export default function Home() {
                 onChange={(e) => onFile(e.target.files?.[0])} />
             </label>
             {up && <Identified up={up} confirmed={confirmed} onConfirm={onConfirm} />}
+            {!up && opened && picked && (
+              <p className="text-sm" data-testid="ident-target">📄 고른 공고: <b>{picked.title}</b></p>
+            )}
           </div>
         </div>
 
@@ -264,6 +293,9 @@ export default function Home() {
         {busy === READING && <UploadProgress bytes={uploadBytes} />}
         {busy && busy !== READING && (
           <p className="rounded-md bg-blue-50 px-4 py-3 text-sm text-blue-900" role="status" data-testid="busy">{busy}</p>
+        )}
+        {openMiss && (
+          <p className="rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900" role="status" data-testid="open-miss">{openMiss}</p>
         )}
         {error && <p ref={errorRef} className="scroll-mt-4 rounded-md bg-red-50 px-4 py-3 text-sm text-red-800" role="alert">{error}</p>}
         {!picked && !busy && (

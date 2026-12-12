@@ -1,9 +1,10 @@
 // 첫 화면(v5 F2 — 12-12 사용자 승인 시안 v5-Landing·v5-Landing-mobile).
 // 문 두 개: 흥신소(/find)와 재판소(/court). 재판소 문에는 검색 칸 없이 PDF 올리기만 둔다(12-12 사용자 결정).
-// '지금 모집 중' 구역은 뒷단 B3(GET /live/summary)이 병합되면 붙인다.
+// '지금 모집 중' 구역(LiveNow)은 브라우저에서 늦게 채운다 — 첫 화면이 잠든 서버를 기다리지 않게(v5 B3).
 // 움직임(2초 안): 제목 붓질 → 문 → 결과 예시 → 도장. 기기에서 '동작 줄이기'를 켜면 globals.css가 모두 멈춘다.
 import Link from "next/link";
 import type { CSSProperties } from "react";
+import LiveNow from "@/components/LiveNow";
 
 const d = (s: number) => ({ "--d": `${s}s` }) as CSSProperties;
 
@@ -163,6 +164,8 @@ export default function Landing() {
           ))}
         </ul>
       </section>
+
+      <LiveNow />
     </>
   );
 }
