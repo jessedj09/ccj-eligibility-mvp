@@ -535,11 +535,23 @@ def questions(matches: List[Match], m: Optional[MasterProfile] = None) -> List[D
     return [{"field": f, "label": _label(f, m), "notices": n} for f, n in counts[:MAX_QUESTIONS]]
 
 
+# 흥신소는 첫 입력을 줄여 받는다 — 이 항목의 키가 없으면 엔진 기본값(가구원수 1·청약통장 없음)이 아니라 '모름'으로 판정한다
+# (2026-12-12 사용자 승인 B안: 키를 빼면 공공분양이 묻지도 않고 '지원 어려움'이 되던 것). 저장 파일 형식(profile_io)은 그대로.
+FIND_UNKNOWN_IF_MISSING = ("household_size", "has_subscription_account")
+
+
+def unknown_if_missing(m: MasterProfile) -> MasterProfile:
+    """FIND_UNKNOWN_IF_MISSING 중 common에 키가 없는 항목을 None(모름)으로 — 값을 준 항목(null 포함)은 그대로."""
+    missing = [k for k in FIND_UNKNOWN_IF_MISSING if k not in m.common]
+    return dataclasses.replace(m, common={**m.common, **{k: None for k in missing}}) if missing else m
+
+
 def find_open(m: MasterProfile, live_rows: List[Dict], at: datetime, analyzed: Optional[Callable] = None,
               regions: Optional[List[str]] = None, kind: Optional[str] = None, live_ok: bool = True,
               stopped: frozenset = frozenset()) -> Dict:
     """기본 조건 → 지금 모집 중인 공고 카드 목록. live_rows: 저장소의 수집 공고(같은 공고 묶기 전).
     live_ok=False(저장소에 닿지 않음)면 등록 공고만으로 만들고 알린다."""
+    m = unknown_if_missing(m)
     today = at.date()
     rows = [r for r in LN.merge_duplicates([r for r in live_rows if _is_open(r, today)])] if live_ok else []
     linked = {r.get("registered_id") for r in rows if r.get("registered_id")}
