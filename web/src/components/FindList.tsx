@@ -7,6 +7,7 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import type { FindCard, FindGroup, FindResult, Status3 } from "@/lib/api";
+import { arrowPick, roving } from "@/lib/roving";
 
 const PAGE = 8;   // 칸마다 처음 보이는 카드 수(나머지는 'N건 더 보기')
 
@@ -166,11 +167,11 @@ export default function FindList({ result, questions }: { result: FindResult; qu
   return (
     <div className="space-y-3.5" data-testid="find-list">
       {result.notice && <p role="status" className="rounded-lg bg-chk-bg p-3 text-sm text-chk" data-testid="find-notice">{result.notice}</p>}
-      <div role="tablist" aria-label="판정 결과" className="grid grid-cols-3 gap-1 rounded-xl bg-[#ECE4D8] p-1" data-testid="find-counts">
+      <div role="tablist" aria-label="판정 결과" className="grid grid-cols-3 gap-1 rounded-xl bg-[#ECE4D8] p-1" data-testid="find-counts" onKeyDown={arrowPick}>
         {order.map((s) => {
           const on = s === tab;
           return (
-            <button key={s} type="button" role="tab" aria-selected={on} data-testid={`tab-${s}`} disabled={!counts[s]}
+            <button key={s} type="button" role="tab" aria-selected={on} tabIndex={roving(on)} data-testid={`tab-${s}`} disabled={!counts[s]}
               onClick={() => { setPicked(s); setMore(false); }}
               className={`ccj-press flex min-h-[58px] flex-col items-center justify-center gap-0.5 rounded-[9px] border-b-[3px] px-1 py-1.5 sm:min-h-[68px]
                 ${on ? `bg-white shadow-[0_1px_3px_rgba(42,18,19,0.14)] ${TONE[s].bar}` : "border-transparent"} disabled:opacity-50`}>

@@ -7,6 +7,7 @@ import DateText from "@/components/DateText";
 import { UNKNOWN, type Values } from "@/components/ProfileForm";
 import type { Form } from "@/lib/api";
 import { areaText, INCOME_EXACT, INCOME_RANGES, type Area, type Income } from "@/lib/findSteps";
+import { arrowPick, roving } from "@/lib/roving";
 
 export const STEPS = 4;
 
@@ -28,9 +29,9 @@ function Check() {
 }
 
 /** 크게 누르는 선택지(시안 54px) — 고르면 자단 테두리와 체크 */
-function Opt({ on, onPick, children, side }: { on: boolean; onPick: () => void; children: ReactNode; side?: ReactNode }) {
+function Opt({ on, onPick, children, side, tab }: { on: boolean; onPick: () => void; children: ReactNode; side?: ReactNode; tab: number }) {
   return (
-    <button type="button" role="radio" aria-checked={on} onClick={onPick}
+    <button type="button" role="radio" aria-checked={on} onClick={onPick} tabIndex={tab}
       className={`ccj-press flex min-h-[54px] w-full items-center justify-between gap-2 rounded-[10px] px-4 text-left text-base text-ink ${
         on ? "border-2 border-jadan bg-[#FBF3E8] font-bold" : "border border-[#E0D6C8] bg-white font-medium hover:border-jadan/60"}`}>
       <span>{children}</span>
@@ -40,9 +41,9 @@ function Opt({ on, onPick, children, side }: { on: boolean; onPick: () => void; 
 }
 
 /** '잘 모르겠어요' — 점선, 고르면 결과에서 '확인 필요'로 */
-function Unknown({ on, onPick }: { on: boolean; onPick: () => void }) {
+function Unknown({ on, onPick, tab }: { on: boolean; onPick: () => void; tab: number }) {
   return (
-    <button type="button" role="radio" aria-checked={on} onClick={onPick}
+    <button type="button" role="radio" aria-checked={on} onClick={onPick} tabIndex={tab}
       className={`ccj-press flex min-h-[54px] w-full items-center justify-between gap-2 rounded-[10px] px-4 text-left text-[15px] ${
         on ? "border-2 border-jadan bg-[#FBF3E8] font-bold text-ink" : "border border-dashed border-[#CDBFAE] bg-transparent font-medium text-[#4A4240]"}`}>
       <span>잘 모르겠어요</span>
@@ -55,11 +56,12 @@ function Unknown({ on, onPick }: { on: boolean; onPick: () => void }) {
 function Seg<T extends string>({ label, testid, options, value, onPick }: {
   label: string; testid: string; options: { v: T; text: string }[]; value: T; onPick: (v: T) => void;
 }) {
+  const none = !options.some((o) => o.v === value);
   return (
-    <div role="radiogroup" aria-label={label} data-testid={testid}
+    <div role="radiogroup" aria-label={label} data-testid={testid} onKeyDown={arrowPick}
       className="grid gap-1 rounded-[10px] bg-[#ECE4D8] p-1" style={{ gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))` }}>
-      {options.map((o) => (
-        <button key={o.v} type="button" role="radio" aria-checked={value === o.v} onClick={() => onPick(o.v)}
+      {options.map((o, i) => (
+        <button key={o.v} type="button" role="radio" aria-checked={value === o.v} onClick={() => onPick(o.v)} tabIndex={roving(value === o.v, none && i === 0)}
           className={`ccj-press min-h-[44px] rounded-lg px-1 text-sm ${value === o.v ? "bg-white font-bold text-ink shadow-[0_1px_3px_rgba(42,18,19,0.14)]" : "font-medium text-ink-soft"}`}>
           {o.text}
         </button>
@@ -144,13 +146,14 @@ export default function FindSteps({ form, values, onChange, income, onIncome, sc
     );
   } else if (step === 1) {
     const m = String(values["marital_status"] ?? "");
+    const opts = (marital?.options ?? []).map(String);
     body = (
       <>
         {head("혼인 상태를 골라 주세요")}
-        <div role="radiogroup" aria-label="혼인 상태" className="flex flex-col gap-2">
-          {(marital?.options ?? []).map((o) => (
-            <Opt key={String(o)} on={m === String(o)} onPick={() => onChange({ ...values, marital_status: String(o),
-              ...(String(o) === "혼인중" ? {} : { marriage_date: "" }) })}>{MARITAL[String(o)] ?? String(o)}</Opt>
+        <div role="radiogroup" aria-label="혼인 상태" className="flex flex-col gap-2" onKeyDown={arrowPick}>
+          {opts.map((o, i) => (
+            <Opt key={o} on={m === o} tab={roving(m === o, !opts.includes(m) && i === 0)} onPick={() => onChange({ ...values, marital_status: o,
+              ...(o === "혼인중" ? {} : { marriage_date: "" }) })}>{MARITAL[o] ?? o}</Opt>
           ))}
         </div>
         {m === "혼인중" && (
@@ -166,9 +169,9 @@ export default function FindSteps({ form, values, onChange, income, onIncome, sc
     body = (
       <>
         {head("한 달 소득은 어느 정도예요?", "세대 전체 · 세금 떼기 전")}
-        <div role="tablist" aria-label="입력 방식" className="grid grid-cols-2 gap-1 rounded-[10px] bg-[#ECE4D8] p-1">
+        <div role="tablist" aria-label="입력 방식" className="grid grid-cols-2 gap-1 rounded-[10px] bg-[#ECE4D8] p-1" onKeyDown={arrowPick}>
           {(["range", "exact"] as const).map((t) => (
-            <button key={t} type="button" role="tab" aria-selected={tab === t}
+            <button key={t} type="button" role="tab" aria-selected={tab === t} tabIndex={roving(tab === t)}
               onClick={() => { setTab(t); if (t === "exact") onIncome({ mode: "exact" }); else if (income?.mode === "exact") onIncome(null); }}
               className={`min-h-[40px] rounded-lg text-sm ${tab === t ? "bg-white font-bold text-ink shadow-[0_1px_3px_rgba(42,18,19,0.14)]" : "font-medium text-ink-soft"}`}>
               {t === "range" ? "대략 고르기" : "정확히 입력"}
@@ -176,11 +179,12 @@ export default function FindSteps({ form, values, onChange, income, onIncome, sc
           ))}
         </div>
         {tab === "range" ? (
-          <div role="radiogroup" aria-label="월소득 범위" className="flex flex-col gap-2">
+          <div role="radiogroup" aria-label="월소득 범위" className="flex flex-col gap-2" onKeyDown={arrowPick}>
             {INCOME_RANGES.map((r, i) => (
-              <Opt key={r.label} on={income?.mode === "range" && income.i === i} onPick={() => pickRange(i)}>{r.label}</Opt>
+              <Opt key={r.label} on={income?.mode === "range" && income.i === i} onPick={() => pickRange(i)}
+                tab={roving(income?.mode === "range" && income.i === i, income?.mode !== "range" && income?.mode !== "unknown" && i === 0)}>{r.label}</Opt>
             ))}
-            <Unknown on={income?.mode === "unknown"} onPick={pickUnknown} />
+            <Unknown on={income?.mode === "unknown"} onPick={pickUnknown} tab={roving(income?.mode === "unknown")} />
           </div>
         ) : (
           <div className="space-y-1.5">
@@ -198,6 +202,8 @@ export default function FindSteps({ form, values, onChange, income, onIncome, sc
   } else {
     const area = String(values["residence_area"] ?? UNKNOWN);
     const h = String(values["master.home_household"] ?? UNKNOWN);
+    const homeOpts = (home?.options ?? []).map(String);
+    const homeNone = !homeOpts.includes(h) && !(h === UNKNOWN && homeUnknown);   // 아직 아무것도 안 고름 → Tab은 첫 칸에
     body = (
       <>
         {head("사는 곳을 알려 주세요", "주민등록 기준")}
@@ -213,11 +219,13 @@ export default function FindSteps({ form, values, onChange, income, onIncome, sc
         <div className="space-y-2 pt-3">
           <h2 className="text-lg font-black text-ink">집이 있나요?</h2>
           <p className="text-sm text-ink-soft">세대원 한 명이라도 집(지분·분양권 포함)이 있으면 &lsquo;집이 있어요&rsquo;</p>
-          <div role="radiogroup" aria-label="집 소유" className="flex flex-col gap-2">
-            {(home?.options ?? []).map((o) => (
-              <Opt key={String(o)} on={h === String(o)} onPick={() => { setHomeUnknown(false); set("master.home_household", String(o)); }}>{HOME[String(o)] ?? String(o)}</Opt>
+          <div role="radiogroup" aria-label="집 소유" className="flex flex-col gap-2" onKeyDown={arrowPick}>
+            {homeOpts.map((o, i) => (
+              <Opt key={o} on={h === o} tab={roving(h === o, homeNone && i === 0)}
+                onPick={() => { setHomeUnknown(false); set("master.home_household", o); }}>{HOME[o] ?? o}</Opt>
             ))}
-            <Unknown on={h === UNKNOWN && homeUnknown} onPick={() => { setHomeUnknown(true); set("master.home_household", UNKNOWN); }} />
+            <Unknown on={h === UNKNOWN && homeUnknown} tab={roving(h === UNKNOWN && homeUnknown)}
+              onPick={() => { setHomeUnknown(true); set("master.home_household", UNKNOWN); }} />
           </div>
         </div>
         <div className="mt-3 space-y-2.5 border-t border-[#E0D6C8] pt-4" data-testid="step-scope">
@@ -252,8 +260,9 @@ export default function FindSteps({ form, values, onChange, income, onIncome, sc
       <div key={step} className="ccj-in mt-6 flex flex-col gap-3">{body}</div>
 
       {(miss || error) && <p role="alert" className="mt-4 text-sm text-red-700">{miss || error}</p>}
-      {/* 휴대폰은 화면 아래(아래 메뉴 바로 위)에 붙여 둔다 — 마지막 질문('어떤 공고를 볼까요?'까지)이 길어도 누를 곳이 보이게 */}
-      <div className="sticky bottom-[calc(70px+env(safe-area-inset-bottom))] z-10 -mx-4 mt-3 bg-gradient-to-t from-hwaseonji from-70% to-transparent px-4 pb-4 pt-3 sm:static sm:mx-0 sm:mt-6 sm:bg-none sm:p-0">
+      {/* 휴대폰은 화면 아래(아래 메뉴 바로 위 — 글자를 넣는 동안 메뉴가 숨으면 맨 아래, globals.css --ccj-tabbar)에 붙여 둔다.
+          마지막 질문('어떤 공고를 볼까요?'까지)이 길어도 누를 곳이 보이게 */}
+      <div className="sticky bottom-[var(--ccj-tabbar)] z-10 -mx-4 mt-3 bg-gradient-to-t from-hwaseonji from-70% to-transparent px-4 pb-4 pt-3 sm:static sm:mx-0 sm:mt-6 sm:bg-none sm:p-0">
         <button type="button" onClick={next} disabled={busy} data-testid="step-next"
           className="ccj-press flex min-h-[56px] w-full items-center justify-center rounded-[10px] text-[17px] font-black text-white shadow-[0_8px_20px_rgba(74,26,16,0.25)] disabled:opacity-60"
           style={{ background: "linear-gradient(160deg, #8E3B24 0%, #6E2A1A 60%, #4A1A10 100%)" }}>
