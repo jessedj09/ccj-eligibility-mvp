@@ -462,6 +462,29 @@ def test_compute_fields_are_names_conditions_really_read():
     assert set(grading.CALC_FIELDS) <= read, set(grading.CALC_FIELDS) - read
 
 
+def test_function_reads_reach_condition_inputs():
+    """인자 대신 프로필을 직접 읽는 함수(children_on_or_after·child_bonus_count)도 조건 inputs에 그 칸을 남긴다(검토 12-14 —
+    자녀 조건 13개의 inputs가 비어 자녀·태아 산정 문장이 그 실패에 걸리지 않던 것). 입력이 빈 조건은 늘 충족인 청약통장 '입주 전까지'뿐."""
+    from notices_data import ALL_NOTICES
+    from rule_data import FUNCTION_READS
+    assert set(FUNCTION_READS) == {"children_on_or_after", "child_bonus_count"}
+    kids = {c.rule_id: c.inputs for n in ALL_NOTICES.values() for ls in n.layers.values() for c in ls.conditions
+            if c.rule_id in ("N25-P-children", "N49-S0-kids", "N57-L1-kids", "N49-S4-newborn")}
+    assert len(kids) == 4 and all("children_birth_dates" in v for v in kids.values()), kids
+    assert grading.calc_fields("태아를 포함한 자녀 수") & kids["N25-P-children"]
+    empty = set()
+
+    def walk(cs):
+        for c in cs:
+            if not c.inputs:
+                empty.add(c.rule_id.rsplit("-", 1)[-1])
+            walk([x for t in c.tracks or [] for x in t.conditions])
+    for n in ALL_NOTICES.values():
+        for ls in n.layers.values():
+            walk(ls.conditions)
+    assert empty <= {"sub", "R10"}, empty
+
+
 def _R(direction="", fact=""):
     return CR.Resolution(SHA, "x", 1, "s", CR.NEW_CONDITION, CR.REQUIRED, "session", "j", direction=direction, fact=fact)
 

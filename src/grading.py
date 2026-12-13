@@ -170,7 +170,7 @@ CALC_GROUPS = (
     (("가구원", "세대구성원", "세대원", "주민등록표", "직계존속", "직계비속"), ("household_size", "parents_count")),
     (("청약", "납입", "저축", "예치"),
      ("has_subscription_account", "subscription_months", "subscription_payment_count", "subscription_deposit")),
-    (("자녀", "태아", "출산", "출생"), ("has_children", "youngest_child_birth_date")),
+    (("자녀", "태아", "출산", "출생"), ("has_children", "youngest_child_birth_date", "children_birth_dates")),
     (("혼인",), ("marriage_date",)),
     (("연령", "나이", "병역", "복무"), ("age",)),
 )

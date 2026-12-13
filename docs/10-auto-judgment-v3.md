@@ -623,7 +623,7 @@ N20·N26 순위 정의 문장(신생아 가구 1순위·자치구 거주 1·2순
   상태 `compute`('산정 기준 확인') — 보류하지 않음. '지원 가능'은 막지 않고, 지원 불가는 떨어진 조건이 그 문장이 바꿀 수 있는 칸을 읽을 때만
   '확인 필요'(checks kind `compute`, 갈래 안 조건 포함). 칸은 문장 낱말로 고름(`grading.calc_fields`·`CALC_GROUPS` — 소득·자산·자동차·
   주택 소유·가구원수·청약·자녀·혼인기간·연령, '무주택세대구성원'은 자격 이름이라 뺌, 칸 이름은 조건이 실제로 읽는 이름 — 시험이 등록 조건과 대조,
-  낱말이 없으면 어떤 조건으로 불가여도 붙임 — 12-13 검토 권고 두 차례). 문장이 다루지 않는 조건(예: 소득 산정 문장인데 주택 소유로 불가)이면 그대로. 정보 부족은 그대로 + 확인할 곳. 화면 안내 `display_status.COMPUTE_TODO`(넓힘과 함께면 `WIDEN_COMPUTE_TODO`).
+  낱말이 없으면 어떤 조건으로 불가여도 붙임 — 12-13 검토 권고 두 차례). 문장이 다루지 않는 조건(예: 소득 산정 문장인데 주택 소유로 불가)이면 그대로. 인자 대신 프로필을 직접 읽는 규칙 함수(`children_on_or_after`·`child_bonus_count`)는 `rule_data.FUNCTION_READS`로 그 칸(`children_birth_dates`)을 조건 inputs에 남긴다 — 자녀 조건 13개의 inputs가 비어 자녀·태아 산정 문장이 그 실패에 걸리지 않던 것(12-14 검토). 정보 부족은 그대로 + 확인할 곳. 화면 안내 `display_status.COMPUTE_TODO`(넓힘과 함께면 `WIDEN_COMPUTE_TODO`).
 - **사업별 표준 문구 사전(2026-12-03 사용자 결정 ②)**: `rules/reference/program_phrases.json`(행복주택 233·공공분양 143) + `src/program_phrases.match`
   (전국 공통 문구 사전과 같은 맞춤 규칙 + 줄 경계까지 넓힌 구간이 사전 문구의 일부면 맞음). 같은 사업 등록 공고 2건 이상의 조건형 장부 단위를
   `tools/build_program_phrases.py`가 모으고, 처리 표시는 사람 분류(`rules/reference/program_phrase_labels.json` — rule 판정 틀이 판정함·help 입력
