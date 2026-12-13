@@ -430,6 +430,9 @@ def test_both_compute_does_not_block_eligible_and_flags_only_calc_ineligible(d):
     assert len(r.failed) >= 2 and (r.verdict, checks) == ("INELIGIBLE", [])
     r, checks = grading.judge(d2, both, "청년")                                  # 낱말 없는 문장은 모든 실패에 걸림 — 확인 필요
     assert r.verdict == "MANUAL_REVIEW" and [c.kind for c in checks] == ["compute"]
+    # 실패 목록이 빈 지원 불가(지금 경로엔 없음)는 예전처럼 낱말 없는 문장만 — d2는 붙고 d3(소득 문장)는 안 붙음
+    assert [c.kind for c in grading.compute_checks(d2, "청년", [])] == ["compute"]
+    assert grading.compute_checks(d3, "청년", []) == []
     r, checks = grading.judge(d2, dataclasses.replace(youth(), monthly_income=None), "청년")
     if r.verdict == "NEEDS_INFO":
         assert [c.kind for c in checks] == ["compute"]
