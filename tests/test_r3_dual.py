@@ -424,6 +424,12 @@ def test_both_compute_does_not_block_eligible_and_flags_only_calc_ineligible(d):
     for other in (dict(home_ownership="주택보유"), dict(age=50)):
         r, checks = grading.judge(d3, dataclasses.replace(youth(), **other), "청년")
         assert (r.verdict, checks) == ("INELIGIBLE", []), other
+    # 실패가 둘인데 하나(주택 보유)는 산정 문장과 상관없으면 다시 계산해도 불가 — 그대로(12-13 운영 점검: 청약통장 + 유형 미달 미혼)
+    both = dataclasses.replace(rich, home_ownership="주택보유")
+    r, checks = grading.judge(d3, both, "청년")
+    assert len(r.failed) >= 2 and (r.verdict, checks) == ("INELIGIBLE", [])
+    r, checks = grading.judge(d2, both, "청년")                                  # 낱말 없는 문장은 모든 실패에 걸림 — 확인 필요
+    assert r.verdict == "MANUAL_REVIEW" and [c.kind for c in checks] == ["compute"]
     r, checks = grading.judge(d2, dataclasses.replace(youth(), monthly_income=None), "청년")
     if r.verdict == "NEEDS_INFO":
         assert [c.kind for c in checks] == ["compute"]

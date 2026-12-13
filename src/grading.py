@@ -206,18 +206,24 @@ def _compute_check(p: int, t: str) -> Check:
 
 
 def compute_checks(d, layer: str, failed=None) -> List[Check]:
-    """failed가 있으면 그 조건들이 읽는 입력과 겹치는 산정 문장만(지원 불가용), 없으면 전부(정보 부족용)."""
-    used = _failed_inputs(d, layer, failed) if failed is not None else None
-    out = []
-    for p, t in compute_for(d, layer):
-        fs = calc_fields(t)
-        if used is None or fs is None or fs & used:
-            out.append(_compute_check(p, t))
-    return out
+    """failed가 없으면 전부(정보 부족용). 있으면(지원 불가용) 실패한 조건 하나하나가 모두 어떤 산정 문장에 걸릴 때만 —
+    산정 문장과 상관없는 실패가 하나라도 있으면 다시 계산해도 지원 불가는 그대로라 빈 목록(2026-12-13 운영 점검: 청약통장
+    6개월 미달 + 신혼부부 유형 미달인 미혼이 '태아도 가구원수에 포함' 문장 때문에 보류로 올라가던 것). 걸리면 실패 조건에 걸리는 문장만."""
+    sents = [(p, t, calc_fields(t)) for p, t in compute_for(d, layer)]
+    if failed is None:
+        return [_compute_check(p, t) for p, t, _ in sents]
+    each = _failed_inputs(d, layer, failed)
+
+    def hits(fs, used):
+        return fs is None or bool(fs & used)
+    if not each or not all(any(hits(fs, used) for _, _, fs in sents) for used in each):
+        return []
+    return [_compute_check(p, t) for p, t, fs in sents if any(hits(fs, used) for used in each)]
 
 
-def _failed_inputs(d, layer: str, failed) -> set:
-    """지원 불가를 만든 조건들이 읽는 입력(갈래 안 조건 포함 — 갈래 묶음은 합집합이라 보수적)."""
+def _failed_inputs(d, layer: str, failed) -> List[frozenset]:
+    """지원 불가를 만든 조건마다 그 조건이 읽는 입력(갈래 안 조건 포함 — 갈래 묶음은 합집합이라 보수적).
+    초안에서 찾지 못한 조건은 빈 묶음 — 낱말 없는 산정 문장(모든 조건에 걸림)만 그 실패에 걸린다."""
     conds = {}
 
     def walk(cs):
@@ -225,7 +231,7 @@ def _failed_inputs(d, layer: str, failed) -> set:
             conds[c.rule_id] = c
             walk([x for t in c.tracks or [] for x in t.conditions])
     walk(d.notice.layers[layer].conditions)
-    return {f for rid in failed if rid in conds for f in conds[rid].inputs}
+    return [frozenset(conds[rid].inputs) if rid in conds else frozenset() for rid in failed]
 
 
 def judge(d, profile, layer: str, raw=None):
