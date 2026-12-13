@@ -299,6 +299,10 @@ def _fn_children_on_or_after(env: _Env, d):
     return sum(1 for k in kids if k >= d)
 
 
+# 인자가 아니라 env.profile을 직접 읽는 함수 → 그 프로필 칸(조건 inputs·화면 질문·산정 문장 연결이 보게, 검토 12-14 —
+# 자녀 조건 13개의 inputs가 비어 있던 것). child_bonus_count의 옛 대체 칸 young_child_count는 화면이 묻지 않아 넣지 않는다.
+FUNCTION_READS = {"child_bonus_count": ("children_birth_dates",), "children_on_or_after": ("children_birth_dates",)}
+
 FUNCTIONS = {
     "add": (_fn_add, 2),
     "children_on_or_after": (_fn_children_on_or_after, 1),
@@ -416,6 +420,7 @@ class _Compiler:
         if name not in FUNCTIONS:
             raise RuleDataError(f"{path}: 허용 목록에 없는 함수 '{name}' (허용: {sorted(FUNCTIONS)})")
         impl, arity = FUNCTIONS[name]
+        self.used_vars.update(FUNCTION_READS.get(name, ()))    # 인자 말고 프로필을 직접 읽는 함수 — 조건 inputs에 남긴다
         args = [self.compile(a, f"{path}.args[{i}]") for i, a in enumerate(node.get("args", []))]
         if len(args) != arity:
             raise RuleDataError(f"{path}: 함수 '{name}'은 인자 {arity}개가 필요합니다")
