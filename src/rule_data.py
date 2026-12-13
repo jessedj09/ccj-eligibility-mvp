@@ -299,9 +299,12 @@ def _fn_children_on_or_after(env: _Env, d):
     return sum(1 for k in kids if k >= d)
 
 
-# 인자가 아니라 env.profile을 직접 읽는 함수 → 그 프로필 칸(조건 inputs·화면 질문·산정 문장 연결이 보게, 검토 12-14 —
-# 자녀 조건 13개의 inputs가 비어 있던 것). child_bonus_count의 옛 대체 칸 young_child_count는 화면이 묻지 않아 넣지 않는다.
-FUNCTION_READS = {"child_bonus_count": ("children_birth_dates",), "children_on_or_after": ("children_birth_dates",)}
+# 인자가 아니라 env.profile을 직접 읽는 함수 → 그 프로필 칸(검토 12-14 — 자녀 조건 13개의 inputs가 비어 있던 것).
+# FUNCTION_READS는 조건 inputs에(화면 질문·설명도 그 칸으로 — children_on_or_after는 자녀 조건 자체), FUNCTION_DEPENDS는
+# 산정 대조용 depends에만 — child_bonus_count는 결정표(소득·자산·자동차 가산) 안에서 쓰여 inputs에 넣으면 그 조건들의 질문·
+# '이 계층 기준' 설명이 자녀 칸으로 번진다(검토 12-14 2차). 옛 대체 칸 young_child_count는 화면이 묻지 않아 넣지 않는다.
+FUNCTION_READS = {"children_on_or_after": ("children_birth_dates",)}
+FUNCTION_DEPENDS = {"child_bonus_count": ("children_birth_dates",)}
 
 FUNCTIONS = {
     "add": (_fn_add, 2),
@@ -360,6 +363,7 @@ class _Compiler:
     def __init__(self, table_outputs: Optional[List[str]] = None):
         self.table_outputs = table_outputs  # 이 조건이 쓰는 결정표의 출력 이름(term 검증용)
         self.used_vars: set = set()         # 조건식이 읽는 프로필 필드(화면 질문 결정용)
+        self.depends: set = set()           # 그 밖에 함수가 직접 읽는 필드(산정 대조용 — RuleCondition.depends)
 
     def compile(self, node: Any, path: str) -> Callable[[_Env], Any]:
         if not isinstance(node, dict):
@@ -421,6 +425,7 @@ class _Compiler:
             raise RuleDataError(f"{path}: 허용 목록에 없는 함수 '{name}' (허용: {sorted(FUNCTIONS)})")
         impl, arity = FUNCTIONS[name]
         self.used_vars.update(FUNCTION_READS.get(name, ()))    # 인자 말고 프로필을 직접 읽는 함수 — 조건 inputs에 남긴다
+        self.depends.update(FUNCTION_DEPENDS.get(name, ()))    # 산정 대조용으로만
         args = [self.compile(a, f"{path}.args[{i}]") for i, a in enumerate(node.get("args", []))]
         if len(args) != arity:
             raise RuleDataError(f"{path}: 함수 '{name}'은 인자 {arity}개가 필요합니다")
@@ -552,12 +557,13 @@ def _build_track_group(doc: Dict[str, Any], tables: Dict[str, DecisionTable], an
             raise RuleDataError(f"{where}/{cid}/{t['id']}: 트랙 안에 트랙을 둘 수 없습니다")
         tracks.append(Track(t["id"], t["label"], conds))
     inputs = frozenset().union(*(c.inputs for t in tracks for c in t.conditions))
+    depends = frozenset().union(*(c.depends or c.inputs for t in tracks for c in t.conditions))
 
     def check(profile):
         raise RuleDataError(f"{cid}: 트랙 묶음은 evaluate()가 판정한다(단독 호출 불가)")
 
     return RuleCondition(cid, doc["field"], doc["required"], _source_ref(doc["source"]), check,
-                         note=doc["note"], timing=doc.get("timing", "NOW"), inputs=inputs, tracks=tracks)
+                         note=doc["note"], timing=doc.get("timing", "NOW"), inputs=inputs, tracks=tracks, depends=depends)
 
 
 def _build_condition(doc: Dict[str, Any], tables: Dict[str, DecisionTable], ann: date,
@@ -581,6 +587,7 @@ def _build_condition(doc: Dict[str, Any], tables: Dict[str, DecisionTable], ann:
     compiler = _Compiler(table.outputs if table else None)
     check_fn = compiler.compile(doc["check"], f"{where}/{cid}.check")
     inputs = frozenset(compiler.used_vars) | (table.used_vars if table else frozenset())
+    depends = inputs | frozenset(compiler.depends) | (table.depends if table else frozenset())
     ctx = {"announcement_date": ann}
     detail = doc.get("reading_detail", f"{cid} 해석 불일치")
 
@@ -608,7 +615,7 @@ def _build_condition(doc: Dict[str, Any], tables: Dict[str, DecisionTable], ann:
     if timing not in TIMINGS:
         raise RuleDataError(f"{where}/{cid}: timing은 {TIMINGS} 중 하나여야 합니다: {timing!r}")
     return RuleCondition(cid, doc["field"], doc["required"], _source_ref(doc["source"]),
-                         check, note=doc["note"], timing=timing, inputs=inputs)
+                         check, note=doc["note"], timing=timing, inputs=inputs, depends=depends)
 
 
 def build_notice(doc: Dict[str, Any]) -> NoticeRuleSet:
@@ -625,6 +632,7 @@ def build_notice(doc: Dict[str, Any]) -> NoticeRuleSet:
         base = _Compiler()
         tables[name] = DecisionTable(name, tdoc, lambda n, p, c=base: c.compile(n, p))
         tables[name].used_vars = frozenset(base.used_vars)
+        tables[name].depends = frozenset(base.depends)
 
     layers: Dict[str, LayerRuleSet] = {}
     for layer, ldoc in doc["layers"].items():

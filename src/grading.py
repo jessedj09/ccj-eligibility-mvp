@@ -225,7 +225,7 @@ def _failed_inputs(d, layer: str, failed) -> set:
             conds[c.rule_id] = c
             walk([x for t in c.tracks or [] for x in t.conditions])
     walk(d.notice.layers[layer].conditions)
-    return {f for rid in failed if rid in conds for f in conds[rid].inputs}
+    return {f for rid in failed if rid in conds for f in conds[rid].inputs | (getattr(conds[rid], "depends", None) or frozenset())}
 
 
 def judge(d, profile, layer: str, raw=None):

@@ -265,6 +265,9 @@ class RuleCondition:
     timing: str = "NOW"   # "NOW": 지금 충족해야 함 / "BEFORE_MOVE_IN": 입주 전까지 이행(현재 자격과 구분)
     inputs: frozenset = frozenset()   # 이 조건이 읽는 프로필 필드(화면이 필요한 질문만 묻는 데 쓴다)
     tracks: Optional[List["Track"]] = None
+    # inputs + 규칙 함수·결정표가 프로필에서 직접 읽는 칸(예: 출생자녀 가산 → children_birth_dates). 판정·질문·양식은 쓰지 않고
+    # 산정 문장 대조(grading._failed_inputs)만 — 질문·설명은 inputs 그대로 두려고 따로 둔다(검토 12-14). 비면 inputs만.
+    depends: frozenset = frozenset()
     # C4: 순위·유형 묶음. 값이 있으면 이 조건은 "트랙 중 하나 이상 충족"이다 — 트랙마다 조건 목록을 따로 판정하고
     # any와 같은 우선순위(충족 > 수동 확인 > 정보 부족 > 불충족)로 합친다. 트랙별 결과는 EvaluationResult.tracks.
 

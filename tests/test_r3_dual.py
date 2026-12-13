@@ -463,26 +463,59 @@ def test_compute_fields_are_names_conditions_really_read():
 
 
 def test_function_reads_reach_condition_inputs():
-    """인자 대신 프로필을 직접 읽는 함수(children_on_or_after·child_bonus_count)도 조건 inputs에 그 칸을 남긴다(검토 12-14 —
-    자녀 조건 13개의 inputs가 비어 자녀·태아 산정 문장이 그 실패에 걸리지 않던 것). 입력이 빈 조건은 늘 충족인 청약통장 '입주 전까지'뿐."""
+    """인자 대신 프로필을 직접 읽는 함수도 그 칸을 남긴다(검토 12-14 — 자녀 조건 13개의 inputs가 비어 자녀·태아 산정 문장이 그 실패에
+    걸리지 않고 모름일 때 질문 칸도 없던 것). children_on_or_after(자녀 조건 자체)는 inputs에, child_bonus_count(결정표 안 가산)는
+    산정 대조용 depends에만 — inputs에 넣으면 소득·자산·자동차 조건의 질문·'이 계층 기준' 설명이 자녀 칸으로 번진다(검토 2차)."""
+    import json
+    from pathlib import Path
     from notices_data import ALL_NOTICES
-    from rule_data import FUNCTION_READS
-    assert set(FUNCTION_READS) == {"children_on_or_after", "child_bonus_count"}
-    kids = {c.rule_id: c.inputs for n in ALL_NOTICES.values() for ls in n.layers.values() for c in ls.conditions
-            if c.rule_id in ("N25-P-children", "N49-S0-kids", "N57-L1-kids", "N49-S4-newborn")}
-    assert len(kids) == 4 and all("children_birth_dates" in v for v in kids.values()), kids
-    assert grading.calc_fields("태아를 포함한 자녀 수") & kids["N25-P-children"]
-    empty = set()
+    from form_spec import form_for
+    import rule_data
+    assert rule_data.FUNCTION_READS == {"children_on_or_after": ("children_birth_dates",)}
+    assert rule_data.FUNCTION_DEPENDS == {"child_bonus_count": ("children_birth_dates",)}
+    # 규칙 원본에서 children_on_or_after를 쓰는 조건 = inputs에 자녀 칸이 있는 조건(그 밖으로 번지지 않음)
+    uses = set()
+
+    def scan(x, cid=None):
+        if isinstance(x, dict):
+            cid = x.get("id", cid) if "check" in x or "tracks" in x else cid
+            if x.get("fn") == "children_on_or_after":
+                uses.add(cid)
+            for v in x.values():
+                scan(v, cid)
+        elif isinstance(x, list):
+            for v in x:
+                scan(v, cid)
+    for f in Path(__file__).resolve().parents[1].joinpath("rules", "notices").glob("*.json"):
+        scan(json.loads(f.read_text(encoding="utf-8")))
+    conds, empty = {}, set()
 
     def walk(cs):
         for c in cs:
+            conds[c.rule_id] = c
             if not c.inputs:
                 empty.add(c.rule_id.rsplit("-", 1)[-1])
             walk([x for t in c.tracks or [] for x in t.conditions])
     for n in ALL_NOTICES.values():
         for ls in n.layers.values():
             walk(ls.conditions)
-    assert empty <= {"sub", "R10"}, empty
+    with_kids = {rid for rid, c in conds.items() if "children_birth_dates" in c.inputs and not c.tracks}
+    assert uses and with_kids == uses, (with_kids ^ uses)
+    for rid in ("N25-P-children", "N49-S0-kids", "N57-L1-kids", "N49-S4-newborn"):
+        assert "children_birth_dates" in conds[rid].inputs, rid
+    assert grading.calc_fields("태아를 포함한 자녀 수") & conds["N25-P-children"].inputs
+    assert empty <= {"sub", "R10"}, empty                           # 입력이 빈 조건은 늘 충족인 청약통장 '입주 전까지'뿐
+    # 가산 표를 쓰는 소득 조건: inputs·질문·설명은 그대로, 산정 대조(depends)에만 자녀 칸
+    inc = conds["N1-M-income"]
+    assert "children_birth_dates" not in inc.inputs and "children_birth_dates" in inc.depends and inc.inputs <= inc.depends
+    form = {f["name"]: f for f in form_for(ALL_NOTICES["N1"], "신혼부부")["fields"]}
+    assert inc.note in form["monthly_income"].get("scope", []), form["monthly_income"].get("scope")
+    assert grading._failed_inputs(DummyDraft(ALL_NOTICES["N1"]), "신혼부부", ["N1-M-income"]) >= {"monthly_income", "children_birth_dates"}
+
+
+class DummyDraft:
+    def __init__(self, notice):
+        self.notice = notice
 
 
 def _R(direction="", fact=""):
