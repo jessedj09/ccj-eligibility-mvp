@@ -224,7 +224,7 @@ def compute_checks(d, layer: str, failed=None) -> List[Check]:
 
 
 def _failed_inputs(d, layer: str, failed) -> List[frozenset]:
-    """지원 불가를 만든 조건마다 그 조건이 읽는 입력(갈래 안 조건 포함 — 갈래 묶음은 합집합이라 보수적).
+    """지원 불가를 만든 조건마다 그 조건이 읽는 입력 — inputs ∪ depends(함수·결정표가 직접 읽는 칸, 예: 출생자녀 가산)(갈래 안 조건 포함 — 갈래 묶음은 합집합이라 보수적).
     초안에서 찾지 못한 조건은 빈 묶음 — 낱말 없는 산정 문장(모든 조건에 걸림)만 그 실패에 걸린다."""
     conds = {}
 
@@ -233,7 +233,8 @@ def _failed_inputs(d, layer: str, failed) -> List[frozenset]:
             conds[c.rule_id] = c
             walk([x for t in c.tracks or [] for x in t.conditions])
     walk(d.notice.layers[layer].conditions)
-    return [frozenset(conds[rid].inputs) if rid in conds else frozenset() for rid in failed]
+    return [frozenset(conds[rid].inputs | (getattr(conds[rid], "depends", None) or frozenset())) if rid in conds else frozenset()
+            for rid in failed]
 
 
 def judge(d, profile, layer: str, raw=None):
