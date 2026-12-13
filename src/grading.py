@@ -216,7 +216,9 @@ def compute_checks(d, layer: str, failed=None) -> List[Check]:
 
     def hits(fs, used):
         return fs is None or bool(fs & used)
-    if not each or not all(any(hits(fs, used) for _, _, fs in sents) for used in each):
+    if not each:      # 실패 목록 없는 지원 불가(엔진·income_range.combine은 만들지 않음) — 예전처럼 낱말 없는 문장만(보수적)
+        return [_compute_check(p, t) for p, t, fs in sents if fs is None]
+    if not all(any(hits(fs, used) for _, _, fs in sents) for used in each):
         return []
     return [_compute_check(p, t) for p, t, fs in sents if any(hits(fs, used) for used in each)]
 
