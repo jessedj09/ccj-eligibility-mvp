@@ -54,7 +54,13 @@ export default function ResultView({ result, source }: { result: Result; source?
   const d = result.display;
   // 운영 1단계: 두 판정자의 판단이 갈린 문장은 보류하지 않고 '직접 확인 필요'로 따로 보인다(엔진 판정은 그대로)
   const disputed = (result.resolved ?? []).filter((r) => r.status === "disputed");
-  const resolved = (result.resolved ?? []).filter((r) => r.status !== "disputed");
+  // 산정 기준 확인(서버 compute-not-hold 12-13, 사용자 승인 A안): 두 판정자 모두 '계산 바꿈'으로 본 산정 방법 문장 — 보류하지 않지만
+  // 그 방법대로 계산한 값인지 확인할 곳이라 '조건 아님'(☑️ 회색)과 섞지 않고 주황으로 따로. 같은 문장이 확인할 곳(checks kind 'compute')에
+  // 이미 있으면(지원 불가·정보 부족일 때) 거기서만 보인다
+  const computeChecks = result.checks.filter((c) => c.kind === "compute");
+  const compute = (result.resolved ?? []).filter((r) => r.status === "compute"
+    && !computeChecks.some((c) => c.page === r.page && c.text.includes(r.sentence.slice(0, 60))));
+  const resolved = (result.resolved ?? []).filter((r) => r.status !== "disputed" && r.status !== "compute");
   const checked = result.matched.length + result.failed.length + result.unknown.length + result.review.length;
   return (
     <div className="space-y-5" data-testid="result">
@@ -66,8 +72,9 @@ export default function ResultView({ result, source }: { result: Result; source?
         <p className="mt-2 text-sm opacity-90">{d.todo}</p>
         {result.checks.length > 0 && (
           <ul className="mt-3 space-y-1 text-sm">
-            {result.checks.map((c, i) => (
-              <li key={i}>🔍 {c.text}</li>
+            {result.checks.map((c, i) => (c.kind === "compute"
+              ? <li key={i} className="break-words text-orange-800" data-check-kind="compute">🧮 {c.text}</li>
+              : <li key={i}>🔍 {c.text}</li>
             ))}
           </ul>
         )}
@@ -76,6 +83,15 @@ export default function ResultView({ result, source }: { result: Result; source?
             {disputed.map((r, i) => (
               <li key={i} className="break-words">
                 ⚠️ p.{r.page} &quot;{r.sentence.length > 80 ? r.sentence.slice(0, 80) + "…" : r.sentence}&quot; — {r.label}
+              </li>
+            ))}
+          </ul>
+        )}
+        {compute.length > 0 && (
+          <ul className="mt-3 space-y-1 text-sm text-orange-800" data-testid="compute">
+            {compute.map((r, i) => (
+              <li key={i} className="break-words">
+                🧮 p.{r.page} &quot;{r.sentence.length > 80 ? r.sentence.slice(0, 80) + "…" : r.sentence}&quot; — {r.label}
               </li>
             ))}
           </ul>

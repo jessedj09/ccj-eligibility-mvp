@@ -349,6 +349,52 @@ test("두 판정자의 판단이 갈린 문장은 결론을 바꾸지 않고 '�
   expect(box!.x + box!.width).toBeLessThanOrEqual(vw + 1);
 });
 
+// 산정 기준 확인(서버 compute-not-hold 9ff8061, 12-13 사용자 승인 A안): 두 판정자 모두 '계산 바꿈'으로 본 산정 방법 문장은 보류하지 않는다.
+// 화면은 '조건 아님'(☑️ 회색)과 섞지 않고 주황으로 따로 보이고, 같은 문장이 확인할 곳(checks kind 'compute' — 지원 불가·정보 부족)에도
+// 있으면 거기서 한 번만 보인다. 결론(엔진 판정)은 실제 응답 그대로.
+test("산정 기준 확인 문장은 '조건 아님'과 섞지 않고 주황으로 따로, 확인할 곳에 같은 문장이 있으면 한 번만 보인다", async ({ page }) => {
+  const SENT = "소득 산정 시 세대구성원 전원의 근로소득, 사업소득, 재산소득, 기타소득을 모두 합산하며 비과세 소득은 제외합니다";
+  const LABEL = "산정 기준 확인 — 이 공고의 소득·자산·가구원수 산정 방법을 정한 문장입니다. 이 방법대로 계산한 값을 넣었는지 공고문 이 쪽에서 확인하세요";
+  let withCheck = false;
+  await page.route("**/evaluate", async (route) => {
+    const res = await route.fetch();
+    const json = await res.json();
+    json.resolved = [
+      { page: 9, sentence: SENT, status: "compute", label: LABEL },
+      { page: 12, sentence: "계약 체결 시 관리비 예치금을 납부하여 주시기 바랍니다", status: "active", label: "운영 검토로 조건 아님 확인" },
+    ];
+    json.checks = withCheck
+      ? [{ kind: "compute", page: 9, text: `p.9 "${SENT.slice(0, 60)}…" — 이 공고의 산정 방법대로 다시 계산하면 결과가 달라질 수 있습니다` }] : [];
+    await route.fulfill({ response: res, json });
+  });
+  await page.goto("/court");
+  await openNotice(page, "N12");
+  await page.getByRole("button", { name: "청년", exact: true }).click();
+  await page.getByRole("textbox", { name: "생년월일" }).fill("1999-05-01");
+  await fillAmount(page, "monthly_income", "2500000");
+  await fillAmount(page, "total_assets", "30000000");
+  await page.locator('[data-field="car_value"] input').first().fill("0");
+  await page.getByRole("button", { name: "판정하기" }).click();
+  const compute = page.getByTestId("compute");
+  await expect(compute).toContainText(`🧮 p.9 "${SENT.slice(0, 80)}`);
+  await expect(compute).toContainText(LABEL);
+  await expect(compute).toHaveClass(/text-orange-800/);                               // 넓힘·갈림처럼 눈에 띄게 — 회색 '조건 아님'과 다름
+  await expect(page.getByTestId("resolved")).toContainText("관리비 예치금");
+  await expect(page.getByTestId("resolved")).not.toContainText("소득 산정");
+  await expect(page.locator('[data-check-kind="compute"]')).toHaveCount(0);
+  const box = await compute.boundingBox();                                            // 휴대폰에서도 가로로 넘치지 않는다
+  expect(box!.x + box!.width).toBeLessThanOrEqual(page.viewportSize()!.width + 1);
+
+  withCheck = true;                                                                   // 지원 불가·정보 부족이면 서버가 확인할 곳으로도 준다
+  await page.getByRole("button", { name: "판정하기" }).click();
+  const line = page.locator('[data-check-kind="compute"]');
+  await expect(line).toHaveCount(1);
+  await expect(line).toContainText("🧮 p.9");
+  await expect(line).toHaveClass(/text-orange-800/);
+  await expect(compute).toHaveCount(0);                                               // 같은 문장을 두 번 보이지 않는다
+  await expect(page.getByTestId("resolved")).toContainText("관리비 예치금");
+});
+
 test("판정하는 중에 새 파일을 올리면, 늦게 온 옛 판정 결과는 붙이지 않는다(요청 순번)", async ({ page }) => {
   await page.goto("/court");
   await openNotice(page, "N12");
