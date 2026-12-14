@@ -455,6 +455,25 @@ def test_compute_sentence_fields_follow_its_words():
     assert "has_subscription_account" in f("청약통장 가입은 공고일 현재 기준") and "income_tax_5y" in f("소득세 납부 5년")
 
 
+def test_fetus_with_household_words_is_household_only():
+    """12-14 사용자 B안 — 가구원수 낱말과만 함께 나오는 '태아'는 가구원수 산정이라 자녀 묶음에 걸지 않는다(의정부 S1 p.15 소득표 각주가
+    자녀 0명인 사람의 다자녀·신생아 '지원 불가'까지 확인 필요로 만들던 것). '자녀'가 같이 있거나 '태아'만 있으면 지금처럼 자녀 묶음."""
+    f = grading.calc_fields
+    kid_fields = {"has_children", "youngest_child_birth_date", "children_birth_dates"}
+    s1 = ("※임신중인태아도가구원수에포함특별공급다자녀가구우선공급(90%)도시근로자가구당월평균소득액의120%9,040,51610,562,642"
+          "11,192,38211,887,51612,582,64913,277,783도시근로자가구당월평균소득액의130%(본인및배우자가모두")   # 운영 산정 문장 앞부분(24f221171d1f)
+    assert not (f(s1) & kid_fields) and {"household_size", "monthly_income"} <= f(s1)   # '다자녀가구'는 공급 유형 이름(_TERMS)
+    assert not (f("임신 중인 태아도 가구원수에 포함") & kid_fields) and "household_size" in f("임신 중인 태아도 가구원수에 포함")
+    assert kid_fields <= f("태아도 가구원수 및 자녀수에 포함")      # '자녀'가 같이 있으면 그대로
+    assert kid_fields <= f("태아는 임신진단서로 확인합니다")          # '태아'만 따로 나오면 그대로
+    assert kid_fields <= f("다자녀가구 특별공급의 자녀수는 태아를 포함")   # 유형 이름을 지워도 자녀 산정 문장은 그대로
+    # 조건까지: 공공분양 다자녀 자녀 수 조건(N49-S0-kids)으로 불가면 S1 문장은 걸리지 않고(그대로 지원 불가), 자녀 산정 문장은 걸린다
+    from notices_data import ALL_NOTICES
+    kids = next(c for c in ALL_NOTICES["N49"].layers["다자녀가구"].conditions if c.rule_id == "N49-S0-kids")
+    used = kids.inputs | kids.depends
+    assert not (f(s1) & used) and f("태아도 가구원수 및 자녀수에 포함") & used
+
+
 def test_compute_fields_are_names_conditions_really_read():
     """CALC_GROUPS의 칸마다 등록 조건 하나 이상이 읽는다 — 이름이 어긋나면(예: children_birth_dates — 조건은 has_children을 읽음)
     그 묶음의 산정 문장이 어떤 지원 불가에도 이어지지 않는다(검토 12-13)."""

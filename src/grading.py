@@ -161,13 +161,14 @@ def widening_checks(d, layer: str) -> List[Check]:
 # 산정 방법 문장('계산 바꿈', 12-13 A안)이 결과를 바꿀 수 있는 입력 — 문장 낱말로 고른다(검토 12-13: 주택 소유 판정 방법·청약 납입 인정·
 # 출생자녀·혼인기간·연령 산정도 '계산 바꿈'일 수 있음). 그 입력을 읽는 조건으로 지원 불가일 때만 확인 필요.
 # 칸 이름은 조건이 실제로 읽는 이름(inputs)이어야 한다 — 시험이 등록 조건과 대조. 낱말이 없으면 어떤 조건으로 불가여도 붙인다(보수적).
+_HOUSEHOLD_WORDS = ("가구원", "세대구성원", "세대원", "주민등록표", "직계존속", "직계비속")
 CALC_GROUPS = (
     (("소득", "급여", "연금", "수당", "근로"), ("monthly_income", "parents_monthly_income", "income_tax_5y", "has_earned_income")),
     (("자산", "부동산", "토지", "건축물", "건물", "부채", "대출", "금융", "예금", "보증금"),
      ("total_assets", "parents_total_assets", "real_estate_value")),
     (("자동차", "차량"), ("car_value", "parents_car_value")),
     (("주택", "분양권", "입주권", "소유"), ("home_ownership", "household_ever_owned_home", "self_ever_owned_home", "owned_home_in_5y")),
-    (("가구원", "세대구성원", "세대원", "주민등록표", "직계존속", "직계비속"), ("household_size", "parents_count")),
+    (_HOUSEHOLD_WORDS, ("household_size", "parents_count")),
     (("청약", "납입", "저축", "예치"),
      ("has_subscription_account", "subscription_months", "subscription_payment_count", "subscription_deposit")),
     (("자녀", "태아", "출산", "출생"), ("has_children", "youngest_child_birth_date", "children_birth_dates")),
@@ -175,7 +176,8 @@ CALC_GROUPS = (
     (("연령", "나이", "병역", "복무"), ("age",)),
 )
 CALC_FIELDS = tuple(f for _, fs in CALC_GROUPS for f in fs)
-_TERMS = ("무주택세대구성원",)          # 신청 자격 이름일 뿐 산정 대상이 아닌 낱말 — 고르기 전에 지움
+_TERMS = ("무주택세대구성원", "다자녀")   # 신청 자격·공급 유형 이름일 뿐 산정 대상이 아닌 낱말 — 고르기 전에 지움('다자녀'는 12-14 B안과 함께)
+_FETUS = "태아"
 
 
 def calc_fields(text: str):
@@ -183,7 +185,15 @@ def calc_fields(text: str):
     t = "".join(text.split())
     for term in _TERMS:
         t = t.replace(term, "")
-    got = {f for words, fs in CALC_GROUPS if any(w in t for w in words) for f in fs}
+    got = set()
+    for words, fs in CALC_GROUPS:
+        hit = [w for w in words if w in t]
+        # '태아도 가구원수에 포함'처럼 가구원수 낱말과만 함께 나오는 '태아'는 가구원수 산정 — 자녀 묶음에 걸지 않는다(12-14 사용자 B안:
+        # 의정부 S1 p.15 소득표 각주가 자녀 0명 다자녀 불가까지 확인 필요로 만들던 것). '자녀'·'출산'·'출생'이 같이 있거나 '태아'만 있으면 그대로.
+        if hit == [_FETUS] and any(w in t for w in _HOUSEHOLD_WORDS):
+            continue
+        if hit:
+            got.update(fs)
     return frozenset(got) if got else None
 
 
